@@ -284,10 +284,10 @@ export class ArenaRenderer {
     this.botGun.position.set(0.30, 0.36, -0.38);
     this.botUpper.add(this.botGun);
 
-    // Lightweight emissive flash mesh (replaces expensive dynamic PointLight!)
+    // Subtle emissive flash mesh (replaces expensive dynamic PointLight)
     this.botMuzzleFlashMesh = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.14, 0),
-      new THREE.MeshBasicMaterial({ color: 0xffc857 })
+      new THREE.OctahedronGeometry(0.085, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffcf70, transparent: true, opacity: 0.62 })
     );
     this.botMuzzleFlashMesh.position.set(0.30, 0.36, -0.74);
     this.botMuzzleFlashMesh.visible = false;
@@ -322,12 +322,12 @@ export class ArenaRenderer {
     const opticFrameR = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.055, 0.06), bodyMat);
     opticFrameR.position.set(0.032, 0.096, 0.04);
 
-    // Lightweight emissive muzzle flash mesh (replaces PointLight!)
+    // Subtle translucent muzzle flash (kept small so ADS visibility stays crystal clear)
     this.vmFlashMesh = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.055, 0),
-      new THREE.MeshBasicMaterial({ color: 0xffcf6b })
+      new THREE.OctahedronGeometry(0.022, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffdc96, transparent: true, opacity: 0.38 })
     );
-    this.vmFlashMesh.position.set(0, 0.02, -0.49);
+    this.vmFlashMesh.position.set(0, 0.015, -0.54);
     this.vmFlashMesh.visible = false;
 
     this.vmRoot.add(this.vmReceiver, this.vmBarrel, mag, rail, opticFrameL, opticFrameR, this.vmFlashMesh);
@@ -386,7 +386,7 @@ export class ArenaRenderer {
       sx = this._muzzleVec.x;
       sy = this._muzzleVec.y;
       sz = this._muzzleVec.z;
-      this.vmFlashTimer = 0.032;
+      this.vmFlashTimer = 0.02;
       this.vmFlashMesh.rotation.z = Math.random() * Math.PI;
     } else {
       sx = shotInfo.origin.x;
@@ -500,6 +500,8 @@ export class ArenaRenderer {
     if (this.vmFlashTimer > 0) {
       this.vmFlashTimer -= dt;
       this.vmFlashMesh.visible = this.vmFlashTimer > 0;
+      const flashScale = 1 - player.adsBlend * 0.5;
+      this.vmFlashMesh.scale.setScalar(flashScale);
     } else if (this.vmFlashMesh.visible) {
       this.vmFlashMesh.visible = false;
     }
