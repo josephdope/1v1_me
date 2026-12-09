@@ -1,4 +1,4 @@
-import { FIXED_DT } from './sim/constants.js';
+import { FIXED_DT, WEAPONS } from './sim/constants.js';
 import { createArena } from './sim/arena.js';
 import { createEmptyInput, createFighter, resetFighter, stepFighter, wrapAngle } from './sim/fighter.js';
 import { RoundTelemetry } from './ai/telemetry.js';
@@ -7,9 +7,11 @@ import { AdaptiveBotBrain } from './ai/bot.js';
 import { ArenaRenderer } from './render/renderer.js';
 import { SoundEngine } from './audio/sfx.js';
 import { HUDController } from './ui/hud.js';
+import { P2PClient } from './net/p2p.js';
 
 /**
- * ECHO 1v1 — Main Application & Fixed-Timestep Simulation Loop
+ * ECHO 1v1 — Main Application, Fixed-Timestep Simulation Loop,
+ * Adaptive Bot Training, and Live P2P 1v1 Multiplayer.
  */
 class Echo1v1Game {
   constructor() {
@@ -32,7 +34,26 @@ class Echo1v1Game {
       this.hud.el.qualitySelect.value = this.renderer.quality;
     }
 
-    // Game phase: 'menu' | 'countdown' | 'playing' | 'round_over'
+    // Mode: 'bot' | 'pvp'
+    this.mode = 'bot';
+    this.pvp = {
+      inRoom: false,
+      connected: false,
+      role: null,
+      roomCode: '',
+      round: 1,
+      myWins: 0,
+      friendWins: 0,
+      myReady: false,
+      friendReady: false,
+      pingMs: null,
+      stateSendAccum: 0,
+      remoteTarget: null,
+      roundEnded: false,
+    };
+    this.p2p = this._createP2PClient();
+
+    // Game phase: 'menu' | 'waiting_pvp' | 'countdown' | 'playing' | 'round_over'
     this.phase = 'menu';
     this.hasActiveRound = false;
     this.countdownTimer = 0;
@@ -52,30 +73,303 @@ class Echo1v1Game {
     this.lastTime = performance.now();
 
     this._bindEvents();
-    this.hud.showMenu(this.profile, false);
+    this.hud.showMenu(this.profile, false, this.pvp);
+    this._checkUrlRoomInvite();
     this._loop(performance.now());
+  }
+
+  _createP2PClient() {
+    return new P2PClient({
+      onStatus: (text, tone) => {
+        this.hud.setPvpStatus(text, tone);
+      },
+      onRoomHosted: (code) => {
+        this.pvp.inRoom = true;
+        this.pvp.role = 'host';
+        this.pvp.roomCode = code;
+        const inviteUrl = `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}`;
+        this.hud.setPvpLobbyState({ inRoom: true, inviteUrl, connected: false });
+      },
+      onConnected: (role, code) => {
+        this.mode = 'pvp';
+        this.pvp.inRoom = true;
+        this.pvp.connected = true;
+        this.pvp.role = role;
+        this.pvp.roomCode = code;
+        this.pvp.round = 1;
+        this.pvp.myWins = 0;
+        this.pvp.friendWins = 0;
+        this.pvp.myReady = false;
+        this.pvp.friendReady = false;
+        this.pvp.remoteTarget = null;
+        this.bot.isRemote = true;
+
+        const inviteUrl = role === 'host'
+          ? `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}`
+          : '';
+        this.hud.setPvpStatus(`Connected · Room ${code}`, 'connected');
+        this.hud.setPvpLobbyState({ inRoom: true, inviteUrl, connected: true });
+        this.hud.showMenu(this.profile, false, this.pvp);
+      },
+      onPing: (ms) => {
+        this.pvp.pingMs = ms;
+      },
+      onMessage: (msg) => this._handleP2PMessage(msg),
+      onDisconnected: (reason) => {
+        this._leavePvpRoom(reason, 'error');
+      },
+      onError: (errMsg) => {
+        this.hud.setPvpStatus(errMsg, 'error');
+        if (!this.pvp.connected) {
+          this.pvp.inRoom = false;
+          this.hud.setPvpLobbyState({ inRoom: false, inviteUrl: '', connected: false });
+        }
+      },
+    });
+  }
+
+  _checkUrlRoomInvite() {
+    try {
+      const params = new URLSearchParams(window.location.search);
+      const room = params.get('room');
+      if (room) {
+        this.hud.el.inputRoomCode.value = room.toUpperCase();
+        this.pvp.inRoom = true;
+        this.hud.setPvpLobbyState({ inRoom: true, inviteUrl: '', connected: false });
+        this.p2p.joinRoom(room);
+      }
+    } catch {
+      // Ignore malformed URL params
+    }
+  }
+
+  _leavePvpRoom(statusText = 'Solo Mode · vs Echo Bot', tone = '') {
+    this.p2p.disconnect();
+    this.mode = 'bot';
+    this.bot.isRemote = false;
+    this.pvp.inRoom = false;
+    this.pvp.connected = false;
+    this.pvp.role = null;
+    this.pvp.roomCode = '';
+    this.pvp.myReady = false;
+    this.pvp.friendReady = false;
+    this.pvp.pingMs = null;
+    this.pvp.remoteTarget = null;
+    this.hasActiveRound = false;
+
+    if (document.pointerLockElement === this.canvas) {
+      document.exitPointerLock?.();
+    }
+    this.phase = 'menu';
+    this.hud.setCountdown('');
+    this.hud.updatePing(null, false);
+    this.hud.setPvpStatus(statusText, tone);
+    this.hud.setPvpLobbyState({ inRoom: false, inviteUrl: '', connected: false });
+    this.hud.showMenu(this.profile, false, this.pvp);
+
+    // Clean ?room= from URL bar without reloading
+    try {
+      if (window.location.search.includes('room=')) {
+        window.history.replaceState({}, '', window.location.pathname);
+      }
+    } catch {}
+  }
+
+  _handleP2PMessage(msg) {
+    if (this.mode !== 'pvp' || !this.pvp.connected) return;
+
+    if (msg.t === 'ready') {
+      this.pvp.friendReady = Boolean(msg.v);
+      if (this.phase === 'round_over') {
+        this.hud.updatePvpReadyStatus(this.pvp.myReady, this.pvp.friendReady);
+      }
+      if (this.pvp.role === 'host' && this.pvp.myReady && this.pvp.friendReady) {
+        this._hostStartPvpRound();
+      }
+      return;
+    }
+
+    if (msg.t === 'round_start') {
+      this._beginPvpRound(msg.round, msg.hostSide);
+      return;
+    }
+
+    if (msg.t === 's') {
+      // Remote friend state snapshot
+      this.pvp.remoteTarget = msg;
+      this.bot.crouching = Boolean(msg.c);
+      this.bot.sliding = Boolean(msg.sl);
+      this.bot.weaponId = msg.w || 'v99';
+      this.bot.hp = msg.hp;
+      this.bot.shield = msg.sh;
+      this.bot.alive = Boolean(msg.alive);
+      return;
+    }
+
+    if (msg.t === 'shot') {
+      const weapon = WEAPONS[msg.w] || WEAPONS.v99;
+      this.sfx.playShot(weapon.id, true);
+      this.renderer.spawnShotFX({
+        weapon,
+        origin: { x: msg.ox, y: msg.oy, z: msg.oz },
+        hitPoint: { x: msg.hx, y: msg.hy, z: msg.hz },
+        hit: Boolean(msg.hit),
+        isHeadshot: Boolean(msg.hs),
+        hitShield: Boolean(msg.sh),
+        brokeShield: Boolean(msg.br),
+      }, false);
+
+      // Apply authoritative damage to our local fighter if friend hit us
+      if (msg.hit && this.phase === 'playing' && this.player.alive && !this.pvp.roundEnded) {
+        const dmg = Math.max(0, Math.min(60, Number(msg.dmg) || 0));
+        const prevShield = this.player.shield;
+        let hitShield = false;
+        let brokeShield = false;
+        if (prevShield > 0) {
+          hitShield = true;
+          const absorbed = Math.min(prevShield, dmg);
+          this.player.shield -= absorbed;
+          const overflow = dmg - absorbed;
+          if (overflow > 0) this.player.hp = Math.max(0, this.player.hp - overflow);
+          if (this.player.shield <= 0) {
+            brokeShield = true;
+            this.player.shieldBrokenRecently = 3.5;
+          }
+        } else {
+          this.player.hp = Math.max(0, this.player.hp - dmg);
+        }
+
+        this.hud.triggerPlayerDamaged(hitShield);
+        if (brokeShield) {
+          this.sfx.playHit({ isHeadshot: false, hitShield: true, brokeShield: true });
+        }
+
+        if (this.player.hp <= 0) {
+          this.player.alive = false;
+          this.p2p.send({ t: 'dead', round: this.pvp.round });
+          this._finishPvpRound(false);
+        }
+      }
+      return;
+    }
+
+    if (msg.t === 'dead') {
+      if (msg.round === this.pvp.round && !this.pvp.roundEnded && (this.phase === 'playing' || this.phase === 'countdown')) {
+        this.bot.alive = false;
+        this.bot.hp = 0;
+        this.bot.shield = 0;
+        this._finishPvpRound(true);
+      }
+    }
+  }
+
+  _readyUpPvp() {
+    if (this.mode !== 'pvp' || !this.pvp.connected) return;
+    this.pvp.myReady = true;
+    this.p2p.send({ t: 'ready', v: true });
+
+    if (this.pvp.role === 'host' && this.pvp.friendReady) {
+      this._hostStartPvpRound();
+    } else {
+      // Lock into arena and wait for friend to click Ready
+      this.phase = 'waiting_pvp';
+      this.hud.hideOverlays();
+      this.hud.setCountdown('WAITING FOR FRIEND...');
+      this._requestLock();
+      this.hud.updatePvpReadyStatus(this.pvp.myReady, this.pvp.friendReady);
+    }
+  }
+
+  _hostStartPvpRound() {
+    const hostSide = (this.pvp.round % 2 === 1) ? 'south' : 'north';
+    this.p2p.send({ t: 'round_start', round: this.pvp.round, hostSide });
+    this._beginPvpRound(this.pvp.round, hostSide);
+  }
+
+  _beginPvpRound(roundNum, hostSide) {
+    this.pvp.round = roundNum;
+    this.pvp.myReady = false;
+    this.pvp.friendReady = false;
+    this.pvp.roundEnded = false;
+    this.pvp.remoteTarget = null;
+    this.hasActiveRound = true;
+
+    const mySide = this.pvp.role === 'host'
+      ? hostSide
+      : (hostSide === 'south' ? 'north' : 'south');
+    const mySpawn = mySide === 'south' ? this.arena.spawns.player : this.arena.spawns.bot;
+    const oppSpawn = mySide === 'south' ? this.arena.spawns.bot : this.arena.spawns.player;
+
+    resetFighter(this.player, mySpawn, this.player.weaponId);
+    resetFighter(this.bot, oppSpawn, 'v99');
+    this.bot.isRemote = true;
+    this.telemetry.reset();
+
+    this.lookYaw = mySpawn.yaw;
+    this.lookPitch = 0;
+    this.keys.clear();
+    this.mouseButtons.clear();
+    this.pendingJumpPress = false;
+    this.pendingWeaponSlot = 0;
+    this.pendingReload = false;
+    this.pendingHeal = false;
+
+    this.phase = 'countdown';
+    this.countdownTimer = 1.8;
+    this.hud.hideOverlays();
+    this._requestLock();
+  }
+
+  _finishPvpRound(playerWon) {
+    if (this.pvp.roundEnded) return;
+    this.pvp.roundEnded = true;
+    this.phase = 'round_over';
+    this.hasActiveRound = false;
+    this.sfx.playRoundEnd(playerWon);
+
+    if (playerWon) this.pvp.myWins += 1;
+    else this.pvp.friendWins += 1;
+
+    const completedRound = this.pvp.round;
+    this.pvp.round += 1;
+    this.pvp.myReady = false;
+    this.pvp.friendReady = false;
+
+    if (document.pointerLockElement === this.canvas) {
+      document.exitPointerLock?.();
+    }
+
+    const metrics = this.telemetry.summarize();
+    this.hud.showPvpRoundSummary(completedRound, playerWon, metrics, this.pvp);
   }
 
   _bindEvents() {
     // Pointer lock changes
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;
-      if (!locked && (this.phase === 'playing' || this.phase === 'countdown')) {
+      if (!locked && (this.phase === 'playing' || this.phase === 'countdown' || this.phase === 'waiting_pvp')) {
+        if (this.phase === 'waiting_pvp') {
+          this.pvp.myReady = false;
+          this.p2p.send({ t: 'ready', v: false });
+          this.hud.setCountdown('');
+        }
         this.phase = 'menu';
         this.keys.clear();
         this.mouseButtons.clear();
-        this.hud.showMenu(this.profile, true);
+        this.hud.showMenu(this.profile, this.hasActiveRound, this.pvp);
       }
     });
 
     // Keyboard
     window.addEventListener('keydown', (e) => {
+      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
       if (e.repeat) return;
       const code = e.code;
 
       if (this.phase === 'round_over' && (code === 'Space' || code === 'Enter')) {
         e.preventDefault();
-        this.startNewRound();
+        if (this.mode === 'pvp') this._readyUpPvp();
+        else this.startNewRound();
         return;
       }
 
@@ -111,14 +405,22 @@ class Echo1v1Game {
 
     window.addEventListener('contextmenu', (e) => e.preventDefault());
 
-    window.addEventListener('wheel', (e) => {
+    window.addEventListener('wheel', () => {
       if (document.pointerLockElement !== this.canvas) return;
       this.pendingWeaponSlot = this.player.weaponId === 'v99' ? 2 : 1;
     }, { passive: true });
 
-    // UI Buttons & Sliders
+    // Primary Play / Resume button
     this.hud.el.btnPlay.addEventListener('click', () => {
       this.sfx.unlock();
+      if (this.mode === 'pvp' && this.pvp.connected) {
+        if (this.hasActiveRound && this.player.alive && this.bot.alive) {
+          this.resumeRound();
+        } else {
+          this._readyUpPvp();
+        }
+        return;
+      }
       if (this.hasActiveRound && this.player.alive && this.bot.alive) {
         this.resumeRound();
       } else {
@@ -128,22 +430,63 @@ class Echo1v1Game {
 
     this.hud.el.btnNextRound.addEventListener('click', () => {
       this.sfx.unlock();
-      this.startNewRound();
+      if (this.mode === 'pvp') this._readyUpPvp();
+      else this.startNewRound();
     });
 
     this.hud.el.btnOpenMenu.addEventListener('click', () => {
       this.phase = 'menu';
-      this.hud.showMenu(this.profile, false);
+      this.hud.showMenu(this.profile, false, this.pvp);
     });
 
     this.hud.el.btnResetDna.addEventListener('click', () => {
       this.profile = resetProfileStorage();
       this.botBrain.setProfile(this.profile);
       this.roundNumber = 1;
-      this.hasActiveRound = false;
-      this.hud.showMenu(this.profile, false);
+      if (this.mode === 'bot') this.hasActiveRound = false;
+      this.hud.showMenu(this.profile, false, this.pvp);
     });
 
+    // PvP Room Buttons
+    this.hud.el.btnHostPvp.addEventListener('click', () => {
+      this.sfx.unlock();
+      this.p2p.hostRoom();
+    });
+
+    this.hud.el.btnJoinPvp.addEventListener('click', () => {
+      this.sfx.unlock();
+      const code = this.hud.el.inputRoomCode.value.trim();
+      if (!code) {
+        this.hud.setPvpStatus('Enter a room code first (e.g. ECHO-4821)', 'error');
+        return;
+      }
+      this.pvp.inRoom = true;
+      this.hud.setPvpLobbyState({ inRoom: true, inviteUrl: '', connected: false });
+      this.p2p.joinRoom(code);
+    });
+
+    this.hud.el.inputRoomCode.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') this.hud.el.btnJoinPvp.click();
+    });
+
+    this.hud.el.btnCopyLink.addEventListener('click', async () => {
+      const url = this.hud.el.inputInviteUrl.value;
+      if (!url) return;
+      try {
+        await navigator.clipboard.writeText(url);
+        this.hud.el.btnCopyLink.textContent = 'Copied!';
+        setTimeout(() => { this.hud.el.btnCopyLink.textContent = 'Copy Link'; }, 1500);
+      } catch {
+        this.hud.el.inputInviteUrl.select();
+        document.execCommand?.('copy');
+      }
+    });
+
+    this.hud.el.btnLeavePvp.addEventListener('click', () => {
+      this._leavePvpRoom();
+    });
+
+    // Settings Sliders & Quality Preset
     this.hud.el.sensSlider.addEventListener('input', (e) => {
       this.sensitivity = parseFloat(e.target.value);
       this.hud.el.sensVal.textContent = this.sensitivity.toFixed(2);
@@ -172,6 +515,7 @@ class Echo1v1Game {
     this.hasActiveRound = true;
     resetFighter(this.player, this.arena.spawns.player, this.player.weaponId);
     resetFighter(this.bot, this.arena.spawns.bot, this.profile.preferredWeapon || 'v99');
+    this.bot.isRemote = false;
     this.botBrain.setProfile(this.profile);
     this.botBrain.reset();
     this.telemetry.reset();
@@ -214,7 +558,6 @@ class Echo1v1Game {
     inp.heal = this.pendingHeal;
     inp.weaponSlot = this.pendingWeaponSlot;
 
-    // Clear one-shot triggers
     this.pendingJumpPress = false;
     this.pendingReload = false;
     this.pendingHeal = false;
@@ -230,7 +573,6 @@ class Echo1v1Game {
         this.renderer.spawnShotFX(info, isPlayer);
 
         if (isPlayer) {
-          // Apply Apex deterministic recoil (already dampened by recoil smoothing!)
           this.lookYaw = wrapAngle(this.lookYaw + info.recoilYawRad);
           this.lookPitch = Math.max(-1.46, Math.min(1.46, this.lookPitch + info.recoilPitchRad));
           this.telemetry.recordShot(info);
@@ -240,6 +582,20 @@ class Echo1v1Game {
             this.hud.triggerHitmarker(info);
             const screenPos = this.renderer.projectToScreen(info.hitPoint);
             this.hud.spawnDamageNumber(screenPos, info.damage, info);
+          }
+
+          if (this.mode === 'pvp' && this.pvp.connected) {
+            this.p2p.send({
+              t: 'shot',
+              w: info.weapon.id,
+              ox: r3(info.origin.x), oy: r3(info.origin.y), oz: r3(info.origin.z),
+              hx: r3(info.hitPoint.x), hy: r3(info.hitPoint.y), hz: r3(info.hitPoint.z),
+              hit: info.hit ? 1 : 0,
+              dmg: info.damage,
+              hs: info.isHeadshot ? 1 : 0,
+              sh: info.hitShield ? 1 : 0,
+              br: info.brokeShield ? 1 : 0,
+            });
           }
         } else if (info.hit) {
           this.hud.triggerPlayerDamaged(info.hitShield);
@@ -278,7 +634,7 @@ class Echo1v1Game {
     };
   }
 
-  _finishRound(playerWon) {
+  _finishBotRound(playerWon) {
     this.phase = 'round_over';
     this.hasActiveRound = false;
     this.sfx.playRoundEnd(playerWon);
@@ -295,12 +651,72 @@ class Echo1v1Game {
     this.hud.showRoundSummary(completedRound, playerWon, metrics, this.profile, insights);
   }
 
+  _stepRemoteOpponent(dt) {
+    this.bot.prevPos.x = this.bot.pos.x;
+    this.bot.prevPos.y = this.bot.pos.y;
+    this.bot.prevPos.z = this.bot.pos.z;
+
+    const tgt = this.pvp.remoteTarget;
+    if (!tgt) return;
+
+    // Smooth blend + slight velocity extrapolation for crisp P2P movement
+    const blend = Math.min(1, dt * 22);
+    const predX = tgt.x + (tgt.vx || 0) * 0.018;
+    const predY = tgt.y + (tgt.vy || 0) * 0.018;
+    const predZ = tgt.z + (tgt.vz || 0) * 0.018;
+
+    this.bot.pos.x += (predX - this.bot.pos.x) * blend;
+    this.bot.pos.y += (predY - this.bot.pos.y) * blend;
+    this.bot.pos.z += (predZ - this.bot.pos.z) * blend;
+    this.bot.vel.x = tgt.vx || 0;
+    this.bot.vel.y = tgt.vy || 0;
+    this.bot.vel.z = tgt.vz || 0;
+    this.bot.yaw = wrapAngle(this.bot.yaw + wrapAngle(tgt.yaw - this.bot.yaw) * blend);
+    this.bot.pitch += (tgt.pitch - this.bot.pitch) * blend;
+    this.bot.currentHeight += ((tgt.h || 1.8) - this.bot.currentHeight) * blend;
+  }
+
+  _sendPvpStateTick(dt) {
+    if (this.mode !== 'pvp' || !this.pvp.connected) return;
+    this.pvp.stateSendAccum += dt;
+    if (this.pvp.stateSendAccum < 1 / 45) return;
+    this.pvp.stateSendAccum = 0;
+
+    this.p2p.send({
+      t: 's',
+      x: r3(this.player.pos.x),
+      y: r3(this.player.pos.y),
+      z: r3(this.player.pos.z),
+      vx: r2(this.player.vel.x),
+      vy: r2(this.player.vel.y),
+      vz: r2(this.player.vel.z),
+      yaw: r3(this.player.yaw),
+      pitch: r3(this.player.pitch),
+      h: r2(this.player.currentHeight),
+      c: this.player.crouching ? 1 : 0,
+      sl: this.player.sliding ? 1 : 0,
+      w: this.player.weaponId,
+      hp: Math.ceil(this.player.hp),
+      sh: Math.ceil(this.player.shield),
+      alive: this.player.alive ? 1 : 0,
+    });
+  }
+
   _stepSimulation(dt) {
-    if (this.phase === 'countdown') {
-      this.countdownTimer -= dt;
-      // Allow looking around during countdown
+    if (this.phase === 'waiting_pvp') {
       this.player.yaw = this.lookYaw;
       this.player.pitch = this.lookPitch;
+      return;
+    }
+
+    if (this.phase === 'countdown') {
+      this.countdownTimer -= dt;
+      this.player.yaw = this.lookYaw;
+      this.player.pitch = this.lookPitch;
+      if (this.mode === 'pvp') {
+        this._stepRemoteOpponent(dt);
+        this._sendPvpStateTick(dt);
+      }
       if (this.countdownTimer > 1.0) this.hud.setCountdown('2');
       else if (this.countdownTimer > 0.45) this.hud.setCountdown('1');
       else if (this.countdownTimer > 0) this.hud.setCountdown('FIGHT!');
@@ -315,17 +731,23 @@ class Echo1v1Game {
 
     const events = this._buildSimEvents();
     const humanInput = this._sampleHumanInput();
-    const botInput = this.botBrain.computeInput(this.bot, this.player, dt, this.arena);
 
-    stepFighter(this.player, humanInput, dt, this.arena, this.bot, events);
-    stepFighter(this.bot, botInput, dt, this.arena, this.player, events);
+    if (this.mode === 'pvp') {
+      stepFighter(this.player, humanInput, dt, this.arena, this.bot, events);
+      this._stepRemoteOpponent(dt);
+      this._sendPvpStateTick(dt);
+      this.telemetry.recordTick(this.player, this.bot, humanInput, dt, this.arena);
+    } else {
+      const botInput = this.botBrain.computeInput(this.bot, this.player, dt, this.arena);
+      stepFighter(this.player, humanInput, dt, this.arena, this.bot, events);
+      stepFighter(this.bot, botInput, dt, this.arena, this.player, events);
+      this.telemetry.recordTick(this.player, this.bot, humanInput, dt, this.arena);
 
-    this.telemetry.recordTick(this.player, this.bot, humanInput, dt, this.arena);
-
-    if (!this.bot.alive) {
-      this._finishRound(true);
-    } else if (!this.player.alive) {
-      this._finishRound(false);
+      if (!this.bot.alive) {
+        this._finishBotRound(true);
+      } else if (!this.player.alive) {
+        this._finishBotRound(false);
+      }
     }
   }
 
@@ -334,28 +756,49 @@ class Echo1v1Game {
     const frameDt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
 
-    if (this.phase === 'playing' || this.phase === 'countdown') {
+    if (this.phase === 'playing' || this.phase === 'countdown' || this.phase === 'waiting_pvp') {
       this.accum += frameDt;
       while (this.accum >= FIXED_DT) {
         this._stepSimulation(FIXED_DT);
         this.accum -= FIXED_DT;
       }
+    } else if (this.mode === 'pvp' && this.pvp.connected && this.hasActiveRound && this.phase === 'menu') {
+      // Keep live PvP state streaming smoothly even if adjusting sensitivity in ESC menu
+      this._stepRemoteOpponent(frameDt);
+      this._sendPvpStateTick(frameDt);
     }
 
     const alpha = this.phase === 'playing' ? Math.min(1, this.accum / FIXED_DT) : 1;
+    const intentLabel = this.mode === 'pvp' ? 'LIVE PVP' : this.botBrain.currentIntentLabel;
     this.renderer.render(
       this.player,
       this.bot,
-      this.botBrain.currentIntentLabel,
+      intentLabel,
       frameDt,
       alpha,
       this.lookYaw,
       this.lookPitch
     );
     this.hud.updateFps(frameDt);
-    this.hud.update(this.player, this.bot, this.profile, this.roundNumber, this.botBrain.currentIntentLabel, frameDt);
+    this.hud.updatePing(this.pvp.pingMs, this.mode === 'pvp' && this.pvp.connected);
+
+    const pvpHudInfo = this.mode === 'pvp' && this.pvp.connected
+      ? {
+          active: true,
+          myWins: this.pvp.myWins,
+          friendWins: this.pvp.friendWins,
+          round: this.pvp.round,
+          roomCode: this.pvp.roomCode,
+          statusText: this.pvp.pingMs !== null ? `P2P LINK · ${this.pvp.pingMs}ms` : 'P2P LINK ACTIVE',
+        }
+      : null;
+
+    this.hud.update(this.player, this.bot, this.profile, this.roundNumber, intentLabel, frameDt, pvpHudInfo);
   }
 }
+
+function r2(n) { return Math.round(n * 100) / 100; }
+function r3(n) { return Math.round(n * 1000) / 1000; }
 
 window.addEventListener('DOMContentLoaded', () => {
   window.__echoGame = new Echo1v1Game();

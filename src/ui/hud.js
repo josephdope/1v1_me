@@ -8,6 +8,8 @@ export class HUDController {
     this.el = {
       scoreYou: document.getElementById('score-you'),
       scoreBot: document.getElementById('score-bot'),
+      oppScoreLabel: document.getElementById('opp-score-label'),
+      oppStripLabel: document.getElementById('opp-strip-label'),
       roundTitle: document.getElementById('round-title'),
       botGenPill: document.getElementById('bot-gen-pill'),
       botIntentPill: document.getElementById('bot-intent-pill'),
@@ -32,6 +34,7 @@ export class HUDController {
       damageVignette: document.getElementById('damage-vignette'),
       countdown: document.getElementById('countdown-banner'),
       fpsCounter: document.getElementById('fps-counter'),
+      pingCounter: document.getElementById('ping-counter'),
 
       // Overlays
       menuOverlay: document.getElementById('menu-overlay'),
@@ -47,6 +50,17 @@ export class HUDController {
       fovVal: document.getElementById('fov-val'),
       qualitySelect: document.getElementById('quality-select'),
 
+      // PvP Controls
+      pvpStatus: document.getElementById('pvp-status'),
+      pvpLobbyControls: document.getElementById('pvp-lobby-controls'),
+      pvpInviteRow: document.getElementById('pvp-invite-row'),
+      btnHostPvp: document.getElementById('btn-host-pvp'),
+      btnJoinPvp: document.getElementById('btn-join-pvp'),
+      btnCopyLink: document.getElementById('btn-copy-link'),
+      btnLeavePvp: document.getElementById('btn-leave-pvp'),
+      inputRoomCode: document.getElementById('input-room-code'),
+      inputInviteUrl: document.getElementById('input-invite-url'),
+
       // Round summary fields
       roSubtitle: document.getElementById('ro-subtitle'),
       roWinner: document.getElementById('ro-winner'),
@@ -54,6 +68,9 @@ export class HUDController {
       roStats: document.getElementById('ro-stats'),
       roInsights: document.getElementById('ro-insights'),
       roDnaBars: document.getElementById('ro-dna-bars'),
+      roBotColumns: document.getElementById('ro-bot-columns'),
+      roPvpPanel: document.getElementById('ro-pvp-panel'),
+      roPvpStatus: document.getElementById('ro-pvp-status'),
     };
 
     this.hitmarkerTimer = 0;
@@ -92,6 +109,34 @@ export class HUDController {
     }
   }
 
+  updatePing(pingMs, show) {
+    this._setToggle('pingHidden', this.el.pingCounter, 'hidden', !show);
+    if (show) {
+      this._setText('ping', this.el.pingCounter, pingMs !== null ? `${pingMs} ms` : 'P2P');
+    }
+  }
+
+  setPvpStatus(text, tone = '') {
+    this.el.pvpStatus.textContent = text;
+    this.el.pvpStatus.className = `pvp-status ${tone}`.trim();
+  }
+
+  setPvpLobbyState({ inRoom, inviteUrl, connected }) {
+    this.el.pvpLobbyControls.classList.toggle('hidden', inRoom);
+    this.el.pvpInviteRow.classList.toggle('hidden', !inRoom);
+    if (inviteUrl) {
+      this.el.inputInviteUrl.value = inviteUrl;
+      this.el.inputInviteUrl.classList.remove('hidden');
+      this.el.btnCopyLink.classList.remove('hidden');
+    } else if (inRoom) {
+      this.el.inputInviteUrl.classList.add('hidden');
+      this.el.btnCopyLink.classList.add('hidden');
+    }
+    if (connected) {
+      this.el.btnPlay.textContent = 'FRIEND CONNECTED · READY UP & FIGHT';
+    }
+  }
+
   triggerHitmarker({ isHeadshot, hitShield }) {
     const color = isHeadshot ? '#facc15' : hitShield ? '#38bdf8' : '#fb7185';
     this.el.hitmarker.style.setProperty('--hm-color', color);
@@ -116,7 +161,7 @@ export class HUDController {
     setTimeout(() => node.remove(), 660);
   }
 
-  update(player, bot, profile, roundNumber, botIntent, dt) {
+  update(player, bot, profile, roundNumber, botIntent, dt, pvpInfo = null) {
     // Hitmarker & vignette fade
     if (this.hitmarkerTimer > 0) {
       this.hitmarkerTimer -= dt;
@@ -127,13 +172,25 @@ export class HUDController {
       if (this.vignetteTimer <= 0) this.el.damageVignette.classList.remove('hit-shield', 'hit-hp');
     }
 
-    // Scoreboard & Generation (dirty-checked to avoid unnecessary DOM layout writes)
-    this._setText('scoreYou', this.el.scoreYou, String(profile.playerWins));
-    this._setText('scoreBot', this.el.scoreBot, String(profile.botWins));
-    this._setText('roundTitle', this.el.roundTitle, `ROUND ${roundNumber}`);
-    const genLabel = profile.generation === 1 ? 'GEN 1 BASELINE' : `GEN ${profile.generation} ADAPTED`;
-    this._setText('botGen', this.el.botGenPill, `ECHO BOT · ${genLabel}`);
-    this._setText('botIntent', this.el.botIntentPill, `STATE: ${botIntent}`);
+    // Scoreboard & Mode labels (dirty-checked to avoid unnecessary DOM layout writes)
+    if (pvpInfo && pvpInfo.active) {
+      this._setText('scoreYou', this.el.scoreYou, String(pvpInfo.myWins));
+      this._setText('scoreBot', this.el.scoreBot, String(pvpInfo.friendWins));
+      this._setText('oppLbl', this.el.oppScoreLabel, 'FRIEND');
+      this._setText('oppStripLbl', this.el.oppStripLabel, 'FRIEND');
+      this._setText('roundTitle', this.el.roundTitle, `DUEL ROUND ${pvpInfo.round}`);
+      this._setText('botGen', this.el.botGenPill, `LIVE 1v1 · ${pvpInfo.roomCode}`);
+      this._setText('botIntent', this.el.botIntentPill, pvpInfo.statusText);
+    } else {
+      this._setText('scoreYou', this.el.scoreYou, String(profile.playerWins));
+      this._setText('scoreBot', this.el.scoreBot, String(profile.botWins));
+      this._setText('oppLbl', this.el.oppScoreLabel, 'ECHO');
+      this._setText('oppStripLbl', this.el.oppStripLabel, 'ECHO BOT');
+      this._setText('roundTitle', this.el.roundTitle, `ROUND ${roundNumber}`);
+      const genLabel = profile.generation === 1 ? 'GEN 1 BASELINE' : `GEN ${profile.generation} ADAPTED`;
+      this._setText('botGen', this.el.botGenPill, `ECHO BOT · ${genLabel}`);
+      this._setText('botIntent', this.el.botIntentPill, `STATE: ${botIntent}`);
+    }
 
     // Bot HP strip
     this._setWidth('botShield', this.el.botShieldBar, `${Math.max(0, Math.round((bot.shield / HEALTH.MAX_SHIELD) * 100))}%`);
@@ -200,17 +257,21 @@ export class HUDController {
     }
   }
 
-  showMenu(profile, isPaused = false) {
+  showMenu(profile, isPaused = false, pvpInfo = null) {
     this.el.roundOverlay.classList.add('hidden');
     this.el.menuOverlay.classList.remove('hidden');
-    this.el.btnPlay.textContent = isPaused
-      ? 'RESUME DUEL'
-      : `PLAY ROUND ${profile.roundsLearned + 1} (GEN ${profile.generation} BOT)`;
+    if (pvpInfo && pvpInfo.connected) {
+      this.el.btnPlay.textContent = isPaused ? 'RESUME 1v1 DUEL' : 'READY UP & FIGHT FRIEND';
+    } else {
+      this.el.btnPlay.textContent = isPaused
+        ? 'RESUME DUEL'
+        : `PLAY ROUND ${profile.roundsLearned + 1} (GEN ${profile.generation} BOT)`;
+    }
 
     const clips = profile.strafeClips.length;
     this.el.menuDnaSummary.innerHTML =
       `<strong>Bot Memory:</strong> Gen ${profile.generation} (${profile.roundsLearned} round${profile.roundsLearned === 1 ? '' : 's'} learned · ${clips} cloned strafe clip${clips === 1 ? '' : 's'}).<br>` +
-      `<strong>Record:</strong> You ${profile.playerWins} – ${profile.botWins} Echo Bot`;
+      `<strong>Solo Record:</strong> You ${profile.playerWins} – ${profile.botWins} Echo Bot`;
   }
 
   hideOverlays() {
@@ -221,6 +282,10 @@ export class HUDController {
   showRoundSummary(roundNumber, playerWon, metrics, profile, insights) {
     this.el.menuOverlay.classList.add('hidden');
     this.el.roundOverlay.classList.remove('hidden');
+    this.el.roBotColumns.classList.remove('hidden');
+    this.el.roPvpPanel.classList.add('hidden');
+    this.el.btnNextRound.textContent = 'FIGHT NEXT ROUND (SPACE)';
+    this.el.btnOpenMenu.textContent = 'Settings / Reset DNA';
 
     this.el.roSubtitle.textContent = `ROUND ${roundNumber} COMPLETE · ${metrics.duration.toFixed(1)}s`;
     this.el.roWinner.textContent = playerWon ? 'YOU WON THE DUEL' : 'ECHO BOT ELIMINATED YOU';
@@ -273,5 +338,46 @@ export class HUDController {
         </div>`
       )
       .join('');
+  }
+
+  showPvpRoundSummary(pvpRound, playerWon, metrics, pvpState) {
+    this.el.menuOverlay.classList.add('hidden');
+    this.el.roundOverlay.classList.remove('hidden');
+    this.el.roBotColumns.classList.add('hidden');
+    this.el.roPvpPanel.classList.remove('hidden');
+
+    this.el.roSubtitle.textContent = `LIVE 1v1 · ROUND ${pvpRound} COMPLETE · ${metrics.duration.toFixed(1)}s`;
+    this.el.roWinner.textContent = playerWon ? 'YOU WON THE DUEL' : 'FRIEND ELIMINATED YOU';
+    this.el.roWinner.style.color = playerWon ? '#38bdf8' : '#ff5a36';
+    this.el.roGenBadge.textContent = `SCORE · YOU ${pvpState.myWins} – ${pvpState.friendWins} FRIEND`;
+
+    const accPct = metrics.accuracy !== null ? `${Math.round(metrics.accuracy * 100)}%` : '—';
+    const hsPct = metrics.headshotRate !== null ? `${Math.round(metrics.headshotRate * 100)}%` : '—';
+    const stats = [
+      { lbl: 'Damage', val: metrics.damageDealt },
+      { lbl: 'Accuracy', val: accPct },
+      { lbl: 'Headshot %', val: hsPct },
+      { lbl: 'Slide-Jumps', val: metrics.slideJumpCount },
+      { lbl: 'Wall-Bounces', val: metrics.wallBounceCount },
+    ];
+    this.el.roStats.innerHTML = stats
+      .map((s) => `<div class="stat-chip"><div class="s-val">${s.val}</div><div class="s-lbl">${s.lbl}</div></div>`)
+      .join('');
+
+    this.updatePvpReadyStatus(pvpState.myReady, pvpState.friendReady);
+    this.el.btnOpenMenu.textContent = 'Menu / Leave Room';
+  }
+
+  updatePvpReadyStatus(myReady, friendReady) {
+    if (myReady && !friendReady) {
+      this.el.roPvpStatus.textContent = 'You are READY! Waiting for your friend to click Ready...';
+      this.el.btnNextRound.textContent = 'WAITING FOR FRIEND...';
+    } else if (!myReady && friendReady) {
+      this.el.roPvpStatus.textContent = 'Your friend is READY! Click below (or press Space) to start next round.';
+      this.el.btnNextRound.textContent = 'READY FOR NEXT ROUND (SPACE)';
+    } else {
+      this.el.roPvpStatus.textContent = 'Spawn sides will swap next round. Click Ready (or press Space) to lock in.';
+      this.el.btnNextRound.textContent = 'READY FOR NEXT ROUND (SPACE)';
+    }
   }
 }

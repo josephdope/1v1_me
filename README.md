@@ -20,5 +20,10 @@ Once GitHub Pages is enabled on `main`, play directly at:
 - `1` / `2` or Scroll — Switch **V-99 SMG** / **M-301 Carbine**
 - `R` — Reload · `Q` or `4` — Shield Cell (`+25` Shield) · `ESC` — Settings & Bot DNA
 
+## Duel a Friend (Live 1v1 Multiplayer)
+1. Open the game and click **Host 1v1 Link** in the menu.
+2. Click **Copy Link** and send the `?room=ECHO-XXXX` URL to your friend.
+3. Once your friend opens the link, both players click **Ready Up & Fight** to launch a live peer-to-peer WebRTC 1v1 duel (with live ping, alternating spawn sides, and synced hitreg).
+
 ## How Echo Bot Learns
 Both you and Echo Bot drive the exact same physics controller through a shared `InputFrame` interface. After every round, per-tick ego-centric telemetry updates Echo Bot's persistent **Player DNA** (reaction time, tracking precision, headshot bias, mirror vs. anti-mirror strafing, strafe switch cadence, crouch-strafing, slide-jumps, wall-bounces, shield-break aggression, and live cloned combat micro-strafe clips).

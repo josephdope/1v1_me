@@ -126,10 +126,15 @@ html, body {
 .bot-gen-pill { font-size: 11px; color: var(--cyan); font-weight: 700; letter-spacing: 0.06em; }
 .bot-intent-pill { font-size: 10px; color: var(--muted); letter-spacing: 0.08em; margin-top: 1px; }
 
-#fps-counter {
+#perf-strip {
   position: absolute;
   top: 16px;
   right: 20px;
+  display: flex;
+  gap: 8px;
+}
+
+#fps-counter, #ping-counter {
   background: rgba(15, 23, 38, 0.72);
   border: 1px solid var(--border);
   border-radius: 6px;
@@ -139,6 +144,10 @@ html, body {
   font-variant-numeric: tabular-nums;
   color: var(--cyan);
   letter-spacing: 0.06em;
+}
+
+#ping-counter {
+  color: #4ade80;
 }
 
 #bot-hp-strip {
@@ -443,6 +452,78 @@ kbd {
 .btn:active { transform: scale(0.98); }
 .btn.primary { background: linear-gradient(135deg, var(--accent), #ff7a45); color: #fff; }
 .btn.secondary { background: rgba(148, 163, 184, 0.15); color: var(--text); border: 1px solid var(--border); }
+.btn.danger { background: rgba(244, 63, 94, 0.18); border-color: rgba(244, 63, 94, 0.45); color: #fda4af; }
+
+/* Duel a Friend P2P Panel */
+.pvp-box {
+  background: rgba(9, 14, 25, 0.75);
+  border: 1px solid rgba(56, 189, 248, 0.28);
+  border-radius: 10px;
+  padding: 13px 16px;
+  margin-bottom: 16px;
+}
+
+.pvp-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 10px;
+  gap: 10px;
+}
+
+.pvp-header h3 { margin-bottom: 0; color: var(--cyan); }
+
+.pvp-status {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.12);
+}
+
+.pvp-status.waiting { color: var(--gold); background: rgba(250, 204, 21, 0.14); }
+.pvp-status.connected { color: #4ade80; background: rgba(74, 222, 128, 0.14); }
+.pvp-status.error { color: #fb7185; background: rgba(244, 63, 94, 0.16); }
+
+.pvp-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.pvp-join-group {
+  display: flex;
+  gap: 8px;
+  flex: 1;
+  min-width: 220px;
+}
+
+.pvp-join-group input, .pvp-invite input {
+  flex: 1;
+  background: rgba(15, 23, 38, 0.95);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 9px 11px;
+  color: #fff;
+  font-size: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  user-select: text;
+}
+
+.pvp-invite {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.pvp-round-status {
+  font-size: 14px;
+  color: #e2e8f0;
+  line-height: 1.5;
+}
 
 /* Round Summary */
 .round-header {

@@ -423,23 +423,41 @@ function fireShot(fighter, weapon, yawRateDeg, arena, opponent, events) {
     isHeadshot = targetHit.isHead;
     damageDealt = Math.round(weapon.damage * (isHeadshot ? weapon.headMult : 1));
     const prevShield = opponent.shield;
-    if (opponent.shield > 0) {
-      hitShield = true;
-      const absorbed = Math.min(opponent.shield, damageDealt);
-      opponent.shield -= absorbed;
-      const overflow = damageDealt - absorbed;
-      if (overflow > 0) opponent.hp = Math.max(0, opponent.hp - overflow);
-      if (prevShield > 0 && opponent.shield <= 0) {
-        brokeShield = true;
-        opponent.shieldBrokenRecently = 3.5;
+    if (opponent.isRemote) {
+      // Remote PvP opponent: compute local feedback without ending round prematurely;
+      // victim applies exact damage and broadcasts authoritative elimination.
+      if (prevShield > 0) {
+        hitShield = true;
+        const absorbed = Math.min(prevShield, damageDealt);
+        opponent.shield = Math.max(0, prevShield - absorbed);
+        const overflow = damageDealt - absorbed;
+        if (overflow > 0) opponent.hp = Math.max(1, opponent.hp - overflow);
+        if (opponent.shield <= 0) {
+          brokeShield = true;
+          opponent.shieldBrokenRecently = 3.5;
+        }
+      } else {
+        opponent.hp = Math.max(1, opponent.hp - damageDealt);
       }
     } else {
-      opponent.hp = Math.max(0, opponent.hp - damageDealt);
+      if (opponent.shield > 0) {
+        hitShield = true;
+        const absorbed = Math.min(opponent.shield, damageDealt);
+        opponent.shield -= absorbed;
+        const overflow = damageDealt - absorbed;
+        if (overflow > 0) opponent.hp = Math.max(0, opponent.hp - overflow);
+        if (prevShield > 0 && opponent.shield <= 0) {
+          brokeShield = true;
+          opponent.shieldBrokenRecently = 3.5;
+        }
+      } else {
+        opponent.hp = Math.max(0, opponent.hp - damageDealt);
+      }
+      if (opponent.hp <= 0) {
+        opponent.alive = false;
+      }
     }
     opponent.lastHitTime = performance.now() * 0.001;
-    if (opponent.hp <= 0) {
-      opponent.alive = false;
-    }
   }
 
   events.onShot?.({

@@ -30,16 +30,19 @@
       </div>
       <div class="score-box bot">
         <span class="score-val" id="score-bot">0</span>
-        <span class="score-label">ECHO</span>
+        <span class="score-label" id="opp-score-label">ECHO</span>
       </div>
     </div>
 
-    <!-- Live FPS Counter -->
-    <div id="fps-counter">-- FPS</div>
+    <!-- Live FPS & Ping Readout -->
+    <div id="perf-strip">
+      <div id="ping-counter" class="hidden">-- ms</div>
+      <div id="fps-counter">-- FPS</div>
+    </div>
 
     <!-- Enemy Mini Status Bar (top-center subtle) -->
     <div id="bot-hp-strip">
-      <div class="strip-label">ECHO BOT</div>
+      <div class="strip-label" id="opp-strip-label">ECHO BOT</div>
       <div class="strip-bars">
         <div class="bar-track"><div id="bot-shield-bar" class="bar-fill shield"></div></div>
         <div class="bar-track"><div id="bot-hp-bar" class="bar-fill hp"></div></div>
@@ -145,6 +148,27 @@
         </div>
       </div>
 
+      <div class="pvp-box">
+        <div class="pvp-header">
+          <h3>Duel a Friend (Live P2P Link)</h3>
+          <span id="pvp-status" class="pvp-status">Solo Mode · vs Echo Bot</span>
+        </div>
+
+        <div id="pvp-lobby-controls" class="pvp-row">
+          <button id="btn-host-pvp" class="btn secondary">Host 1v1 Link</button>
+          <div class="pvp-join-group">
+            <input id="input-room-code" type="text" placeholder="Room code (e.g. ECHO-4821)" maxlength="12" />
+            <button id="btn-join-pvp" class="btn secondary">Join</button>
+          </div>
+        </div>
+
+        <div id="pvp-invite-row" class="pvp-invite hidden">
+          <input id="input-invite-url" type="text" readonly />
+          <button id="btn-copy-link" class="btn secondary">Copy Link</button>
+          <button id="btn-leave-pvp" class="btn secondary danger">Leave Room</button>
+        </div>
+      </div>
+
       <div class="menu-actions">
         <button id="btn-play" class="btn primary">CLICK TO PLAY ROUND 1</button>
       </div>
@@ -164,7 +188,7 @@
 
       <div class="round-stats-row" id="ro-stats"></div>
 
-      <div class="round-columns">
+      <div class="round-columns" id="ro-bot-columns">
         <div class="panel">
           <h3>What Echo Bot Just Learned From You</h3>
           <ul id="ro-insights" class="insights-list"></ul>
@@ -175,6 +199,11 @@
         </div>
       </div>
 
+      <div class="panel hidden" id="ro-pvp-panel" style="margin-bottom: 18px;">
+        <h3>Live 1v1 Duel Status</h3>
+        <div id="ro-pvp-status" class="pvp-round-status">Click Ready (or press Space) when you want to start the next round.</div>
+      </div>
+
       <div class="menu-actions">
         <button id="btn-next-round" class="btn primary">FIGHT NEXT ROUND (SPACE)</button>
         <button id="btn-open-menu" class="btn secondary">Settings / Reset DNA</button>
@@ -182,6 +211,7 @@
     </div>
   </div>
 
+  <script src="./vendor/peerjs.min.js"></script>
   <script type="module" src="./src/main.js"></script>
 </body>
 </html>
