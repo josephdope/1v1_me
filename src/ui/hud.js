@@ -1,6 +1,6 @@
 import { HEALTH, WEAPONS } from '../sim/constants.js';
 import { getSyncStageLabel } from '../ai/profile.js';
-import { buildPerformanceAnalysis } from '../ai/telemetry.js';
+import { buildCareerCoachReport, buildPerformanceAnalysis } from '../ai/telemetry.js';
 
 /**
  * DOM HUD, Crosshair, Floating Damage Numbers, and Post-Round Adaptation UI.
@@ -70,6 +70,25 @@ export class HUDController {
       btnOpenLeaderboard: document.getElementById('btn-open-leaderboard'),
       btnRoLeaderboard: document.getElementById('btn-ro-leaderboard'),
       btnCloseLeaderboard: document.getElementById('btn-close-leaderboard'),
+      profileOverlay: document.getElementById('profile-overlay'),
+      btnOpenProfile: document.getElementById('btn-open-profile'),
+      btnRoProfile: document.getElementById('btn-ro-profile'),
+      btnCloseProfile: document.getElementById('btn-close-profile'),
+      btnCloseProfileBottom: document.getElementById('btn-close-profile-bottom'),
+      btnResetCareer: document.getElementById('btn-reset-career'),
+      profPlayerName: document.getElementById('prof-player-name'),
+      profSubtitle: document.getElementById('prof-subtitle'),
+      profArchetype: document.getElementById('prof-archetype'),
+      profGrade: document.getElementById('prof-grade'),
+      profHeadlineStats: document.getElementById('prof-headline-stats'),
+      profTrendText: document.getElementById('prof-trend-text'),
+      profRecentChips: document.getElementById('prof-recent-chips'),
+      profBreakdowns: document.getElementById('prof-breakdowns'),
+      profAimBars: document.getElementById('prof-aim-bars'),
+      profMoveBars: document.getElementById('prof-move-bars'),
+      profTacBars: document.getElementById('prof-tac-bars'),
+      profStrengths: document.getElementById('prof-strengths'),
+      profCoachingList: document.getElementById('prof-coaching-list'),
       menuDnaSummary: document.getElementById('menu-dna-summary'),
       btnPlay: document.getElementById('btn-play'),
       btnNextRound: document.getElementById('btn-next-round'),
@@ -564,6 +583,147 @@ export class HUDController {
     this.el.menuOverlay.classList.add('hidden');
     this.el.roundOverlay.classList.add('hidden');
     this.el.leaderboardOverlay?.classList.add('hidden');
+    this.el.profileOverlay?.classList.add('hidden');
+  }
+
+  hideCareerProfile() {
+    this.el.profileOverlay?.classList.add('hidden');
+  }
+
+  showCareerProfile(career, playerName = 'PLAYER') {
+    if (!this.el.profileOverlay) return;
+    const report = buildCareerCoachReport(career);
+    this.el.profileOverlay.classList.remove('hidden');
+
+    if (this.el.profPlayerName) this.el.profPlayerName.textContent = (playerName || 'PLAYER').toUpperCase();
+    if (this.el.profSubtitle) {
+      const mins = Math.round((career?.totalDurationSec || 0) / 60);
+      this.el.profSubtitle.textContent = report.hasData
+        ? `LIFETIME CAREER · ${report.roundsPlayed} ROUND${report.roundsPlayed === 1 ? '' : 'S'} · ${mins} MIN IN ARENA`
+        : 'LIFETIME STATISTICS · TENDENCIES · PERSONAL COACHING';
+    }
+    if (this.el.profArchetype) this.el.profArchetype.textContent = report.archetype;
+    if (this.el.profGrade) {
+      this.el.profGrade.textContent = report.hasData ? `${report.grade} · ${report.gradeScore}` : '—';
+      this.el.profGrade.className = report.hasData ? `perf-grade grade-${report.grade}` : 'perf-grade';
+    }
+
+    if (this.el.profHeadlineStats) {
+      this.el.profHeadlineStats.textContent = '';
+      for (const s of report.headlineStats) {
+        const chip = document.createElement('div');
+        chip.className = 'stat-chip';
+        const v = document.createElement('div');
+        v.className = 's-val';
+        v.textContent = s.val;
+        const l = document.createElement('div');
+        l.className = 's-lbl';
+        l.textContent = s.lbl;
+        chip.append(v, l);
+        this.el.profHeadlineStats.appendChild(chip);
+      }
+    }
+
+    if (this.el.profTrendText) this.el.profTrendText.textContent = report.trendText;
+    if (this.el.profRecentChips) {
+      this.el.profRecentChips.textContent = '';
+      for (const r of report.recentRounds) {
+        const span = document.createElement('span');
+        span.className = `form-chip ${r.won ? 'win' : 'loss'}`;
+        span.title = `${r.won ? 'Win' : 'Loss'} (${r.grade} · ${r.dmg} dmg${r.accPct !== null ? ` · ${r.accPct}% acc` : ''}${r.opponent ? ` vs ${r.opponent}` : ''})`;
+        span.textContent = `${r.won ? 'W' : 'L'} ${r.grade}`;
+        this.el.profRecentChips.appendChild(span);
+      }
+    }
+
+    if (this.el.profBreakdowns) {
+      this.el.profBreakdowns.textContent = '';
+      const hasAny = report.modeSummary.length > 0 || report.weaponSummary.length > 0;
+      this.el.profBreakdowns.classList.toggle('hidden', !hasAny);
+      for (const m of report.modeSummary) {
+        const pill = document.createElement('span');
+        pill.className = 'prof-mini-pill';
+        const b = document.createElement('strong');
+        b.textContent = `${m.label}: `;
+        pill.append(b, `${m.wins}W–${m.losses}L`);
+        this.el.profBreakdowns.appendChild(pill);
+      }
+      for (const w of report.weaponSummary) {
+        const pill = document.createElement('span');
+        pill.className = 'prof-mini-pill';
+        const b = document.createElement('strong');
+        b.textContent = `${w.name}: `;
+        pill.append(b, `${w.rounds}r · ${w.winPct}% W · ${w.avgDmg} dmg`);
+        this.el.profBreakdowns.appendChild(pill);
+      }
+    }
+
+    const renderBars = (container, rows) => {
+      if (!container) return;
+      container.textContent = '';
+      if (!rows || rows.length === 0) {
+        const p = document.createElement('div');
+        p.style.fontSize = '12px';
+        p.style.color = '#94a3b8';
+        p.textContent = 'No lifetime data yet.';
+        container.appendChild(p);
+        return;
+      }
+      for (const r of rows) {
+        const row = document.createElement('div');
+        row.className = 'dna-row';
+        const meta = document.createElement('div');
+        meta.className = 'dna-meta';
+        const s1 = document.createElement('span');
+        s1.textContent = r.label;
+        const s2 = document.createElement('span');
+        s2.textContent = r.val;
+        meta.append(s1, s2);
+        const track = document.createElement('div');
+        track.className = 'dna-track';
+        const fill = document.createElement('div');
+        fill.className = 'dna-fill';
+        fill.style.width = `${Math.max(2, Math.min(100, r.pct || 0))}%`;
+        track.appendChild(fill);
+        row.append(meta, track);
+        container.appendChild(row);
+      }
+    };
+
+    renderBars(this.el.profAimBars, report.tendencyBars.aim);
+    renderBars(this.el.profMoveBars, report.tendencyBars.movement);
+    renderBars(this.el.profTacBars, report.tendencyBars.tactics);
+
+    if (this.el.profStrengths) {
+      this.el.profStrengths.textContent = '';
+      for (const line of report.strengths) {
+        const li = document.createElement('li');
+        li.textContent = line;
+        this.el.profStrengths.appendChild(li);
+      }
+    }
+
+    if (this.el.profCoachingList) {
+      this.el.profCoachingList.textContent = '';
+      for (const item of report.coachingPlan) {
+        const card = document.createElement('div');
+        card.className = 'coach-item';
+        const head = document.createElement('div');
+        head.className = 'coach-item-head';
+        const tag = document.createElement('span');
+        tag.className = `coach-tag tag-${item.tag}`;
+        tag.textContent = item.tag;
+        const title = document.createElement('span');
+        title.className = 'coach-title';
+        title.textContent = item.title;
+        head.append(tag, title);
+        const det = document.createElement('div');
+        det.className = 'coach-detail';
+        det.textContent = item.detail;
+        card.append(head, det);
+        this.el.profCoachingList.appendChild(card);
+      }
+    }
   }
 
   setLeaderboardFeedback(text, isError = false) {

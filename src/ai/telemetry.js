@@ -1,3 +1,4 @@
+import { WEAPONS, normalizeWeaponId } from '../sim/constants.js';
 import { getEyePosition, getLookDirection, wrapAngle } from '../sim/fighter.js';
 import { hasLineOfSight } from '../sim/arena.js';
 
@@ -352,6 +353,12 @@ export class RoundTelemetry {
       shotsFired: this.shotsFired,
       shotsHit: this.shotsHit,
       headshots: this.headshots,
+      adsShotsFired: this.adsShotsFired,
+      adsShotsHit: this.adsShotsHit,
+      hipShotsFired: this.hipShotsFired,
+      hipShotsHit: this.hipShotsHit,
+      openingShots: this.openingShots,
+      openingHits: this.openingHits,
       damageDealt: this.damageDealt,
       damageTaken: Math.round(this.damageTaken),
       shieldCracksCaused: this.shieldCracksCaused,
@@ -662,4 +669,591 @@ export function buildPerformanceAnalysis(m, playerWon = false) {
 
 function clamp01(v) {
   return Math.max(0, Math.min(1, v));
+}
+
+// ============================================================================
+// LIFETIME PLAYER CAREER PROFILE & PERSONAL COACHING ENGINE
+// ============================================================================
+
+const CAREER_STORAGE_KEY = 'echo_1v1_career_profile_v1';
+
+const AVG_KEYS = [
+  'trackErr', 'aimBiasHoriz', 'aimBiasVert', 'reaction', 'flickSpeed',
+  'strafeHz', 'strafeLeft', 'mirrorBias', 'stationaryFire', 'crouchFire',
+  'adsClose', 'adsMid', 'combatSpeed', 'engageRange', 'coverUsage',
+  'aggressionOnCrack', 'retreatOnCracked',
+];
+
+export function createEmptyCareerProfile() {
+  const avg = {};
+  for (const k of AVG_KEYS) avg[k] = { s: 0, n: 0 };
+  return {
+    version: 1,
+    roundsPlayed: 0,
+    wins: 0,
+    losses: 0,
+    currentStreak: 0,
+    bestStreak: 0,
+    totalDurationSec: 0,
+    totalDamageDealt: 0,
+    totalDamageTaken: 0,
+    totalShotsFired: 0,
+    totalShotsHit: 0,
+    totalHeadshots: 0,
+    totalAdsShots: 0,
+    totalAdsHits: 0,
+    totalHipShots: 0,
+    totalHipHits: 0,
+    totalOpeningShots: 0,
+    totalOpeningHits: 0,
+    totalSlides: 0,
+    totalSlideJumps: 0,
+    totalWallBounces: 0,
+    totalCombatJumps: 0,
+    totalHeals: 0,
+    totalReloads: 0,
+    totalShieldCracks: 0,
+    modeStats: {
+      bot: { w: 0, l: 0 },
+      challenger: { w: 0, l: 0 },
+      pvp: { w: 0, l: 0 },
+      coop: { w: 0, l: 0 },
+    },
+    weaponStats: {},
+    avg,
+    recentRounds: [], // Last 12 rounds: { won, grade, score, accPct, trackErr, dmg, mode, opponent }
+    updatedAt: Date.now(),
+  };
+}
+
+export function loadCareerProfile() {
+  const base = createEmptyCareerProfile();
+  try {
+    const raw = localStorage.getItem(CAREER_STORAGE_KEY);
+    if (!raw) return base;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return base;
+    const merged = {
+      ...base,
+      ...parsed,
+      modeStats: {
+        bot: { w: 0, l: 0, ...(parsed.modeStats?.bot || {}) },
+        challenger: { w: 0, l: 0, ...(parsed.modeStats?.challenger || {}) },
+        pvp: { w: 0, l: 0, ...(parsed.modeStats?.pvp || {}) },
+        coop: { w: 0, l: 0, ...(parsed.modeStats?.coop || {}) },
+      },
+      weaponStats: { ...(parsed.weaponStats || {}) },
+      avg: { ...base.avg },
+      recentRounds: Array.isArray(parsed.recentRounds) ? parsed.recentRounds.slice(-12) : [],
+    };
+    for (const k of AVG_KEYS) {
+      if (parsed.avg?.[k] && typeof parsed.avg[k].s === 'number' && typeof parsed.avg[k].n === 'number') {
+        merged.avg[k] = { s: parsed.avg[k].s, n: parsed.avg[k].n };
+      }
+    }
+    return merged;
+  } catch {
+    return base;
+  }
+}
+
+export function saveCareerProfile(career) {
+  try {
+    career.updatedAt = Date.now();
+    localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(career));
+  } catch {
+    // Ignore quota errors
+  }
+}
+
+export function resetCareerProfile() {
+  const fresh = createEmptyCareerProfile();
+  saveCareerProfile(fresh);
+  return fresh;
+}
+
+export function recordCareerRound(career, m, playerWon, mode = 'bot', opponentName = '') {
+  if (!career || !m) return career;
+  career.roundsPlayed += 1;
+  if (playerWon) {
+    career.wins += 1;
+    career.currentStreak = career.currentStreak >= 0 ? career.currentStreak + 1 : 1;
+    if (career.currentStreak > career.bestStreak) career.bestStreak = career.currentStreak;
+  } else {
+    career.losses += 1;
+    career.currentStreak = career.currentStreak <= 0 ? career.currentStreak - 1 : -1;
+  }
+
+  const mKey = career.modeStats[mode] ? mode : 'bot';
+  if (playerWon) career.modeStats[mKey].w += 1;
+  else career.modeStats[mKey].l += 1;
+
+  career.totalDurationSec += m.duration || 0;
+  career.totalDamageDealt += m.damageDealt || 0;
+  career.totalDamageTaken += m.damageTaken || 0;
+  career.totalShotsFired += m.shotsFired || 0;
+  career.totalShotsHit += m.shotsHit || 0;
+  career.totalHeadshots += m.headshots || 0;
+  career.totalAdsShots += m.adsShotsFired || 0;
+  career.totalAdsHits += m.adsShotsHit || 0;
+  career.totalHipShots += m.hipShotsFired || 0;
+  career.totalHipHits += m.hipShotsHit || 0;
+  career.totalOpeningShots += m.openingShots || 0;
+  career.totalOpeningHits += m.openingHits || 0;
+  career.totalSlides += m.slideCount || 0;
+  career.totalSlideJumps += m.slideJumpCount || 0;
+  career.totalWallBounces += m.wallBounceCount || 0;
+  career.totalCombatJumps += m.combatJumpCount || 0;
+  career.totalHeals += m.healsAttempted || 0;
+  career.totalReloads += m.reloadsCount || 0;
+  career.totalShieldCracks += m.shieldCracksCaused || 0;
+
+  const wid = normalizeWeaponId(m.preferredWeapon);
+  if (!career.weaponStats[wid]) career.weaponStats[wid] = { rounds: 0, wins: 0, damage: 0 };
+  career.weaponStats[wid].rounds += 1;
+  if (playerWon) career.weaponStats[wid].wins += 1;
+  career.weaponStats[wid].damage += m.damageDealt || 0;
+
+  const addAvg = (key, val) => {
+    if (val === null || val === undefined || Number.isNaN(val)) return;
+    if (!career.avg[key]) career.avg[key] = { s: 0, n: 0 };
+    career.avg[key].s += val;
+    career.avg[key].n += 1;
+  };
+  addAvg('trackErr', m.avgTrackErrDeg);
+  addAvg('aimBiasHoriz', m.aimBiasHorizDeg);
+  addAvg('aimBiasVert', m.aimBiasVertDeg);
+  addAvg('reaction', m.avgReaction);
+  addAvg('flickSpeed', m.avgFlickSpeed);
+  addAvg('strafeHz', m.strafeSwitchHz);
+  addAvg('strafeLeft', m.strafeLeftRatio);
+  addAvg('mirrorBias', m.mirrorBias);
+  addAvg('stationaryFire', m.stationaryFireRate);
+  addAvg('crouchFire', m.crouchFireRate);
+  addAvg('adsClose', m.adsCloseRate);
+  addAvg('adsMid', m.adsMidRate);
+  addAvg('combatSpeed', m.avgCombatSpeed);
+  addAvg('engageRange', m.preferredRange);
+  addAvg('coverUsage', m.coverUsage);
+  addAvg('aggressionOnCrack', m.aggressionOnCrack);
+  addAvg('retreatOnCracked', m.retreatOnCracked);
+
+  const roundReport = buildPerformanceAnalysis(m, playerWon);
+  career.recentRounds.push({
+    won: Boolean(playerWon),
+    grade: roundReport.grade,
+    score: roundReport.gradeScore,
+    accPct: m.accuracy !== null ? Math.round(m.accuracy * 100) : null,
+    trackErr: m.avgTrackErrDeg !== null ? Math.round(m.avgTrackErrDeg * 10) / 10 : null,
+    dmg: m.damageDealt || 0,
+    mode: mKey,
+    opponent: (opponentName || '').slice(0, 16),
+  });
+  if (career.recentRounds.length > 12) {
+    career.recentRounds = career.recentRounds.slice(-12);
+  }
+
+  saveCareerProfile(career);
+  return career;
+}
+
+/**
+ * Synthesize the player's lifetime statistics, behavioral tendencies, strengths,
+ * recent form trend, and personalized coaching drills into a Career Profile Report.
+ */
+export function buildCareerCoachReport(career) {
+  const c = career || createEmptyCareerProfile();
+  const rounds = c.roundsPlayed || 0;
+  const getAvg = (key) => {
+    const slot = c.avg?.[key];
+    return slot && slot.n > 0 ? slot.s / slot.n : null;
+  };
+
+  if (rounds === 0) {
+    return {
+      hasData: false,
+      roundsPlayed: 0,
+      grade: '—',
+      gradeScore: 0,
+      archetype: 'UNRANKED RECRUIT',
+      headlineStats: [
+        { lbl: 'Rounds', val: '0' },
+        { lbl: 'Win Rate', val: '—' },
+        { lbl: 'Accuracy', val: '—' },
+        { lbl: 'Headshot %', val: '—' },
+        { lbl: 'Avg Damage', val: '—' },
+        { lbl: 'Dmg Ratio', val: '—' },
+        { lbl: 'Best Streak', val: '0' },
+        { lbl: 'Main Gun', val: '—' },
+      ],
+      recentRounds: [],
+      trendText: 'Play at least 1 round in any mode to unlock your lifetime profile and personal coaching plan.',
+      tendencyBars: { aim: [], movement: [], tactics: [] },
+      strengths: ['Complete your first duel to calibrate your baseline aim, movement, and tactical profile.'],
+      coachingPlan: [
+        {
+          tag: 'GET STARTED',
+          title: 'Play 3–5 Warmup Rounds',
+          detail: 'Fight your Echo Bot, a Leaderboard rival, or a friend to populate lifetime aim bias, strafe habits, and personalized drills.',
+        },
+      ],
+      modeSummary: [],
+      weaponSummary: [],
+    };
+  }
+
+  const winRate = c.wins / rounds;
+  const acc = c.totalShotsFired >= 5 ? c.totalShotsHit / c.totalShotsFired : null;
+  const hsRate = c.totalShotsHit >= 4 ? c.totalHeadshots / c.totalShotsHit : null;
+  const adsAcc = c.totalAdsShots >= 5 ? c.totalAdsHits / c.totalAdsShots : null;
+  const hipAcc = c.totalHipShots >= 5 ? c.totalHipHits / c.totalHipShots : null;
+  const openAcc = c.totalOpeningShots >= 3 ? c.totalOpeningHits / c.totalOpeningShots : null;
+  const avgDmg = Math.round(c.totalDamageDealt / rounds);
+  const dmgRatio = c.totalDamageTaken > 0
+    ? (c.totalDamageDealt / c.totalDamageTaken)
+    : (c.totalDamageDealt > 0 ? 2.0 : 1.0);
+
+  const trackErr = getAvg('trackErr');
+  const aimBiasHoriz = getAvg('aimBiasHoriz');
+  const aimBiasVert = getAvg('aimBiasVert');
+  const reactSec = getAvg('reaction');
+  const reactMs = reactSec !== null ? Math.round(reactSec * 1000) : null;
+  const strafeHz = getAvg('strafeHz');
+  const strafeLeft = getAvg('strafeLeft');
+  const mirrorBias = getAvg('mirrorBias');
+  const stationaryFire = getAvg('stationaryFire');
+  const crouchFire = getAvg('crouchFire');
+  const adsClose = getAvg('adsClose');
+  const combatSpeed = getAvg('combatSpeed');
+  const engageRange = getAvg('engageRange');
+  const coverUsage = getAvg('coverUsage');
+  const aggroCrack = getAvg('aggressionOnCrack');
+  const retreatCracked = getAvg('retreatOnCracked');
+
+  const slideJumpsPerRnd = c.totalSlideJumps / rounds;
+  const wallBouncesPerRnd = c.totalWallBounces / rounds;
+  const techPerRnd = slideJumpsPerRnd + wallBouncesPerRnd;
+
+  // Favorite weapon
+  let mainWeaponId = 'viper9';
+  let mainWeaponRounds = 0;
+  const weaponSummary = Object.entries(c.weaponStats || {})
+    .map(([wid, st]) => {
+      const id = normalizeWeaponId(wid);
+      const w = WEAPONS[id];
+      return {
+        id,
+        name: w?.shortName || id.toUpperCase(),
+        rounds: st.rounds || 0,
+        winPct: st.rounds > 0 ? Math.round((st.wins / st.rounds) * 100) : 0,
+        avgDmg: st.rounds > 0 ? Math.round((st.damage || 0) / st.rounds) : 0,
+      };
+    })
+    .filter((x) => x.rounds > 0)
+    .sort((a, b) => b.rounds - a.rounds);
+  if (weaponSummary.length > 0) {
+    mainWeaponId = weaponSummary[0].id;
+    mainWeaponRounds = weaponSummary[0].rounds;
+  }
+  const mainWeaponShort = mainWeaponRounds > 0
+    ? (WEAPONS[mainWeaponId]?.shortName || mainWeaponId.toUpperCase())
+    : '—';
+
+  // Career Playstyle Archetype
+  let archetype = 'BALANCED DUELIST';
+  if (techPerRnd >= 2.2 && (combatSpeed || 0) >= 5.2) archetype = 'MOVEMENT DEMON';
+  else if (hsRate !== null && hsRate >= 0.30 && (acc || 0) >= 0.32) archetype = 'HEADSHOT SURGEON';
+  else if (trackErr !== null && trackErr <= 4.0 && (acc || 0) >= 0.36) archetype = 'BEAM TRACKER';
+  else if ((crouchFire || 0) >= 0.30) archetype = 'CROUCH-STRAFE DEMON';
+  else if ((coverUsage || 0) >= 0.34) archetype = 'COVER-PEEK TACTICIAN';
+  else if ((engageRange || 14) < 10.8 && (aggroCrack ?? 0.5) >= 0.55) archetype = 'CLOSE-RANGE BRAWLER';
+  else if ((engageRange || 14) > 16.2) archetype = 'RANGE CONTROL ANCHOR';
+
+  // Career Composite Score (0..100)
+  const accScore = acc !== null ? clamp01(acc / 0.52) * 28 : 11;
+  const trackScore = trackErr !== null ? clamp01(1 - (trackErr - 2.0) / 10.0) * 22 : 10;
+  const moveScore = (
+    clamp01((combatSpeed || 3.5) / 6.2) * 10 +
+    clamp01(1 - (stationaryFire || 0)) * 8 +
+    clamp01(techPerRnd / 2.5) * 6
+  );
+  const winScore = winRate * 14 + clamp01((dmgRatio - 0.5) / 1.3) * 12;
+  const gradeScore = Math.round(Math.max(0, Math.min(100, accScore + trackScore + moveScore + winScore)));
+  const grade = gradeScore >= 84 ? 'S'
+    : gradeScore >= 70 ? 'A'
+    : gradeScore >= 54 ? 'B'
+    : gradeScore >= 38 ? 'C'
+    : 'D';
+
+  // Recent Form Trend (compare last half vs earlier half of recentRounds)
+  const recent = c.recentRounds || [];
+  let trendText = `${c.wins}W – ${c.losses}L across ${rounds} lifetime round${rounds === 1 ? '' : 's'}.`;
+  if (recent.length >= 4) {
+    const mid = Math.floor(recent.length / 2);
+    const earlier = recent.slice(0, mid);
+    const latest = recent.slice(mid);
+    const meanProp = (arr, fn) => {
+      const vals = arr.map(fn).filter((v) => v !== null && v !== undefined);
+      return vals.length > 0 ? vals.reduce((a, b) => a + b, 0) / vals.length : null;
+    };
+    const oldScore = meanProp(earlier, (r) => r.score);
+    const newScore = meanProp(latest, (r) => r.score);
+    const oldAcc = meanProp(earlier, (r) => r.accPct);
+    const newAcc = meanProp(latest, (r) => r.accPct);
+    const parts = [];
+    if (oldScore !== null && newScore !== null) {
+      const diff = Math.round(newScore - oldScore);
+      if (diff >= 4) parts.push(`Rating trending UP (+${diff} pts recently)`);
+      else if (diff <= -4) parts.push(`Rating dipped ${diff} pts recently`);
+      else parts.push('Form is steady across recent rounds');
+    }
+    if (oldAcc !== null && newAcc !== null && Math.abs(newAcc - oldAcc) >= 3) {
+      const ad = Math.round(newAcc - oldAcc);
+      parts.push(`Accuracy ${ad > 0 ? '+' : ''}${ad}%`);
+    }
+    if (c.currentStreak >= 3) parts.push(`🔥 ${c.currentStreak}-win streak`);
+    trendText = parts.join(' · ') || trendText;
+  }
+
+  // Tendency Bars (3 columns)
+  const precisionPct = trackErr !== null ? Math.round(clamp01(1 - (trackErr - 1.5) / 11.0) * 100) : 0;
+  const reactPct = reactMs !== null ? Math.round(clamp01(1 - (reactMs - 140) / 420) * 100) : 0;
+  const aimBars = [
+    { label: 'Tracking Precision', val: trackErr !== null ? `${precisionPct}% (${trackErr.toFixed(1)}°)` : '—', pct: precisionPct },
+    { label: 'Reaction Speed', val: reactMs !== null ? `${reactMs}ms` : '—', pct: reactPct },
+    { label: '1st-Shot Accuracy', val: openAcc !== null ? `${Math.round(openAcc * 100)}%` : '—', pct: openAcc !== null ? Math.round(openAcc * 100) : 0 },
+    {
+      label: 'ADS vs. Hipfire Acc',
+      val: (adsAcc !== null || hipAcc !== null)
+        ? `${adsAcc !== null ? Math.round(adsAcc * 100) + '%' : '—'} / ${hipAcc !== null ? Math.round(hipAcc * 100) + '%' : '—'}`
+        : '—',
+      pct: adsAcc !== null ? Math.round(adsAcc * 100) : (hipAcc !== null ? Math.round(hipAcc * 100) : 0),
+    },
+    {
+      label: 'Crosshair Bias',
+      val: (aimBiasVert !== null || aimBiasHoriz !== null)
+        ? `${aimBiasVert !== null ? (aimBiasVert >= 0 ? '+' : '') + aimBiasVert.toFixed(1) + '° V' : ''} ${aimBiasHoriz !== null ? '· ' + (aimBiasHoriz >= 0 ? 'R +' : 'L ') + aimBiasHoriz.toFixed(1) + '°' : ''}`.trim()
+        : 'Centered',
+      pct: Math.round(clamp01(1 - (Math.abs(aimBiasVert || 0) + Math.abs(aimBiasHoriz || 0)) / 8) * 100),
+    },
+  ];
+
+  const leftPct = strafeLeft !== null ? Math.round(strafeLeft * 100) : 50;
+  const antiMirrorPct = mirrorBias !== null ? Math.round((1 - mirrorBias) * 100) : 50;
+  const moveBars = [
+    { label: 'Strafe Cadence', val: strafeHz !== null ? `${strafeHz.toFixed(1)} Hz` : '—', pct: strafeHz !== null ? Math.round(clamp01(strafeHz / 3.0) * 100) : 0 },
+    { label: 'Left / Right Balance', val: strafeLeft !== null ? `${leftPct}% L / ${100 - leftPct}% R` : '—', pct: leftPct },
+    { label: 'Anti-Mirror Dodge', val: mirrorBias !== null ? `${antiMirrorPct}% evasive` : '—', pct: antiMirrorPct },
+    { label: 'Crouch-Strafe Rate', val: crouchFire !== null ? `${Math.round(crouchFire * 100)}%` : '—', pct: crouchFire !== null ? Math.round(clamp01(crouchFire * 1.4) * 100) : 0 },
+    { label: 'Combat Tempo & Tech', val: `${combatSpeed !== null ? combatSpeed.toFixed(1) + ' m/s · ' : ''}${slideJumpsPerRnd.toFixed(1)} SJ/r`, pct: Math.round(clamp01((combatSpeed || 3) / 6.5) * 100) },
+  ];
+
+  const tacBars = [
+    { label: 'Avg Duel Range', val: engageRange !== null ? `${engageRange.toFixed(1)}m` : '—', pct: engageRange !== null ? Math.round(clamp01(engageRange / 22) * 100) : 50 },
+    { label: 'Cover Discipline', val: coverUsage !== null ? `${Math.round(coverUsage * 100)}%` : '—', pct: coverUsage !== null ? Math.round(clamp01(coverUsage / 0.5) * 100) : 0 },
+    { label: 'Push On Shield Crack', val: aggroCrack !== null ? `${Math.round(aggroCrack * 100)}%` : '—', pct: aggroCrack !== null ? Math.round(aggroCrack * 100) : 0 },
+    { label: 'Disengage When Cracked', val: retreatCracked !== null ? `${Math.round(retreatCracked * 100)}%` : '—', pct: retreatCracked !== null ? Math.round(retreatCracked * 100) : 0 },
+    { label: 'Close-Range Hipfire %', val: adsClose !== null ? `${Math.round((1 - adsClose) * 100)}% hip` : '—', pct: adsClose !== null ? Math.round((1 - adsClose) * 100) : 0 },
+  ];
+
+  // Strengths
+  const strengths = [];
+  if (trackErr !== null && trackErr <= 4.2) {
+    strengths.push(`Consistent tracking (${trackErr.toFixed(1)}° lifetime avg error) keeps high DPS on strafing targets.`);
+  }
+  if (hsRate !== null && hsRate >= 0.25) {
+    strengths.push(`Strong head-level crosshair discipline (${Math.round(hsRate * 100)}% career headshot ratio).`);
+  }
+  if (reactMs !== null && reactMs <= 245) {
+    strengths.push(`Fast target acquisition (${reactMs}ms average reaction on first sight).`);
+  }
+  if (strafeLeft !== null && Math.abs(strafeLeft - 0.5) <= 0.12 && (stationaryFire || 0) < 0.22) {
+    strengths.push(`Unpredictable, balanced A/D strafing (${leftPct}% L / ${100 - leftPct}% R) while firing.`);
+  }
+  if (techPerRnd >= 1.8) {
+    strengths.push(`Active Apex movement tech (${slideJumpsPerRnd.toFixed(1)} slide-jumps & ${wallBouncesPerRnd.toFixed(1)} wall-bounces per round).`);
+  }
+  if (crouchFire !== null && crouchFire >= 0.24) {
+    strengths.push(`Good crouch-strafe rhythm (${Math.round(crouchFire * 100)}% of firing) makes headshots harder for opponents.`);
+  }
+  if (coverUsage !== null && coverUsage >= 0.26) {
+    strengths.push(`Disciplined cover usage (${Math.round(coverUsage * 100)}% of duel time protected).`);
+  }
+  if (aggroCrack !== null && aggroCrack >= 0.62) {
+    strengths.push(`Decisive follow-through after cracking enemy shields (${Math.round(aggroCrack * 100)}% push rate).`);
+  }
+  if (dmgRatio >= 1.25) {
+    strengths.push(`Winning damage trades consistently (${dmgRatio.toFixed(2)}× damage dealt vs. taken).`);
+  }
+  if (strengths.length === 0) {
+    strengths.push(`Solid foundation across ${rounds} round${rounds === 1 ? '' : 's'} (${avgDmg} avg damage per round) — focus on the top drills below to level up fast.`);
+  }
+
+  // Personalized Improvement Plan & Coaching Advice (ranked by impact)
+  const advice = [];
+
+  if (stationaryFire !== null && stationaryFire >= 0.25) {
+    const pct = Math.round(stationaryFire * 100);
+    advice.push({
+      priority: 96,
+      tag: 'MOVEMENT',
+      title: `Stop Planting Your Feet While Firing (${pct}% Stationary)`,
+      detail: `Across your career, you stand nearly still during ${pct}% of firing ticks. Drill: force continuous left/right strafing before pressing fire — in Apex, strafing also triggers Recoil Smoothing to tighten your spray.`,
+    });
+  }
+
+  if (trackErr !== null && trackErr >= 5.8) {
+    advice.push({
+      priority: 92,
+      tag: 'AIM',
+      title: `Tighten Mid-Spray Tracking (${trackErr.toFixed(1)}° Avg Error)`,
+      detail: `Your crosshair drifts ${trackErr.toFixed(1)}° off-target during sprays. Try lowering your ADS sensitivity by 0.10–0.15 in Settings (now independent from Look sens!) and track the target smoothly instead of over-flicking.`,
+    });
+  }
+
+  if (aimBiasVert !== null && aimBiasVert <= -1.4) {
+    advice.push({
+      priority: 86,
+      tag: 'AIM',
+      title: `Raise Your Default Crosshair Height (${aimBiasVert.toFixed(1)}° Low)`,
+      detail: `You tend to aim slightly low toward stomach/legs. Drill: pre-aim at upper-chest/chin level around corners — even 1–2 extra headshots per mag will cut your time-to-kill drastically.`,
+    });
+  } else if (aimBiasVert !== null && aimBiasVert >= 2.1 && (hsRate === null || hsRate < 0.24)) {
+    advice.push({
+      priority: 84,
+      tag: 'AIM',
+      title: `Control Vertical Recoil Kick (+${aimBiasVert.toFixed(1)}° High)`,
+      detail: `Your sprays climb above the target mid-magazine. Pull down slightly earlier during the first 6 bullets, or practice burst-resetting with the Pulse-30 / Anvil-47.`,
+    });
+  }
+
+  if (aimBiasHoriz !== null && Math.abs(aimBiasHoriz) >= 1.8) {
+    const side = aimBiasHoriz > 0 ? 'right' : 'left';
+    advice.push({
+      priority: 74,
+      tag: 'AIM',
+      title: `Correct Your ${side.toUpperCase()} Horizontal Drift (${aimBiasHoriz > 0 ? '+' : ''}${aimBiasHoriz.toFixed(1)}°)`,
+      detail: `Your tracking consistently trails slightly ${side} of your opponent. Focus on leading slightly toward the opposite side when enemies switch strafe directions.`,
+    });
+  }
+
+  if (strafeLeft !== null && Math.abs(strafeLeft - 0.5) >= 0.14) {
+    const fav = strafeLeft > 0.5 ? `LEFT (${leftPct}%)` : `RIGHT (${100 - leftPct}%)`;
+    advice.push({
+      priority: 85,
+      tag: 'MOVEMENT',
+      title: `Break Your ${fav} Strafe Habit`,
+      detail: `You lean heavily on strafing ${fav}. Skilled players and high-sync Echo Bots read one-sided strafes fast. Drill: consciously start engagements moving the opposite direction and vary short/long strafe intervals.`,
+    });
+  }
+
+  if (adsClose !== null && adsClose >= 0.65) {
+    const pct = Math.round(adsClose * 100);
+    advice.push({
+      priority: 82,
+      tag: 'AIM',
+      title: `Hipfire More Inside 11m (${pct}% Close-Range ADS)`,
+      detail: `ADSing at point-blank slows your strafe speed dramatically. Use hipfire with the Viper-9, Stalker-5, or Shatter-11 under 10m — or briefly tap ADS then release to tighten hipfire spread.`,
+    });
+  }
+
+  if (coverUsage !== null && coverUsage < 0.18) {
+    const pct = Math.round(coverUsage * 100);
+    advice.push({
+      priority: 83,
+      tag: 'POSITIONING',
+      title: `Play Closer to Cover (${pct}% Career Cover Time)`,
+      detail: `You spend most of your duels fully exposed in the open. Apply the 60/40 rule: keep at least one pillar or ramp within a single slide distance so you can duck behind cover during every reload.`,
+    });
+  }
+
+  if (retreatCracked !== null && retreatCracked < 0.36) {
+    advice.push({
+      priority: 80,
+      tag: 'TACTICS',
+      title: `Reset When Your Shield Cracks (${Math.round(retreatCracked * 100)}% Disengage)`,
+      detail: `You frequently stay in the open on flesh HP after losing shields. With Shield Cells restoring +50 Shield/HP, breaking LOS for 2.3s to pop a Cell turns lost duels into wins.`,
+    });
+  }
+
+  if (aggroCrack !== null && aggroCrack < 0.40) {
+    advice.push({
+      priority: 77,
+      tag: 'TACTICS',
+      title: `Punish Enemy Shield Cracks (${Math.round(aggroCrack * 100)}% Push Rate)`,
+      detail: `When you hear the enemy shield crack, you tend to hold back and let them recover. Chain a Shift+Space slide-jump forward to close distance before they can pop a +50 Cell.`,
+    });
+  }
+
+  if (techPerRnd < 0.9) {
+    advice.push({
+      priority: 70,
+      tag: 'MOVEMENT',
+      title: `Add Slide-Jumps & Wall-Bounces (${slideJumpsPerRnd.toFixed(1)} SJ/Round)`,
+      detail: `Press Shift + Space while moving forward to burst out of cover at 11+ m/s, and tap Space near walls midair to wall-bounce over enemy crosshairs.`,
+    });
+  }
+
+  if (crouchFire !== null && crouchFire < 0.12) {
+    advice.push({
+      priority: 66,
+      tag: 'MOVEMENT',
+      title: `Mix In Crouch-Strafing (${Math.round(crouchFire * 100)}% Crouch-Fire)`,
+      detail: `Weaving 1–2 quick crouches mid-spray ducks enemy headshots without ruining your own aim.`,
+    });
+  }
+
+  if (reactMs !== null && reactMs >= 340) {
+    advice.push({
+      priority: 75,
+      tag: 'AIM',
+      title: `Speed Up First-Sight Reaction (${reactMs}ms Avg)`,
+      detail: `Keep your crosshair pre-aimed at the edge of cover where the opponent is most likely to peek so you only need a micro-adjustment to start firing.`,
+    });
+  }
+
+  advice.sort((a, b) => b.priority - a.priority);
+  const coachingPlan = advice.slice(0, 4);
+  if (coachingPlan.length === 0) {
+    coachingPlan.push({
+      tag: 'MASTERY',
+      title: 'Push Against Top Leaderboard Echo Bots',
+      detail: 'Your fundamentals across aim, movement, and positioning are well-rounded! Challenge Rank #1–#3 bots on the Leaderboard or test off-meta precision loadouts like Hawk-45 + Shatter-11.',
+    });
+  }
+
+  const modeLabels = { bot: 'Bot Training', challenger: 'Ladder 1v1', pvp: 'Friend 1v1', coop: '2v2 Co-op' };
+  const modeSummary = Object.entries(c.modeStats || {})
+    .map(([k, st]) => ({
+      label: modeLabels[k] || k,
+      wins: st.w || 0,
+      losses: st.l || 0,
+      total: (st.w || 0) + (st.l || 0),
+    }))
+    .filter((m) => m.total > 0);
+
+  return {
+    hasData: true,
+    roundsPlayed: rounds,
+    grade,
+    gradeScore,
+    archetype,
+    headlineStats: [
+      { lbl: 'Record (W-L)', val: `${c.wins}–${c.losses}` },
+      { lbl: 'Win Rate', val: `${Math.round(winRate * 100)}%` },
+      { lbl: 'Accuracy', val: acc !== null ? `${Math.round(acc * 100)}%` : '—' },
+      { lbl: 'Headshot %', val: hsRate !== null ? `${Math.round(hsRate * 100)}%` : '—' },
+      { lbl: 'Avg Damage', val: String(avgDmg) },
+      { lbl: 'Dmg Ratio', val: `${dmgRatio.toFixed(2)}×` },
+      { lbl: 'Best Streak', val: `${c.bestStreak}W` },
+      { lbl: 'Main Gun', val: mainWeaponShort },
+    ],
+    recentRounds: recent,
+    trendText,
+    tendencyBars: { aim: aimBars, movement: moveBars, tactics: tacBars },
+    strengths: strengths.slice(0, 3),
+    coachingPlan,
+    modeSummary,
+    weaponSummary: weaponSummary.slice(0, 4),
+  };
 }

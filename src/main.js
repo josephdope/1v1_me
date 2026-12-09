@@ -1,7 +1,7 @@
 import { FIXED_DT, WEAPONS, normalizeWeaponId } from './sim/constants.js';
 import { createArena, hasLineOfSight, pickNextMapId } from './sim/arena.js';
 import { createEmptyInput, createFighter, getEyePosition, resetFighter, stepFighter, wrapAngle } from './sim/fighter.js';
-import { RoundTelemetry } from './ai/telemetry.js';
+import { RoundTelemetry, loadCareerProfile, recordCareerRound, resetCareerProfile } from './ai/telemetry.js';
 import {
   createBaselineProfile,
   getActiveBotId,
@@ -64,6 +64,8 @@ class Echo1v1Game {
       new AdaptiveBotBrain(this.friendProfile),
     ];
     this.telemetry = new RoundTelemetry();
+    this.career = loadCareerProfile();
+    this._resetCareerArmed = false;
 
     this.canvas = document.getElementById('game-canvas');
     let savedQuality = 'balanced';
@@ -922,6 +924,7 @@ class Echo1v1Game {
     }
 
     const metrics = this.telemetry.summarize();
+    recordCareerRound(this.career, metrics, playerWon, 'pvp', this.pvp.friendName || 'Friend');
     this.hud.showPvpRoundSummary(completedRound, playerWon, metrics, this.pvp);
   }
 
@@ -982,6 +985,7 @@ class Echo1v1Game {
 
     // Both players evolve their own Echo Bot DNA from how they played in 2v2!
     const metrics = this.telemetry.summarize();
+    recordCareerRound(this.career, metrics, humansWon, 'coop', 'Echo Bots');
     const insights = updateProfileFromRound(this.profile, metrics, humansWon);
     this._syncLocalBotToLeaderboard();
     this.roundNumber = this.profile.roundsLearned + 1;
@@ -1054,6 +1058,7 @@ class Echo1v1Game {
     this.challenger.round += 1;
 
     const metrics = this.telemetry.summarize();
+    recordCareerRound(this.career, metrics, playerWon, 'challenger', this.challenger.name);
     this.hud.showChallengerRoundSummary(this.challenger, playerWon, metrics, this.challenger.entry);
   }
 
@@ -1204,7 +1209,15 @@ class Echo1v1Game {
       if (e.repeat) return;
       const code = e.code;
 
-      if (this.phase === 'round_over' && (code === 'Space' || code === 'Enter')) {
+      const lbOpen = this.hud.el.leaderboardOverlay && !this.hud.el.leaderboardOverlay.classList.contains('hidden');
+      const profOpen = this.hud.el.profileOverlay && !this.hud.el.profileOverlay.classList.contains('hidden');
+      if (code === 'Escape' && (lbOpen || profOpen)) {
+        if (profOpen) this.hud.hideCareerProfile();
+        if (lbOpen) this.hud.hideLeaderboard();
+        return;
+      }
+
+      if (this.phase === 'round_over' && !lbOpen && !profOpen && (code === 'Space' || code === 'Enter')) {
         e.preventDefault();
         if (this.mode === 'challenger') this._beginChallengerRound();
         else if (this.mode === 'bot_duel' && !this.botDuel.isOnline) this._beginSoloBotDuelRound();
@@ -1355,6 +1368,28 @@ class Echo1v1Game {
     this.hud.el.btnOpenLeaderboard?.addEventListener('click', openLb);
     this.hud.el.btnRoLeaderboard?.addEventListener('click', openLb);
     this.hud.el.btnCloseLeaderboard?.addEventListener('click', () => this.hud.hideLeaderboard());
+
+    // Lifetime Career Profile & Coaching Modal
+    const openCareer = () => {
+      this._resetCareerArmed = false;
+      if (this.hud.el.btnResetCareer) this.hud.el.btnResetCareer.textContent = 'Reset Career Stats';
+      this.hud.showCareerProfile(this.career, this.pvp?.myName || 'PLAYER');
+    };
+    this.hud.el.btnOpenProfile?.addEventListener('click', openCareer);
+    this.hud.el.btnRoProfile?.addEventListener('click', openCareer);
+    this.hud.el.btnCloseProfile?.addEventListener('click', () => this.hud.hideCareerProfile());
+    this.hud.el.btnCloseProfileBottom?.addEventListener('click', () => this.hud.hideCareerProfile());
+    this.hud.el.btnResetCareer?.addEventListener('click', () => {
+      if (!this._resetCareerArmed) {
+        this._resetCareerArmed = true;
+        this.hud.el.btnResetCareer.textContent = 'Confirm Reset?';
+        return;
+      }
+      this._resetCareerArmed = false;
+      this.hud.el.btnResetCareer.textContent = 'Reset Career Stats';
+      this.career = resetCareerProfile();
+      this.hud.showCareerProfile(this.career, this.pvp?.myName || 'PLAYER');
+    });
 
     this.hud.el.inputLbSearch?.addEventListener('input', () => renderLb());
     this.hud.el.inputLbSearch?.addEventListener('keydown', (e) => {
@@ -1806,6 +1841,7 @@ class Echo1v1Game {
     }
 
     const metrics = this.telemetry.summarize();
+    recordCareerRound(this.career, metrics, playerWon, 'bot', this.profile.botName || 'ECHO-BOT');
     const completedRound = this.roundNumber;
     const insights = updateProfileFromRound(this.profile, metrics, playerWon);
     this._syncLocalBotToLeaderboard();

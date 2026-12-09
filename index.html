@@ -4,23 +4,23 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209n" />
+  <link rel="stylesheet" href="./styles.css?v=20261209o" />
   <script type="importmap">
   {
     "imports": {
-      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209n",
-      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209n",
-      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209n",
-      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209n",
-      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209n",
-      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209n",
-      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209n",
-      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209n",
-      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209n",
-      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209n",
-      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209n",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209n",
-      "./src/main.js": "./src/main.js?v=20261209n"
+      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209o",
+      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209o",
+      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209o",
+      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209o",
+      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209o",
+      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209o",
+      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209o",
+      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209o",
+      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209o",
+      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209o",
+      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209o",
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209o",
+      "./src/main.js": "./src/main.js?v=20261209o"
     }
   }
   </script>
@@ -316,7 +316,8 @@
       </div>
 
       <div class="menu-actions">
-        <button id="btn-open-leaderboard" class="btn secondary">🏆 Echo Bot Leaderboard</button>
+        <button id="btn-open-profile" class="btn secondary">📊 Career Profile</button>
+        <button id="btn-open-leaderboard" class="btn secondary">🏆 Leaderboard</button>
         <button id="btn-play" class="btn primary">CLICK TO PLAY ROUND 1</button>
       </div>
     </div>
@@ -403,6 +404,7 @@
       </div>
 
       <div class="menu-actions">
+        <button id="btn-ro-profile" class="btn secondary">📊 My Profile</button>
         <button id="btn-ro-leaderboard" class="btn secondary">🏆 Leaderboard</button>
         <button id="btn-next-round" class="btn primary">FIGHT NEXT ROUND (SPACE)</button>
         <button id="btn-open-menu" class="btn secondary">Settings / Reset DNA</button>
@@ -456,7 +458,68 @@
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209n"></script>
-  <script type="module" src="./src/main.js?v=20261209n"></script>
+  <!-- Lifetime Player Career Profile & Personal Coach Modal -->
+  <div id="profile-overlay" class="overlay hidden">
+    <div class="card profile-card">
+      <div class="round-header">
+        <div>
+          <div class="eyebrow" id="prof-subtitle">LIFETIME STATISTICS · TENDENCIES · PERSONAL COACHING</div>
+          <h2><span id="prof-player-name">PLAYER</span> <span style="color: var(--cyan);">CAREER PROFILE</span></h2>
+        </div>
+        <div class="perf-badges">
+          <span class="perf-archetype" id="prof-archetype">UNRANKED RECRUIT</span>
+          <span class="perf-grade" id="prof-grade">—</span>
+          <button id="btn-close-profile" class="btn secondary compact">Close</button>
+        </div>
+      </div>
+
+      <div class="profile-stats-grid" id="prof-headline-stats"></div>
+
+      <div class="panel prof-form-panel">
+        <div class="prof-form-row">
+          <div>
+            <div class="perf-col-title" style="margin-bottom: 4px;">Recent Form (Last 12 Rounds)</div>
+            <div class="prof-trend-text" id="prof-trend-text">Play a round to track your form.</div>
+          </div>
+          <div class="prof-form-chips" id="prof-recent-chips"></div>
+        </div>
+        <div class="prof-breakdown-row" id="prof-breakdowns"></div>
+      </div>
+
+      <div class="perf-grid" style="margin-bottom: 14px;">
+        <div class="panel">
+          <h3>Lifetime Aim Tendencies</h3>
+          <div class="dna-bars" id="prof-aim-bars"></div>
+        </div>
+        <div class="panel">
+          <h3>Lifetime Movement Tendencies</h3>
+          <div class="dna-bars" id="prof-move-bars"></div>
+        </div>
+        <div class="panel">
+          <h3>Lifetime Tactics &amp; Spacing</h3>
+          <div class="dna-bars" id="prof-tac-bars"></div>
+        </div>
+      </div>
+
+      <div class="profile-coach-grid">
+        <div class="panel">
+          <h3>Your Consistent Strengths</h3>
+          <ul class="insights-list" id="prof-strengths"></ul>
+        </div>
+        <div class="panel prof-advice-panel">
+          <h3>Personalized Coaching &amp; Drills to Improve</h3>
+          <div class="coach-list" id="prof-coaching-list"></div>
+        </div>
+      </div>
+
+      <div class="menu-actions" style="justify-content: space-between; margin-top: 14px;">
+        <button id="btn-reset-career" class="btn secondary danger compact">Reset Career Stats</button>
+        <button id="btn-close-profile-bottom" class="btn primary compact">Back to Game</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./vendor/peerjs.min.js?v=20261209o"></script>
+  <script type="module" src="./src/main.js?v=20261209o"></script>
 </body>
 </html>
