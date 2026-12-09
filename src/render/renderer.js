@@ -462,7 +462,8 @@ export class ArenaRenderer {
 
     this.camera.position.set(px, py + eyeH, pz);
     this.camera.rotation.y = liveYaw;
-    this.camera.rotation.x = livePitch;
+    this.camera.rotation.x = Math.max(-1.48, Math.min(1.48, livePitch + (player.recoilPunchPitch || 0)));
+    this.camera.rotation.z = player.recoilPunchRoll || 0;
 
     // Dynamic FOV (only call updateProjectionMatrix when FOV meaningfully changed)
     const weapon = WEAPONS[player.weaponId];
@@ -495,10 +496,10 @@ export class ArenaRenderer {
     const z = hipZ + (adsZ - hipZ) * player.adsBlend + player.recoilKick * 0.045;
 
     this.vmRoot.position.set(x, y, z);
-    const targetRoll = player.sliding ? -0.34 : 0;
+    const targetRoll = (player.sliding ? -0.34 : 0) + (player.recoilPunchRoll || 0) * 2.2;
     const reloadPitch = player.reloadTimer > 0 ? -0.42 : 0;
-    this.vmRoot.rotation.z += (targetRoll - this.vmRoot.rotation.z) * Math.min(1, dt * 12);
-    this.vmRoot.rotation.x = player.recoilKick * 0.09 + reloadPitch;
+    this.vmRoot.rotation.z += (targetRoll - this.vmRoot.rotation.z) * Math.min(1, dt * 14);
+    this.vmRoot.rotation.x = player.recoilKick * 0.13 + (player.recoilPunchPitch || 0) * 1.6 + reloadPitch;
 
     if (this.vmFlashTimer > 0) {
       this.vmFlashTimer -= dt;

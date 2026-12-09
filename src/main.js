@@ -77,6 +77,13 @@ class Echo1v1Game {
     this.lookPitch = 0;
     this.sensitivity = 1.0;
 
+    // Smooth Apex recoil spring state & player-only aim rotation tracker (for Recoil Smoothing)
+    this.pendingRecoilYaw = 0;
+    this.pendingRecoilPitch = 0;
+    this.recoilRecoverPitch = 0;
+    this.framePlayerYawDelta = 0;
+    this.smoothAimYawRateDeg = 0;
+
     // Gamepad / Controller support (GameSir, Xbox, PlayStation)
     this.gamepad = new GamepadManager();
     this.gpState = null;
@@ -363,6 +370,10 @@ class Echo1v1Game {
 
     this.lookYaw = mySpawn.yaw;
     this.lookPitch = 0;
+    this.pendingRecoilYaw = 0;
+    this.pendingRecoilPitch = 0;
+    this.recoilRecoverPitch = 0;
+    this.smoothAimYawRateDeg = 0;
     this.keys.clear();
     this.mouseButtons.clear();
     this.pendingJumpPress = false;
@@ -447,8 +458,15 @@ class Echo1v1Game {
       this.usingController = false;
       const sensScale = 0.0021 * this.sensitivity;
       const adsScale = 1 - this.player.adsBlend * 0.35;
-      this.lookYaw = wrapAngle(this.lookYaw - e.movementX * sensScale * adsScale);
-      this.lookPitch = Math.max(-1.46, Math.min(1.46, this.lookPitch - e.movementY * sensScale * adsScale));
+      const dyaw = -e.movementX * sensScale * adsScale;
+      const dpitch = -e.movementY * sensScale * adsScale;
+      this.framePlayerYawDelta += Math.abs(dyaw);
+      // Pulling down manually cancels pending recoil settle recovery
+      if (dpitch < 0 && this.recoilRecoverPitch > 0) {
+        this.recoilRecoverPitch = Math.max(0, this.recoilRecoverPitch + dpitch);
+      }
+      this.lookYaw = wrapAngle(this.lookYaw + dyaw);
+      this.lookPitch = Math.max(-1.46, Math.min(1.46, this.lookPitch + dpitch));
     });
 
     window.addEventListener('mousedown', (e) => {
@@ -616,6 +634,10 @@ class Echo1v1Game {
 
     this.lookYaw = this.arena.spawns.player.yaw;
     this.lookPitch = 0;
+    this.pendingRecoilYaw = 0;
+    this.pendingRecoilPitch = 0;
+    this.recoilRecoverPitch = 0;
+    this.smoothAimYawRateDeg = 0;
     this.keys.clear();
     this.mouseButtons.clear();
     this.pendingJumpPress = false;
@@ -646,6 +668,7 @@ class Echo1v1Game {
     inp.moveRight = gpMoving ? gp.moveRight : kbRight;
     inp.yaw = this.lookYaw;
     inp.pitch = this.lookPitch;
+    inp.aimYawRateDeg = this.smoothAimYawRateDeg;
     inp.jump = this.keys.has('Space') || Boolean(gp && gp.jump);
     inp.jumpPressed = this.pendingJumpPress;
     inp.crouch = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || Boolean(gp && gp.crouch);
@@ -672,8 +695,11 @@ class Echo1v1Game {
         this.renderer.spawnShotFX(info, isPlayer);
 
         if (isPlayer) {
-          this.lookYaw = wrapAngle(this.lookYaw + info.recoilYawRad);
-          this.lookPitch = Math.max(-1.46, Math.min(1.46, this.lookPitch + info.recoilPitchRad));
+          // Queue deterministic Apex recoil into smooth spring climb (applied per render frame)
+          this.pendingRecoilYaw += info.recoilYawRad;
+          this.pendingRecoilPitch += info.recoilPitchRad;
+          // Track small amount of uncompensated vertical kick for crisp tap-fire settle
+          this.recoilRecoverPitch = Math.min(0.055, this.recoilRecoverPitch + info.recoilPitchRad * 0.35);
           this.telemetry.recordShot(info);
 
           if (info.hit) {
@@ -904,6 +930,8 @@ class Echo1v1Game {
     // Active gameplay / countdown controller look & one-shot button latches
     if (this.phase === 'playing' || this.phase === 'countdown' || this.phase === 'waiting_pvp') {
       if (this.usingController) {
+        const prevYaw = this.lookYaw;
+        const prevPitch = this.lookPitch;
         const res = this.gamepad.applyLook(
           gp,
           this.lookYaw,
@@ -913,6 +941,11 @@ class Echo1v1Game {
           this.bot,
           this.phase === 'playing' ? this.arena : null
         );
+        this.framePlayerYawDelta += Math.abs(wrapAngle(res.yaw - prevYaw));
+        const dpitch = res.pitch - prevPitch;
+        if (dpitch < 0 && this.recoilRecoverPitch > 0) {
+          this.recoilRecoverPitch = Math.max(0, this.recoilRecoverPitch + dpitch);
+        }
         this.lookYaw = res.yaw;
         this.lookPitch = res.pitch;
       }
@@ -923,12 +956,39 @@ class Echo1v1Game {
     }
   }
 
+  _applySmoothRecoil(frameDt) {
+    // Track player-only yaw rotation speed (deg/s) over ~65ms window for Apex Recoil Smoothing
+    const instYawRateDeg = (this.framePlayerYawDelta * (180 / Math.PI)) / Math.max(0.004, frameDt);
+    this.framePlayerYawDelta = 0;
+    const rateAlpha = Math.min(1, frameDt * 15);
+    this.smoothAimYawRateDeg += (instYawRateDeg - this.smoothAimYawRateDeg) * rateAlpha;
+
+    if (this.phase !== 'playing') return;
+
+    // Smoothly apply queued recoil kick (~40ms snappy climb instead of jagged single-frame teleport)
+    const kickFrac = Math.min(1, frameDt * 28);
+    if (Math.abs(this.pendingRecoilYaw) > 1e-5 || Math.abs(this.pendingRecoilPitch) > 1e-5) {
+      const dy = this.pendingRecoilYaw * kickFrac;
+      const dp = this.pendingRecoilPitch * kickFrac;
+      this.pendingRecoilYaw -= dy;
+      this.pendingRecoilPitch -= dp;
+      this.lookYaw = wrapAngle(this.lookYaw + dy);
+      this.lookPitch = Math.max(-1.46, Math.min(1.46, this.lookPitch + dp));
+    } else if (this.player.recoilResetTimer <= 0 && this.recoilRecoverPitch > 1e-4) {
+      // Gentle settle back down after short tap/burst fire
+      const settle = this.recoilRecoverPitch * Math.min(1, frameDt * 10);
+      this.recoilRecoverPitch -= settle;
+      this.lookPitch = Math.max(-1.46, Math.min(1.46, this.lookPitch - settle));
+    }
+  }
+
   _loop(now) {
     requestAnimationFrame((t) => this._loop(t));
     const frameDt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
 
     this._pollGamepadFrame(frameDt);
+    this._applySmoothRecoil(frameDt);
 
     if (this.phase === 'playing' || this.phase === 'countdown' || this.phase === 'waiting_pvp') {
       this.accum += frameDt;

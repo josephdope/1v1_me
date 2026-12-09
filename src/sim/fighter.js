@@ -11,6 +11,7 @@ export function createEmptyInput() {
     moveRight: 0,     // -1..1
     yaw: 0,           // Absolute look yaw (radians, 0 = -Z)
     pitch: 0,         // Absolute look pitch (radians, clamped)
+    aimYawRateDeg: 0, // Player-driven yaw rotation speed (deg/s) for true Apex Recoil Smoothing
     jump: false,
     jumpPressed: false,
     crouch: false,
@@ -68,6 +69,8 @@ export function createFighter(id, spawn) {
     recoilResetTimer: 0,
     adsBlend: 0,
     recoilKick: 0, // Visual weapon kick
+    recoilPunchPitch: 0, // Brief visual camera punch
+    recoilPunchRoll: 0,
 
     // Combat feedback
     lastHitTime: -10,
@@ -150,11 +153,13 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
   if (fighter.fireCooldown > 0) fighter.fireCooldown = Math.max(0, fighter.fireCooldown - dt);
   if (fighter.lastMoveTagTimer > 0) fighter.lastMoveTagTimer = Math.max(0, fighter.lastMoveTagTimer - dt);
   if (fighter.shieldBrokenRecently > 0) fighter.shieldBrokenRecently = Math.max(0, fighter.shieldBrokenRecently - dt);
-  fighter.recoilKick = Math.max(0, fighter.recoilKick - dt * 8.5);
+  fighter.recoilKick = Math.max(0, fighter.recoilKick - dt * 9.0);
+  fighter.recoilPunchPitch += (0 - fighter.recoilPunchPitch) * Math.min(1, dt * 18);
+  fighter.recoilPunchRoll += (0 - fighter.recoilPunchRoll) * Math.min(1, dt * 16);
 
-  // Track look angular velocity (used for Apex Recoil Smoothing!)
-  const yawDelta = wrapAngle(input.yaw - fighter.yaw);
-  const yawRateDeg = Math.abs(yawDelta) * (180 / Math.PI) / dt;
+  // Track player-driven aim rotation rate (used for authentic Apex Recoil Smoothing)
+  const fallbackYawRate = Math.abs(wrapAngle(input.yaw - fighter.yaw)) * (180 / Math.PI) / dt;
+  const yawRateDeg = input.aimYawRateDeg > 0 ? input.aimYawRateDeg : fallbackYawRate;
   fighter.prevYaw = fighter.yaw;
   fighter.prevPitch = fighter.pitch;
   fighter.yaw = input.yaw;
@@ -400,16 +405,28 @@ function fireShot(fighter, weapon, yawRateDeg, arena, opponent, events) {
     targetHit = raycastFighter(eye, shotDir, opponent, wallDist);
   }
 
-  // Deterministic recoil kick + Apex Recoil Smoothing!
-  // In Apex Legends, smooth tracking (>~24 deg/s yaw rotation) strongly dampens recoil!
+  // Deterministic Apex recoil pattern + authentic Apex Recoil Smoothing!
+  // Tracking smoothly (>14 deg/s player-driven aim rotation) strongly flattens horizontal
+  // kick and softens vertical climb—just like Apex Legends!
   const patIdx = Math.min(weapon.pattern.length - 1, fighter.shotsInBurst);
   const [patYaw, patPitch] = weapon.pattern[patIdx];
-  const smoothRatio = Math.min(1, Math.max(0, (yawRateDeg - 18) / 48));
-  const recoilMult = (1 - smoothRatio * weapon.recoilSmoothFactor) * weapon.recoilScale;
+  const smoothRatio = Math.min(1, Math.max(0, (yawRateDeg - 14) / 42));
+  const horizMult = (1 - smoothRatio * (weapon.recoilHorizSmooth ?? 0.85)) * weapon.recoilScale;
+  const vertMult = (1 - smoothRatio * (weapon.recoilVertSmooth ?? 0.62)) * weapon.recoilScale;
 
-  // Return recoil delta for human camera / bot state
-  const recoilYawRad = (patYaw * recoilMult * Math.PI) / 180;
-  const recoilPitchRad = (patPitch * recoilMult * Math.PI) / 180;
+  // Subtle organic micro-jitter (reduced by recoil smoothing)
+  const jitter = (weapon.recoilJitterDeg ?? 0.1) * (1 - smoothRatio * 0.65);
+  const yawDeg = patYaw * horizMult + (Math.random() - 0.5) * 2 * jitter;
+  const pitchDeg = patPitch * vertMult + (Math.random() - 0.5) * jitter;
+
+  // Visual camera punch for tactile Apex gun feel
+  const punch = (weapon.cameraPunch ?? 1.0) * (1 - smoothRatio * 0.35);
+  fighter.recoilPunchPitch = Math.min(0.032, fighter.recoilPunchPitch + 0.0085 * punch);
+  fighter.recoilPunchRoll = Math.max(-0.02, Math.min(0.02, fighter.recoilPunchRoll + (patYaw >= 0 ? 1 : -1) * 0.0045 * punch));
+
+  // Return recoil delta for smooth spring-applied camera climb
+  const recoilYawRad = (yawDeg * Math.PI) / 180;
+  const recoilPitchRad = (pitchDeg * Math.PI) / 180;
   fighter.shotsInBurst += 1;
 
   let damageDealt = 0;

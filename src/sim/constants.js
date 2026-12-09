@@ -59,22 +59,29 @@ export const WEAPONS = {
     rpm: 960,
     magSize: 27,
     reloadTime: 1.75,
-    hipSpreadDeg: 2.3,
-    adsSpreadDeg: 0.35,
+    hipSpreadDeg: 2.4,
+    adsSpreadDeg: 0.28,
     adsMoveMult: 0.86, // Fast SMG strafe
     adsFovMult: 0.86,
     recoilScale: 1.0,
-    recoilSmoothFactor: 0.72, // Apex recoil smoothing strength
+    recoilHorizSmooth: 0.85, // Apex recoil smoothing flattens horizontal kick while tracking
+    recoilVertSmooth: 0.62,  // Apex recoil smoothing also reduces vertical climb while tracking
+    recoilJitterDeg: 0.14,   // Tiny organic per-shot randomness
+    cameraPunch: 0.95,
     tracerColor: 0xffb347,
     range: 60,
-    // Deterministic recoil pattern (yaw deg, pitch deg per shot)
+    // Authentic R-99 inspired recoil pattern (yaw deg: +left / -right, pitch deg: +up)
+    // Phase 1 (1-7): Fast climb UP & slightly RIGHT
+    // Phase 2 (8-13): Sharp whip LEFT while climbing
+    // Phase 3 (14-20): Snap back RIGHT
+    // Phase 4 (21-27): Fast tight top-of-mag horizontal sway
     pattern: [
-      [0.0, 0.55], [0.15, 0.62], [-0.12, 0.65], [0.22, 0.58], [0.3, 0.54],
-      [0.18, 0.50], [-0.25, 0.48], [-0.42, 0.44], [-0.35, 0.42], [-0.15, 0.38],
-      [0.20, 0.36], [0.40, 0.34], [0.38, 0.30], [0.12, 0.28], [-0.28, 0.26],
-      [-0.44, 0.24], [-0.32, 0.22], [0.08, 0.22], [0.34, 0.20], [0.28, 0.20],
-      [-0.18, 0.18], [-0.35, 0.18], [-0.15, 0.16], [0.22, 0.16], [0.30, 0.15],
-      [0.05, 0.15], [-0.20, 0.15],
+      [-0.18, 1.15], [-0.26, 1.24], [-0.32, 1.28], [-0.22, 1.18], [-0.14, 1.08],
+      [-0.10, 0.96], [0.18, 0.88], [0.58, 0.82], [0.76, 0.74], [0.68, 0.68],
+      [0.52, 0.62], [0.34, 0.56], [-0.12, 0.52], [-0.56, 0.50], [-0.74, 0.46],
+      [-0.68, 0.44], [-0.52, 0.42], [-0.28, 0.38], [0.16, 0.36], [0.54, 0.36],
+      [0.62, 0.34], [0.34, 0.32], [-0.24, 0.32], [-0.56, 0.30], [-0.42, 0.28],
+      [0.18, 0.28], [0.46, 0.28],
     ],
   },
   m301: {
@@ -88,20 +95,28 @@ export const WEAPONS = {
     magSize: 28,
     reloadTime: 2.0,
     hipSpreadDeg: 3.1,
-    adsSpreadDeg: 0.18,
+    adsSpreadDeg: 0.16,
     adsMoveMult: 0.62, // Slower AR ADS strafe
     adsFovMult: 0.72,
-    recoilScale: 0.9,
-    recoilSmoothFactor: 0.78,
+    recoilScale: 1.0,
+    recoilHorizSmooth: 0.88,
+    recoilVertSmooth: 0.66,
+    recoilJitterDeg: 0.09,
+    cameraPunch: 1.1,
     tracerColor: 0x7ce8ff,
     range: 85,
+    // Authentic R-301 inspired inverted-question-mark / S-curve recoil pattern
+    // Phase 1 (1-6): Steady climb UP & RIGHT
+    // Phase 2 (7-13): Smooth sweep UP & LEFT
+    // Phase 3 (14-21): Classic R-301 horizontal sweep RIGHT
+    // Phase 4 (22-28): Gentle return LEFT near top of mag
     pattern: [
-      [0.0, 0.48], [0.12, 0.52], [0.20, 0.50], [0.24, 0.48], [0.16, 0.46],
-      [0.05, 0.42], [-0.18, 0.40], [-0.32, 0.38], [-0.36, 0.35], [-0.26, 0.32],
-      [-0.08, 0.28], [0.16, 0.26], [0.30, 0.24], [0.32, 0.22], [0.20, 0.20],
-      [0.02, 0.18], [-0.18, 0.18], [-0.28, 0.16], [-0.22, 0.16], [-0.06, 0.15],
-      [0.14, 0.15], [0.24, 0.14], [0.18, 0.14], [0.0, 0.13], [-0.16, 0.13],
-      [-0.20, 0.12], [-0.08, 0.12], [0.10, 0.12],
+      [-0.14, 0.96], [-0.24, 1.06], [-0.30, 1.08], [-0.34, 1.02], [-0.26, 0.94],
+      [-0.12, 0.86], [0.22, 0.78], [0.48, 0.72], [0.62, 0.66], [0.58, 0.60],
+      [0.44, 0.54], [0.24, 0.48], [-0.08, 0.44], [-0.42, 0.40], [-0.62, 0.36],
+      [-0.66, 0.34], [-0.58, 0.32], [-0.44, 0.30], [-0.26, 0.28], [-0.06, 0.26],
+      [0.24, 0.25], [0.46, 0.24], [0.52, 0.24], [0.42, 0.22], [0.26, 0.22],
+      [0.08, 0.20], [-0.14, 0.20], [-0.26, 0.20],
     ],
   },
 };
