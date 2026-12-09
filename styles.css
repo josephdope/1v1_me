@@ -68,17 +68,17 @@ html, body {
   position: absolute;
   top: 0;
   left: 0;
-  width: 76px;
+  width: 78px;
   padding: 3px 5px 4px;
   border-radius: 5px;
-  background: rgba(9, 14, 25, 0.72);
-  border: 1px solid rgba(148, 163, 184, 0.25);
+  background: rgba(9, 14, 25, 0.78);
+  border: 1px solid rgba(244, 63, 94, 0.55);
   will-change: transform, opacity;
   transform-origin: center bottom;
 }
 
 .oh-bar.friendly {
-  border-color: rgba(74, 222, 128, 0.55);
+  border-color: rgba(56, 189, 248, 0.8);
 }
 
 .oh-name {
@@ -86,7 +86,7 @@ html, body {
   font-weight: 800;
   letter-spacing: 0.08em;
   text-align: center;
-  color: #f8fafc;
+  color: #fda4af;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -95,7 +95,7 @@ html, body {
 }
 
 .oh-bar.friendly .oh-name {
-  color: #4ade80;
+  color: #7dd3fc;
 }
 
 .oh-tracks {
@@ -118,7 +118,7 @@ html, body {
 
 .oh-fill.shield { background: var(--shield); }
 .oh-fill.hp { background: #f43f5e; }
-.oh-bar.friendly .oh-fill.hp { background: #4ade80; }
+.oh-bar.friendly .oh-fill.hp { background: #38bdf8; }
 
 /* Floating damage numbers */
 #damage-layer {

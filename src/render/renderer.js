@@ -231,21 +231,22 @@ export class ArenaRenderer {
     }
   }
 
-  _createCombatantRig({ armorColor, trimColor, trimEmissive, visorColor, isFriendly = false }) {
+  _createCombatantRig({ armorColor, legColor, trimColor, trimEmissive, visorColor, isFriendly = false }) {
     const group = new THREE.Group();
     const armorMat = new THREE.MeshLambertMaterial({ color: armorColor });
+    const legMat = new THREE.MeshLambertMaterial({ color: legColor });
     const trimMat = new THREE.MeshLambertMaterial({ color: trimColor, emissive: trimEmissive });
     const shieldMat = new THREE.MeshLambertMaterial({
-      color: isFriendly ? 0x38bdf8 : 0x60a5fa,
-      emissive: isFriendly ? 0x0284c7 : 0x3b82f6,
+      color: isFriendly ? 0x7dd3fc : 0x60a5fa,
+      emissive: isFriendly ? 0x0ea5e9 : 0x3b82f6,
       emissiveIntensity: 0.9,
     });
     const visorMat = new THREE.MeshBasicMaterial({ color: visorColor });
 
-    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 0.24), armorMat);
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 0.24), legMat);
     legL.position.set(-0.16, 0.36, 0);
     legL.castShadow = true;
-    const legR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 0.24), armorMat);
+    const legR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 0.24), legMat);
     legR.position.set(0.16, 0.36, 0);
     legR.castShadow = true;
 
@@ -261,10 +262,10 @@ export class ArenaRenderer {
     shieldCore.position.set(0, 0.42, 0);
     upper.add(shieldCore);
 
-    const padL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.36), trimMat);
-    padL.position.set(-0.36, 0.52, 0);
-    const padR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.36), trimMat);
-    padR.position.set(0.36, 0.52, 0);
+    const padL = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.24, 0.38), trimMat);
+    padL.position.set(-0.37, 0.52, 0);
+    const padR = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.24, 0.38), trimMat);
+    padR.position.set(0.37, 0.52, 0);
     upper.add(padL, padR);
 
     // Head + Glowing Visor (attached directly to group so 3D center matches exact headshot hitbox)
@@ -280,10 +281,10 @@ export class ArenaRenderer {
     let beacon = null;
     if (isFriendly) {
       beacon = new THREE.Mesh(
-        new THREE.OctahedronGeometry(0.11, 0),
-        new THREE.MeshBasicMaterial({ color: 0x4ade80 })
+        new THREE.OctahedronGeometry(0.13, 0),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
       );
-      beacon.position.y = 0.34;
+      beacon.position.y = 0.36;
       head.add(beacon);
     }
 
@@ -313,25 +314,30 @@ export class ArenaRenderer {
   }
 
   _buildCombatantMeshes() {
+    // ENEMY TEAM = Bold Crimson Red & Blaze Orange full armor
     this.enemyRigs = [
       this._createCombatantRig({
-        armorColor: 0x262e3d,
-        trimColor: 0xe63946,
-        trimEmissive: 0x44060c,
-        visorColor: 0x38bdf8,
+        armorColor: 0xc81e3a,
+        legColor: 0x7f1d1d,
+        trimColor: 0xff4d6d,
+        trimEmissive: 0x6b0f1a,
+        visorColor: 0xfacc15,
       }),
       this._createCombatantRig({
-        armorColor: 0x2c2a3a,
-        trimColor: 0xf59e0b,
-        trimEmissive: 0x452605,
-        visorColor: 0xfbbf24,
+        armorColor: 0xd9480f,
+        legColor: 0x7c2d12,
+        trimColor: 0xff8c24,
+        trimEmissive: 0x6b2805,
+        visorColor: 0xfef08a,
       }),
     ];
+    // FRIENDLY TEAM = Bold Cobalt Blue & Electric Cyan full armor
     this.teammateRig = this._createCombatantRig({
-      armorColor: 0x1c3a54,
-      trimColor: 0x22c55e,
-      trimEmissive: 0x0a3b1f,
-      visorColor: 0x4ade80,
+      armorColor: 0x1d70d6,
+      legColor: 0x1e3a8a,
+      trimColor: 0x38bdf8,
+      trimEmissive: 0x075985,
+      visorColor: 0x7dd3fc,
       isFriendly: true,
     });
   }

@@ -10,6 +10,8 @@ import { HUDController } from './ui/hud.js';
 import { P2PClient } from './net/p2p.js';
 import { GamepadManager } from './input/gamepad.js';
 
+const PROTO_VER = 3;
+
 /**
  * ECHO 1v1 / 2v2 — Main Application, Fixed-Timestep Simulation Loop,
  * Adaptive Bot Training, Live P2P 1v1 Duels, and 2v2 Co-op vs. Your Echo Bots.
@@ -188,9 +190,10 @@ class Echo1v1Game {
         this.pvp.remoteBotTargets = [null, null];
         this.bot.isRemote = true;
 
-        // Immediately exchange display names + saved Echo Bot DNA (for 2v2 Co-op clones!)
+        // Immediately exchange display names + protocol version + saved Echo Bot DNA
         this.p2p.send({
           t: 'hello',
+          ver: PROTO_VER,
           name: this.pvp.myName || '',
           dna: packProfileForSync(this.profile),
         });
@@ -352,8 +355,18 @@ class Echo1v1Game {
         this.friendProfile = { ...createBaselineProfile(), ...msg.dna };
         this.coopBrains[1].setProfile(this.friendProfile);
       }
-      const modeLabel = this.pvp.onlineMode === 'coop' ? '2v2 Co-op' : '1v1 Duel';
-      this.hud.setPvpStatus(`${modeLabel} with ${this.pvp.friendName} · ${this.pvp.roomCode}`, 'connected');
+      if (!msg.ver || msg.ver < PROTO_VER) {
+        this.hud.setPvpStatus(
+          `${this.pvp.friendName} has an older cached version — ask them to hard-refresh (Cmd+Shift+R / Ctrl+Shift+R)!`,
+          'error'
+        );
+      } else {
+        const modeLabel = this.pvp.onlineMode === 'coop' ? '2v2 Co-op' : '1v1 Duel';
+        this.hud.setPvpStatus(`${modeLabel} with ${this.pvp.friendName} · ${this.pvp.roomCode}`, 'connected');
+      }
+      if (this.pvp.role === 'host') {
+        this.p2p.send({ t: 'mode', mode: this.pvp.onlineMode });
+      }
       if (this.phase === 'menu') {
         this.hud.showMenu(this.profile, this.hasActiveRound, this.pvp);
       } else if (this.phase === 'round_over') {
@@ -407,7 +420,13 @@ class Echo1v1Game {
       return;
     }
 
-    if (msg.t === 'bs' && this.mode === 'coop' && this.pvp.role === 'guest' && Array.isArray(msg.b)) {
+    if (msg.t === 'bs' && this.pvp.role === 'guest' && Array.isArray(msg.b)) {
+      // Self-heal mode if Guest receives Co-op bot snapshots
+      if (this.mode !== 'coop') {
+        this.mode = 'coop';
+        this.pvp.onlineMode = 'coop';
+        this.hud.setOnlineModeUI('coop');
+      }
       // Host-authoritative dual Echo Bot state snapshots
       for (let i = 0; i < 2; i++) {
         const bs = msg.b[i];
@@ -574,6 +593,11 @@ class Echo1v1Game {
     });
     if (this.pvp.onlineMode === 'coop') {
       this._beginCoopRound(this.pvp.round, hostSide);
+      // Immediately send initial bot snapshot so Guest renders both bots on tick 0
+      this.p2p.send({
+        t: 'bs',
+        b: [packFighterState(this.coopBots[0]), packFighterState(this.coopBots[1])],
+      });
     } else {
       this._beginPvpRound(this.pvp.round, hostSide);
     }
@@ -845,7 +869,7 @@ class Echo1v1Game {
       this.pvp.myName = clean;
       try { localStorage.setItem('echo_1v1_player_name', clean); } catch {}
       if (this.pvp.connected) {
-        this.p2p.send({ t: 'hello', name: clean });
+        this.p2p.send({ t: 'hello', ver: PROTO_VER, name: clean });
       }
     });
 
