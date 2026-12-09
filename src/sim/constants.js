@@ -63,11 +63,11 @@ export const WEAPONS = {
     adsSpreadDeg: 0.28,
     adsMoveMult: 0.86, // Fast SMG strafe
     adsFovMult: 0.86,
-    recoilScale: 1.0,
-    recoilHorizSmooth: 0.85, // Apex recoil smoothing flattens horizontal kick while tracking
-    recoilVertSmooth: 0.62,  // Apex recoil smoothing also reduces vertical climb while tracking
-    recoilJitterDeg: 0.14,   // Tiny organic per-shot randomness
-    cameraPunch: 0.95,
+    recoilScale: 1.28,
+    recoilHorizSmooth: 0.80, // Apex recoil smoothing flattens horizontal kick while tracking
+    recoilVertSmooth: 0.52,  // Apex recoil smoothing also reduces vertical climb while tracking
+    recoilJitterDeg: 0.16,   // Tiny organic per-shot randomness
+    cameraPunch: 1.15,
     tracerColor: 0xffb347,
     range: 60,
     // Authentic R-99 inspired recoil pattern (yaw deg: +left / -right, pitch deg: +up)
@@ -98,11 +98,11 @@ export const WEAPONS = {
     adsSpreadDeg: 0.16,
     adsMoveMult: 0.62, // Slower AR ADS strafe
     adsFovMult: 0.72,
-    recoilScale: 1.0,
-    recoilHorizSmooth: 0.88,
-    recoilVertSmooth: 0.66,
-    recoilJitterDeg: 0.09,
-    cameraPunch: 1.1,
+    recoilScale: 1.25,
+    recoilHorizSmooth: 0.82,
+    recoilVertSmooth: 0.56,
+    recoilJitterDeg: 0.11,
+    cameraPunch: 1.25,
     tracerColor: 0x7ce8ff,
     range: 85,
     // Authentic R-301 inspired inverted-question-mark / S-curve recoil pattern
