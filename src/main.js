@@ -1739,7 +1739,9 @@ class Echo1v1Game {
         if (isPlayer) {
           this.pendingRecoilYaw += info.recoilYawRad;
           this.pendingRecoilPitch += info.recoilPitchRad;
-          this.recoilRecoverPitch = Math.min(0.055, this.recoilRecoverPitch + info.recoilPitchRad * 0.35);
+          const recoverRatio = info.weapon.recoilRecoverRatio ?? 0.35;
+          const maxRecover = info.weapon.semiAuto ? 0.12 : 0.065;
+          this.recoilRecoverPitch = Math.min(maxRecover, this.recoilRecoverPitch + info.recoilPitchRad * recoverRatio);
           this.telemetry.recordShot(info, this.player.adsBlend > 0.35);
 
           if (info.hit) {
@@ -2216,7 +2218,8 @@ class Echo1v1Game {
       this.lookYaw = wrapAngle(this.lookYaw + dy);
       this.lookPitch = Math.max(-1.46, Math.min(1.46, this.lookPitch + dp));
     } else if (this.player.recoilResetTimer <= 0 && this.recoilRecoverPitch > 1e-4) {
-      const settle = this.recoilRecoverPitch * Math.min(1, frameDt * 10);
+      const settleRate = WEAPONS[this.player.weaponId]?.semiAuto ? 13 : 10;
+      const settle = this.recoilRecoverPitch * Math.min(1, frameDt * settleRate);
       this.recoilRecoverPitch -= settle;
       this.lookPitch = Math.max(-1.46, Math.min(1.46, this.lookPitch - settle));
     }

@@ -486,7 +486,7 @@ function applyDamageToTarget(hitTarget, damageAmount) {
 function fireShot(fighter, weapon, yawRateDeg, arena, opponent, events) {
   fighter.ammo[fighter.weaponId] -= 1;
   fighter.fireCooldown = 60 / weapon.rpm;
-  fighter.recoilResetTimer = weapon.semiAuto ? 0.42 : 0.24;
+  fighter.recoilResetTimer = weapon.recoilResetTime ?? (weapon.semiAuto ? 0.12 : 0.20);
   fighter.recoilKick = 1.0;
 
   const eye = getEyePosition(fighter);
@@ -505,20 +505,20 @@ function fireShot(fighter, weapon, yawRateDeg, arena, opponent, events) {
   // Firing discharges shotgun choke
   fighter.chokeCharge = 0;
 
-  // Deterministic Apex recoil pattern + authentic Apex Recoil Smoothing!
+  // Deterministic Apex recoil pattern + authentic Apex Recoil Smoothing (~12..38 deg/s)!
   const patIdx = Math.min(weapon.pattern.length - 1, fighter.shotsInBurst);
   const [patYaw, patPitch] = weapon.pattern[patIdx];
-  const smoothRatio = Math.min(1, Math.max(0, (yawRateDeg - 14) / 42));
-  const horizMult = (1 - smoothRatio * (weapon.recoilHorizSmooth ?? 0.85)) * weapon.recoilScale;
+  const smoothRatio = Math.min(1, Math.max(0, (yawRateDeg - 12) / 26));
+  const horizMult = (1 - smoothRatio * (weapon.recoilHorizSmooth ?? 0.88)) * weapon.recoilScale;
   const vertMult = (1 - smoothRatio * (weapon.recoilVertSmooth ?? 0.62)) * weapon.recoilScale;
 
-  const jitter = (weapon.recoilJitterDeg ?? 0.1) * (1 - smoothRatio * 0.65);
+  const jitter = (weapon.recoilJitterDeg ?? 0.08) * (1 - smoothRatio * 0.72);
   const yawDeg = patYaw * horizMult + (Math.random() - 0.5) * 2 * jitter;
   const pitchDeg = patPitch * vertMult + (Math.random() - 0.5) * jitter;
 
-  const punch = (weapon.cameraPunch ?? 1.0) * (1 - smoothRatio * 0.35);
-  fighter.recoilPunchPitch = Math.min(0.055, fighter.recoilPunchPitch + 0.0085 * punch);
-  fighter.recoilPunchRoll = Math.max(-0.025, Math.min(0.025, fighter.recoilPunchRoll + (patYaw >= 0 ? 1 : -1) * 0.0045 * punch));
+  const punch = (weapon.cameraPunch ?? 1.0) * (1 - smoothRatio * 0.40);
+  fighter.recoilPunchPitch = Math.min(0.048, fighter.recoilPunchPitch + 0.0072 * punch);
+  fighter.recoilPunchRoll = Math.max(-0.020, Math.min(0.020, fighter.recoilPunchRoll + (patYaw >= 0 ? 1 : -1) * 0.0036 * punch));
 
   const recoilYawRad = (yawDeg * Math.PI) / 180;
   const recoilPitchRad = (pitchDeg * Math.PI) / 180;
