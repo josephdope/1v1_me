@@ -320,6 +320,76 @@ export class BotLeaderboard {
   }
 }
 
+/**
+ * Encode a bot into a compact shareable code ("ECHO1:...") so friends can import & 1v1 it offline!
+ */
+export function encodeBotCode(profile) {
+  const payload = {
+    n: (profile.botName || 'ECHO-BOT').slice(0, 16),
+    o: (profile.trainerName || 'Player').slice(0, 16),
+    g: profile.generation || 1,
+    r: profile.roundsLearned || 0,
+    s: Math.round((profile.syncLevel || 0) * 100) / 100,
+    w: normalizeWeaponId(profile.preferredWeapon),
+    rt: Math.round((profile.reactionTime || 0.5) * 1000) / 1000,
+    te: Math.round((profile.trackingErrorDeg || 10) * 100) / 100,
+    fs: Math.round(profile.flickSpeedDeg || 120),
+    hs: Math.round((profile.headshotBias || 0.05) * 100) / 100,
+    sh: Math.round((profile.strafeSwitchHz || 0.5) * 100) / 100,
+    mb: Math.round((profile.mirrorBias || 0.5) * 100) / 100,
+    cf: Math.round((profile.crouchFireRate || 0) * 100) / 100,
+    sj: Math.round((profile.slideJumpRate || 0) * 100) / 100,
+    wb: Math.round((profile.wallBounceRate || 0) * 100) / 100,
+    pr: Math.round((profile.preferredRange || 14) * 10) / 10,
+    cu: Math.round((profile.coverUsage || 0.2) * 100) / 100,
+    ag: Math.round((profile.aggressionOnCrack || 0.3) * 100) / 100,
+    re: Math.round((profile.retreatOnCracked || 0.2) * 100) / 100,
+    ht: Math.round((profile.healTendency || 0.1) * 100) / 100,
+  };
+  const json = JSON.stringify(payload);
+  return 'ECHO1:' + btoa(unescape(encodeURIComponent(json)));
+}
+
+export function decodeBotCode(code) {
+  const trimmed = String(code || '').trim();
+  if (!trimmed.startsWith('ECHO1:')) return null;
+  try {
+    const json = decodeURIComponent(escape(atob(trimmed.slice(6))));
+    const d = JSON.parse(json);
+    if (!d || typeof d.n !== 'string') return null;
+    const base = createBaselineProfile(d.n, d.o || 'Friend');
+    return {
+      name: d.n.toUpperCase().slice(0, 16),
+      owner: (d.o || 'Friend').slice(0, 16),
+      profile: {
+        ...base,
+        botName: d.n.toUpperCase().slice(0, 16),
+        trainerName: (d.o || 'Friend').slice(0, 16),
+        generation: Number(d.g) || 1,
+        roundsLearned: Number(d.r) || 0,
+        syncLevel: clamp01(Number(d.s) || 0),
+        preferredWeapon: normalizeWeaponId(d.w),
+        reactionTime: Math.max(0.11, Math.min(0.68, Number(d.rt) || 0.4)),
+        trackingErrorDeg: Math.max(1.0, Math.min(13.5, Number(d.te) || 6.0)),
+        flickSpeedDeg: Math.max(85, Math.min(580, Number(d.fs) || 200)),
+        headshotBias: clamp01(Number(d.hs) || 0.1),
+        strafeSwitchHz: Math.max(0.35, Math.min(4.0, Number(d.sh) || 1.2)),
+        mirrorBias: clamp01(Number(d.mb) || 0.5),
+        crouchFireRate: clamp01(Number(d.cf) || 0),
+        slideJumpRate: clamp01(Number(d.sj) || 0),
+        wallBounceRate: clamp01(Number(d.wb) || 0),
+        preferredRange: Math.max(5.5, Math.min(22, Number(d.pr) || 13)),
+        coverUsage: clamp01(Number(d.cu) || 0.25),
+        aggressionOnCrack: clamp01(Number(d.ag) || 0.45),
+        retreatOnCracked: clamp01(Number(d.re) || 0.35),
+        healTendency: clamp01(Number(d.ht) || 0.2),
+      },
+    };
+  } catch {
+    return null;
+  }
+}
+
 function clamp01(v) {
   return Math.max(0, Math.min(1, v));
 }

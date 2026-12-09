@@ -4,23 +4,23 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209j" />
+  <link rel="stylesheet" href="./styles.css?v=20261209k" />
   <script type="importmap">
   {
     "imports": {
-      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209j",
-      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209j",
-      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209j",
-      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209j",
-      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209j",
-      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209j",
-      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209j",
-      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209j",
-      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209j",
-      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209j",
-      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209j",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209j",
-      "./src/main.js": "./src/main.js?v=20261209j"
+      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209k",
+      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209k",
+      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209k",
+      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209k",
+      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209k",
+      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209k",
+      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209k",
+      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209k",
+      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209k",
+      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209k",
+      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209k",
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209k",
+      "./src/main.js": "./src/main.js?v=20261209k"
     }
   }
   </script>
@@ -375,9 +375,20 @@
         </div>
         <button id="btn-close-leaderboard" class="btn secondary">Close</button>
       </div>
-      <p class="subtitle" style="margin-top: 0; margin-bottom: 14px;">
-        Train your Echo Bot by playing rounds, connect with friends to add their Echo Bots here, or click <strong>Watch 1v1</strong> to spectate your Echo Bot battle any ranked bot head-to-head!
+      <p class="subtitle" style="margin-top: 0; margin-bottom: 12px;">
+        Search for any Echo Bot below to <strong>Fight 1v1</strong> yourself or <strong>Watch 1v1</strong> (your bot vs. theirs), or import a friend's Bot Code!
       </p>
+
+      <div class="lb-toolbar">
+        <input id="input-lb-search" type="text" placeholder="Search bots by name, weapon, or tag (Enter to Fight #1 match)..." autocomplete="off" />
+        <button id="btn-copy-bot-code" type="button" class="btn secondary compact">Copy My Bot Code</button>
+      </div>
+      <div class="lb-toolbar" style="margin-bottom: 12px;">
+        <input id="input-bot-code" type="text" placeholder="Paste friend's ECHO1:... Bot Code to add them to your leaderboard" autocomplete="off" />
+        <button id="btn-import-bot-code" type="button" class="btn secondary compact">Import Bot</button>
+      </div>
+      <div id="lb-feedback" class="lb-feedback hidden"></div>
+
       <div class="panel" style="padding: 10px 12px;">
         <table class="coop-table lb-table">
           <thead>
@@ -391,7 +402,7 @@
               <th>React</th>
               <th>Gun</th>
               <th>Duel W-L</th>
-              <th>Action</th>
+              <th>Challenge</th>
             </tr>
           </thead>
           <tbody id="lb-tbody"></tbody>
@@ -400,7 +411,7 @@
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209j"></script>
-  <script type="module" src="./src/main.js?v=20261209j"></script>
+  <script src="./vendor/peerjs.min.js?v=20261209k"></script>
+  <script type="module" src="./src/main.js?v=20261209k"></script>
 </body>
 </html>

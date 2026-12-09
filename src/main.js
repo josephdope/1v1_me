@@ -12,7 +12,7 @@ import {
   updateProfileFromRound,
 } from './ai/profile.js';
 import { AdaptiveBotBrain } from './ai/bot.js';
-import { BotLeaderboard } from './ai/leaderboard.js';
+import { BotLeaderboard, decodeBotCode, encodeBotCode } from './ai/leaderboard.js';
 import { ArenaRenderer } from './render/renderer.js';
 import { SoundEngine } from './audio/sfx.js';
 import { HUDController } from './ui/hud.js';
@@ -115,6 +115,16 @@ class Echo1v1Game {
       winsB: 0,
       stats: null,
     };
+    this.challenger = {
+      botId: null,
+      name: 'CHALLENGER',
+      rank: 1,
+      entry: null,
+      round: 1,
+      winsYou: 0,
+      winsBot: 0,
+    };
+    this._lbFilteredCache = [];
     this._syncLocalBotToLeaderboard();
     if (this.hud.el.inputPlayerName) {
       this.hud.el.inputPlayerName.value = savedName;
@@ -199,6 +209,7 @@ class Echo1v1Game {
     this.hud.showMenu(this.profile, isPaused, this.pvp, {
       bots: this.registeredBots,
       rank: this.leaderboard.getRankOf(this.profile.id),
+      challengerName: this.mode === 'challenger' ? this.challenger.name : null,
     });
   }
 
@@ -222,7 +233,10 @@ class Echo1v1Game {
     this.botBrain.setProfile(this.profile);
     this.coopBrains[0].setProfile(this.profile);
     this.roundNumber = (this.profile.roundsLearned || 0) + 1;
-    if (this.mode === 'bot') this.hasActiveRound = false;
+    if (this.mode === 'bot' || this.mode === 'challenger') {
+      this.mode = 'bot';
+      this.hasActiveRound = false;
+    }
     if (this.pvp.connected) {
       this.p2p.send({ t: 'dna', dna: packProfileForSync(this.profile) });
     }
@@ -962,6 +976,66 @@ class Echo1v1Game {
     this.hud.showCoopRoundSummary(completedRound, humansWon, metrics, this.profile, insights, this.pvp, scoreboard);
   }
 
+  _startChallenger1v1(botId) {
+    const ranked = this.leaderboard.getRankedList();
+    const entry = ranked.find((e) => e.id === botId);
+    if (!entry) return;
+    this.sfx.unlock();
+    this.hud.hideLeaderboard();
+
+    // If challenging your own currently active training bot, train it normally!
+    if (entry.id === this.profile.id) {
+      this.startNewRound();
+      return;
+    }
+
+    this.mode = 'challenger';
+    this.challenger.botId = entry.id;
+    this.challenger.name = entry.name;
+    this.challenger.rank = entry.rank;
+    this.challenger.entry = entry;
+    this.challenger.round = 1;
+    this.challenger.winsYou = 0;
+    this.challenger.winsBot = 0;
+    this._beginChallengerRound();
+  }
+
+  _beginChallengerRound() {
+    const entry = this.challenger.entry;
+    if (!entry) return;
+    this.mode = 'challenger';
+    this.hasActiveRound = true;
+    this._switchMap(pickNextMapId(this.currentMapId));
+
+    resetFighter(this.player, this.arena.spawns.player, this.loadout);
+    resetFighter(this.bot, this.arena.spawns.bot, normalizeWeaponId(entry.profile.preferredWeapon));
+    this.bot.isRemote = false;
+    this.botBrain.setProfile(entry.profile);
+    this.botBrain.reset();
+    this.telemetry.reset();
+
+    this._resetLocalInputForSpawn(this.arena.spawns.player);
+    this.phase = 'countdown';
+    this.countdownTimer = 1.6;
+    this.hud.hideOverlays();
+    this._requestLock();
+  }
+
+  _finishChallengerRound(playerWon) {
+    this.phase = 'round_over';
+    this.hasActiveRound = false;
+    this.sfx.playRoundEnd(playerWon);
+    if (document.pointerLockElement === this.canvas) {
+      document.exitPointerLock?.();
+    }
+    if (playerWon) this.challenger.winsYou += 1;
+    else this.challenger.winsBot += 1;
+    this.challenger.round += 1;
+
+    const metrics = this.telemetry.summarize();
+    this.hud.showChallengerRoundSummary(this.challenger, playerWon, metrics, this.challenger.entry);
+  }
+
   _startSoloBotDuel(rivalId) {
     const rival = this.leaderboard.getById(rivalId);
     if (!rival) return;
@@ -1111,7 +1185,8 @@ class Echo1v1Game {
 
       if (this.phase === 'round_over' && (code === 'Space' || code === 'Enter')) {
         e.preventDefault();
-        if (this.mode === 'bot_duel' && !this.botDuel.isOnline) this._beginSoloBotDuelRound();
+        if (this.mode === 'challenger') this._beginChallengerRound();
+        else if (this.mode === 'bot_duel' && !this.botDuel.isOnline) this._beginSoloBotDuelRound();
         else if (this.mode === 'pvp' || this.mode === 'coop' || this.mode === 'bot_duel') this._readyUpOnline();
         else this.startNewRound();
         return;
@@ -1196,7 +1271,8 @@ class Echo1v1Game {
 
     this.hud.el.btnNextRound.addEventListener('click', () => {
       this.sfx.unlock();
-      if (this.mode === 'bot_duel' && !this.botDuel.isOnline) this._beginSoloBotDuelRound();
+      if (this.mode === 'challenger') this._beginChallengerRound();
+      else if (this.mode === 'bot_duel' && !this.botDuel.isOnline) this._beginSoloBotDuelRound();
       else if (this.mode === 'pvp' || this.mode === 'coop' || this.mode === 'bot_duel') this._readyUpOnline();
       else this.startNewRound();
     });
@@ -1231,22 +1307,75 @@ class Echo1v1Game {
       if (e.key === 'Enter') this._registerNewBot(this.hud.el.inputNewBotName?.value || '');
     });
 
-    // Leaderboard modal triggers
-    const openLb = () => {
+    // Leaderboard modal triggers, live search, and Bot Code share/import
+    const renderLb = () => {
       this._syncLocalBotToLeaderboard();
-      this.hud.showLeaderboard(
+      const query = this.hud.el.inputLbSearch?.value || '';
+      this._lbFilteredCache = this.hud.showLeaderboard(
         this.leaderboard.getRankedList(),
         this.profile.id,
-        (rivalId) => this._startSoloBotDuel(rivalId),
-        (myBotId) => {
-          this.hud.hideLeaderboard();
-          this._selectActiveBot(myBotId);
-        }
-      );
+        {
+          onFightBot: (id) => this._startChallenger1v1(id),
+          onWatchBot: (id) => this._startSoloBotDuel(id),
+          onSelectTrainBot: (id) => {
+            this.hud.hideLeaderboard();
+            this._selectActiveBot(id);
+          },
+        },
+        query
+      ) || [];
+    };
+    const openLb = () => {
+      this.hud.setLeaderboardFeedback('');
+      renderLb();
+      this.hud.el.inputLbSearch?.focus();
     };
     this.hud.el.btnOpenLeaderboard?.addEventListener('click', openLb);
     this.hud.el.btnRoLeaderboard?.addEventListener('click', openLb);
     this.hud.el.btnCloseLeaderboard?.addEventListener('click', () => this.hud.hideLeaderboard());
+
+    this.hud.el.inputLbSearch?.addEventListener('input', () => renderLb());
+    this.hud.el.inputLbSearch?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && this._lbFilteredCache.length > 0) {
+        e.preventDefault();
+        this._startChallenger1v1(this._lbFilteredCache[0].id);
+      }
+    });
+
+    this.hud.el.btnCopyBotCode?.addEventListener('click', async () => {
+      const code = encodeBotCode(this.profile);
+      try {
+        await navigator.clipboard.writeText(code);
+        this.hud.setLeaderboardFeedback(`Copied ${this.profile.botName}'s Bot Code! Send it to a friend to let them 1v1 your bot.`);
+      } catch {
+        if (this.hud.el.inputBotCode) {
+          this.hud.el.inputBotCode.value = code;
+          this.hud.el.inputBotCode.select();
+        }
+        this.hud.setLeaderboardFeedback('Bot Code placed in box — press Cmd+C / Ctrl+C to copy.');
+      }
+    });
+
+    this.hud.el.btnImportBotCode?.addEventListener('click', () => {
+      const raw = this.hud.el.inputBotCode?.value || '';
+      const decoded = decodeBotCode(raw);
+      if (!decoded) {
+        this.hud.setLeaderboardFeedback('Invalid Bot Code — make sure it starts with ECHO1:', true);
+        return;
+      }
+      const slug = decoded.name.toLowerCase().replace(/[^a-z0-9]+/g, '_') || Date.now().toString(36);
+      const id = `imported_${slug}`;
+      this.leaderboard.upsertBot({
+        id,
+        name: decoded.name,
+        owner: decoded.owner,
+        source: 'friend',
+        profile: decoded.profile,
+      });
+      if (this.hud.el.inputBotCode) this.hud.el.inputBotCode.value = '';
+      this.hud.setLeaderboardFeedback(`Imported ${decoded.name}! Click "Fight 1v1" below to challenge it.`);
+      renderLb();
+    });
 
     // Spectator Camera buttons
     this.hud.el.btnCam0?.addEventListener('click', () => { this.botDuel.camMode = 0; });
@@ -1838,16 +1967,18 @@ class Echo1v1Game {
       return;
     }
 
-    // Solo vs Echo Bot
+    // Solo vs Echo Bot OR Leaderboard Challenger 1v1
     const botInput = this.botBrain.computeInput(this.bot, this.player, dt, this.arena);
     stepFighter(this.player, humanInput, dt, this.arena, this.bot, events);
     stepFighter(this.bot, botInput, dt, this.arena, this.player, events);
     this.telemetry.recordTick(this.player, this.bot, humanInput, dt, this.arena);
 
     if (!this.bot.alive) {
-      this._finishBotRound(true);
+      if (this.mode === 'challenger') this._finishChallengerRound(true);
+      else this._finishBotRound(true);
     } else if (!this.player.alive) {
-      this._finishBotRound(false);
+      if (this.mode === 'challenger') this._finishChallengerRound(false);
+      else this._finishBotRound(false);
     }
   }
 
@@ -1894,7 +2025,9 @@ class Echo1v1Game {
         return;
       }
       if (this.phase === 'round_over') {
-        if (this.mode === 'pvp' || this.mode === 'coop') this._readyUpOnline();
+        if (this.mode === 'challenger') this._beginChallengerRound();
+        else if (this.mode === 'bot_duel' && !this.botDuel.isOnline) this._beginSoloBotDuelRound();
+        else if (this.mode === 'pvp' || this.mode === 'coop' || this.mode === 'bot_duel') this._readyUpOnline();
         else this.startNewRound();
         return;
       }
@@ -2029,22 +2162,33 @@ class Echo1v1Game {
           roomCode: this.botDuel.isOnline ? this.pvp.roomCode : '',
           statusText: `${this.botDuel.nameA} vs ${this.botDuel.nameB}`,
         }
-      : ((this.mode === 'pvp' || this.mode === 'coop') && this.pvp.connected
+      : (this.mode === 'challenger'
           ? {
               active: true,
-              onlineMode: this.pvp.onlineMode,
-              myName: this.pvp.myName || 'YOU',
-              friendName: this.pvp.friendName || 'FRIEND',
-              botNames: isCoop ? this._getOnlineBotNames() : null,
-              myWins: this.pvp.myWins,
-              friendWins: this.pvp.friendWins,
-              round: this.pvp.round,
-              roomCode: this.pvp.roomCode,
-              statusText: this.pvp.pingMs !== null
-                ? `${isCoop ? 'CO-OP' : 'P2P'} · ${this.pvp.pingMs}ms`
-                : `${isCoop ? 'CO-OP' : 'P2P'} ACTIVE`,
+              onlineMode: 'challenger',
+              friendName: this.challenger.name,
+              rank: this.challenger.rank,
+              myWins: this.challenger.winsYou,
+              friendWins: this.challenger.winsBot,
+              round: this.challenger.round,
+              statusText: `CHALLENGE #${this.challenger.rank}`,
             }
-          : null);
+          : ((this.mode === 'pvp' || this.mode === 'coop') && this.pvp.connected
+              ? {
+                  active: true,
+                  onlineMode: this.pvp.onlineMode,
+                  myName: this.pvp.myName || 'YOU',
+                  friendName: this.pvp.friendName || 'FRIEND',
+                  botNames: isCoop ? this._getOnlineBotNames() : null,
+                  myWins: this.pvp.myWins,
+                  friendWins: this.pvp.friendWins,
+                  round: this.pvp.round,
+                  roomCode: this.pvp.roomCode,
+                  statusText: this.pvp.pingMs !== null
+                    ? `${isCoop ? 'CO-OP' : 'P2P'} · ${this.pvp.pingMs}ms`
+                    : `${isCoop ? 'CO-OP' : 'P2P'} ACTIVE`,
+                }
+              : null));
 
     this.hud.update(
       this.player,
@@ -2072,7 +2216,9 @@ class Echo1v1Game {
         ? this._getOnlineBotNames()
         : [this.mode === 'pvp'
             ? (this.pvp.friendName || 'FRIEND').toUpperCase()
-            : (this.profile.botName || 'ECHO BOT').toUpperCase()];
+            : (this.mode === 'challenger'
+                ? this.challenger.name
+                : (this.profile.botName || 'ECHO BOT').toUpperCase())];
 
       const buildOverhead = (fighter, label, isFriendly) => {
         if (!fighter || !fighter.alive) return null;

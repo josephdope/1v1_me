@@ -61,6 +61,11 @@ export class HUDController {
       roundOverlay: document.getElementById('round-overlay'),
       leaderboardOverlay: document.getElementById('leaderboard-overlay'),
       lbTbody: document.getElementById('lb-tbody'),
+      inputLbSearch: document.getElementById('input-lb-search'),
+      btnCopyBotCode: document.getElementById('btn-copy-bot-code'),
+      inputBotCode: document.getElementById('input-bot-code'),
+      btnImportBotCode: document.getElementById('btn-import-bot-code'),
+      lbFeedback: document.getElementById('lb-feedback'),
       btnOpenLeaderboard: document.getElementById('btn-open-leaderboard'),
       btnRoLeaderboard: document.getElementById('btn-ro-leaderboard'),
       btnCloseLeaderboard: document.getElementById('btn-close-leaderboard'),
@@ -356,6 +361,17 @@ export class HUDController {
       this._setText('roundTitle', this.el.roundTitle, `CO-OP R${pvpInfo.round} · ${arenaName}`);
       this._setText('botGen', this.el.botGenPill, `2v2 CO-OP · ${pvpInfo.roomCode}`);
       this._setText('botIntent', this.el.botIntentPill, pvpInfo.statusText);
+    } else if (pvpInfo && pvpInfo.active && pvpInfo.onlineMode === 'challenger') {
+      const oppName = (pvpInfo.friendName || 'CHALLENGER').toUpperCase();
+      this._setText('youLbl', this.el.youScoreLabel, 'YOU');
+      this._setText('scoreYou', this.el.scoreYou, String(pvpInfo.myWins));
+      this._setText('scoreBot', this.el.scoreBot, String(pvpInfo.friendWins));
+      this._setText('oppLbl', this.el.oppScoreLabel, oppName);
+      this._setText('oppStripLbl', this.el.oppStripLabel, `${oppName} · #${pvpInfo.rank || '?'}`);
+      this._setToggle('bot2Hidden', this.el.bot2Strip, 'hidden', true);
+      this._setText('roundTitle', this.el.roundTitle, `CHALLENGE R${pvpInfo.round} · ${arenaName}`);
+      this._setText('botGen', this.el.botGenPill, `LADDER #${pvpInfo.rank || '?'} · ${oppName}`);
+      this._setText('botIntent', this.el.botIntentPill, `STATE: ${botIntent}`);
     } else if (pvpInfo && pvpInfo.active) {
       const myLbl = (pvpInfo.myName || 'YOU').toUpperCase();
       const friendLbl = (pvpInfo.friendName || 'FRIEND').toUpperCase();
@@ -499,6 +515,8 @@ export class HUDController {
       } else {
         this.el.btnPlay.textContent = isPaused ? `RESUME 1v1 vs ${opp}` : `READY UP & FIGHT ${opp}`;
       }
+    } else if (isPaused && rosterInfo?.challengerName) {
+      this.el.btnPlay.textContent = `RESUME 1v1 vs ${rosterInfo.challengerName}`;
     } else {
       this.el.btnPlay.textContent = isPaused
         ? 'RESUME TRAINING DUEL'
@@ -533,12 +551,46 @@ export class HUDController {
     this.el.leaderboardOverlay?.classList.add('hidden');
   }
 
-  showLeaderboard(rankedList, activeBotId, onWatchBot, onSelectTrainBot) {
+  setLeaderboardFeedback(text, isError = false) {
+    if (!this.el.lbFeedback) return;
+    if (!text) {
+      this.el.lbFeedback.classList.add('hidden');
+      return;
+    }
+    this.el.lbFeedback.textContent = text;
+    this.el.lbFeedback.classList.toggle('error', isError);
+    this.el.lbFeedback.classList.remove('hidden');
+  }
+
+  showLeaderboard(rankedList, activeBotId, callbacks, searchQuery = '') {
     if (!this.el.leaderboardOverlay || !this.el.lbTbody) return;
     this.el.leaderboardOverlay.classList.remove('hidden');
     this.el.lbTbody.textContent = '';
 
-    for (const entry of rankedList) {
+    const q = String(searchQuery || '').trim().toLowerCase();
+    const filtered = q
+      ? rankedList.filter((e) =>
+          e.name.toLowerCase().includes(q) ||
+          (e.owner || '').toLowerCase().includes(q) ||
+          (e.weaponShort || '').toLowerCase().includes(q) ||
+          (e.source || '').toLowerCase().includes(q)
+        )
+      : rankedList;
+
+    if (filtered.length === 0) {
+      const tr = document.createElement('tr');
+      const td = document.createElement('td');
+      td.colSpan = 10;
+      td.style.textAlign = 'center';
+      td.style.padding = '18px';
+      td.style.color = '#94a3b8';
+      td.textContent = `No Echo Bots matched "${searchQuery}". Try another name or paste an ECHO1:... Bot Code above!`;
+      tr.appendChild(td);
+      this.el.lbTbody.appendChild(tr);
+      return filtered;
+    }
+
+    for (const entry of filtered) {
       const isActive = entry.id === activeBotId;
       const tr = document.createElement('tr');
       tr.className = entry.source === 'you'
@@ -581,27 +633,92 @@ export class HUDController {
       tdRec.textContent = `${entry.duelWins || 0}-${entry.duelLosses || 0}`;
 
       const tdAct = document.createElement('td');
-      if (isActive) {
-        tdAct.textContent = 'TRAINING';
-        tdAct.style.fontSize = '10px';
-        tdAct.style.color = '#7dd3fc';
-      } else {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = 'lb-watch-btn';
-        if (entry.source === 'you' && onSelectTrainBot) {
-          btn.textContent = 'Train';
-          btn.addEventListener('click', () => onSelectTrainBot(entry.id));
+      const wrap = document.createElement('div');
+      wrap.className = 'lb-actions';
+
+      // Every bot on the leaderboard can be challenged 1v1 directly!
+      const fightBtn = document.createElement('button');
+      fightBtn.type = 'button';
+      fightBtn.className = 'lb-fight-btn';
+      fightBtn.textContent = 'Fight 1v1';
+      fightBtn.addEventListener('click', () => callbacks.onFightBot(entry.id));
+      wrap.appendChild(fightBtn);
+
+      if (!isActive) {
+        const secBtn = document.createElement('button');
+        secBtn.type = 'button';
+        secBtn.className = 'lb-watch-btn';
+        if (entry.source === 'you') {
+          secBtn.textContent = 'Train';
+          secBtn.addEventListener('click', () => callbacks.onSelectTrainBot(entry.id));
         } else {
-          btn.textContent = 'Watch 1v1';
-          btn.addEventListener('click', () => onWatchBot(entry.id));
+          secBtn.textContent = 'Watch 1v1';
+          secBtn.addEventListener('click', () => callbacks.onWatchBot(entry.id));
         }
-        tdAct.appendChild(btn);
+        wrap.appendChild(secBtn);
       }
+      tdAct.appendChild(wrap);
 
       tr.append(tdRank, tdName, tdSync, tdWin, tdPwr, tdTrack, tdReact, tdGun, tdRec, tdAct);
       this.el.lbTbody.appendChild(tr);
     }
+    return filtered;
+  }
+
+  showChallengerRoundSummary(chState, playerWon, metrics, entry) {
+    this.el.menuOverlay.classList.add('hidden');
+    this.el.roundOverlay.classList.remove('hidden');
+    this.el.roBotColumns.classList.remove('hidden');
+    this.el.roCoopScoreboard?.classList.add('hidden');
+    this.el.roPvpPanel.classList.add('hidden');
+
+    this.el.roSubtitle.textContent = `LEADERBOARD 1v1 CHALLENGE · ROUND ${chState.round - 1} · ${metrics.duration.toFixed(1)}s`;
+    this.el.roWinner.textContent = playerWon
+      ? `YOU DEFEATED ${chState.name}!`
+      : `${chState.name} DEFEATED YOU`;
+    this.el.roWinner.style.color = playerWon ? '#38bdf8' : '#ff5a36';
+    this.el.roGenBadge.textContent = `RANK #${chState.rank} · SCORE YOU ${chState.winsYou} – ${chState.winsBot} ${chState.name}`;
+
+    const accPct = metrics.accuracy !== null ? `${Math.round(metrics.accuracy * 100)}%` : '—';
+    const hsPct = metrics.headshotRate !== null ? `${Math.round(metrics.headshotRate * 100)}%` : '—';
+    const stats = [
+      { lbl: 'Damage', val: metrics.damageDealt },
+      { lbl: 'Accuracy', val: accPct },
+      { lbl: 'Headshot %', val: hsPct },
+      { lbl: 'Slide-Jumps', val: metrics.slideJumpCount },
+      { lbl: '1v1 Win Odds', val: `${entry.winProbPct}%` },
+    ];
+    this.el.roStats.innerHTML = stats
+      .map((s) => `<div class="stat-chip"><div class="s-val">${s.val}</div><div class="s-lbl">${s.lbl}</div></div>`)
+      .join('');
+
+    const p = entry.profile;
+    this.el.roInsights.innerHTML = [
+      `Challenged <strong>${entry.name}</strong> (Rank #${entry.rank} · ${entry.compositeRating} Power · ${entry.winProbPct}% 1v1 Win Odds).`,
+      `Weapon: ${entry.weaponShort} · Reaction: ${entry.reactionMs}ms · Tracking: ${entry.trackPct}% precision.`,
+      `Your own registered training bot DNA was untouched during this ladder challenge.`,
+    ].map((line) => `<li>${line}</li>`).join('');
+
+    const precisionPct = Math.round(Math.max(2, Math.min(100, (1 - (p.trackingErrorDeg - 1) / 12.5) * 100)));
+    const reactionPct = Math.round(Math.max(4, Math.min(100, (1 - (p.reactionTime - 0.11) / 0.57) * 100)));
+    const strafePct = Math.round(Math.min(100, (p.strafeSwitchHz / 3.4) * 100));
+    const crouchPct = Math.round(Math.min(100, p.crouchFireRate * 130));
+    const techPct = Math.round(Math.min(100, (p.slideJumpRate * 0.7 + p.wallBounceRate * 0.3) * 100));
+    const aggroPct = Math.round(p.aggressionOnCrack * 100);
+    const dnaRows = [
+      { name: `${entry.name} Precision`, valText: `${precisionPct}%`, pct: precisionPct },
+      { name: 'Reaction Speed', valText: `${Math.round(p.reactionTime * 1000)}ms`, pct: reactionPct },
+      { name: 'Strafe Cadence', valText: `${p.strafeSwitchHz.toFixed(1)} Hz`, pct: strafePct },
+      { name: 'Crouch-Strafe', valText: `${Math.round(p.crouchFireRate * 100)}%`, pct: crouchPct },
+      { name: 'Movement Tech', valText: `${techPct}%`, pct: techPct },
+      { name: 'Aggression', valText: `${aggroPct}%`, pct: aggroPct },
+    ];
+    this.el.roDnaBars.innerHTML = dnaRows
+      .map((r) => `<div class="dna-row"><div class="dna-meta"><span>${r.name}</span><span>${r.valText}</span></div><div class="dna-track"><div class="dna-fill" style="width:${r.pct}%"></div></div></div>`)
+      .join('');
+
+    this.el.btnNextRound.textContent = `REMATCH ${chState.name} (SPACE)`;
+    this.el.btnOpenMenu.textContent = 'Back to Menu';
   }
 
   hideLeaderboard() {

@@ -865,7 +865,47 @@ kbd {
 }
 
 /* Leaderboard Table */
-.lb-card { max-width: 920px; }
+.lb-card { max-width: 980px; }
+.lb-toolbar {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.lb-toolbar input {
+  flex: 1;
+  background: rgba(15, 23, 38, 0.95);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 8px 11px;
+  color: #fff;
+  font-size: 12px;
+  user-select: text;
+}
+.lb-feedback {
+  font-size: 12px;
+  font-weight: 700;
+  color: #4ade80;
+  margin-bottom: 8px;
+}
+.lb-feedback.error { color: #fb7185; }
+.lb-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 5px;
+  white-space: nowrap;
+}
+.lb-fight-btn {
+  border: 1px solid rgba(255, 90, 54, 0.6);
+  background: rgba(255, 90, 54, 0.22);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 4px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.lb-fight-btn:hover { background: rgba(255, 90, 54, 0.42); }
 .lb-table th:nth-child(1), .lb-table td:nth-child(1) { text-align: center; width: 34px; font-weight: 900; }
 .lb-table th:nth-child(2), .lb-table td:nth-child(2) { text-align: left; }
 .lb-rank-1 { color: #facc15 !important; }
