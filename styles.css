@@ -822,6 +822,81 @@ kbd {
 .team-pill.humans { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; }
 .team-pill.bots { background: rgba(244, 63, 94, 0.2); color: #fda4af; }
 
+/* Spectator Broadcast Bar */
+#spectator-bar {
+  position: absolute;
+  bottom: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--panel);
+  border: 1px solid rgba(56, 189, 248, 0.4);
+  border-radius: 10px;
+  padding: 8px 12px;
+  pointer-events: auto;
+}
+
+.spec-badge {
+  font-size: 10px;
+  font-weight: 900;
+  letter-spacing: 0.12em;
+  color: var(--gold);
+  padding-right: 6px;
+  border-right: 1px solid var(--border);
+}
+
+.spec-btn {
+  border: 1px solid var(--border);
+  background: rgba(148, 163, 184, 0.12);
+  color: #cbd5e1;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 10px;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.spec-btn.active {
+  background: rgba(56, 189, 248, 0.25);
+  border-color: var(--cyan);
+  color: #fff;
+}
+
+/* Leaderboard Table */
+.lb-card { max-width: 920px; }
+.lb-table th:nth-child(1), .lb-table td:nth-child(1) { text-align: center; width: 34px; font-weight: 900; }
+.lb-table th:nth-child(2), .lb-table td:nth-child(2) { text-align: left; }
+.lb-rank-1 { color: #facc15 !important; }
+.lb-rank-2 { color: #e2e8f0 !important; }
+.lb-rank-3 { color: #fb923c !important; }
+.lb-win-pct { font-weight: 900; color: #4ade80; }
+.lb-watch-btn {
+  border: 1px solid rgba(56, 189, 248, 0.5);
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  padding: 4px 8px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.lb-watch-btn:hover { background: rgba(56, 189, 248, 0.32); color: #fff; }
+.src-pill {
+  display: inline-block;
+  font-size: 9px;
+  font-weight: 800;
+  padding: 1px 5px;
+  border-radius: 4px;
+  margin-left: 6px;
+  letter-spacing: 0.06em;
+}
+.src-pill.you { background: rgba(56, 189, 248, 0.24); color: #7dd3fc; }
+.src-pill.friend { background: rgba(74, 222, 128, 0.22); color: #86efac; }
+.src-pill.rival { background: rgba(148, 163, 184, 0.18); color: #cbd5e1; }
+
 /* Round Summary */
 .round-header {
   display: flex;

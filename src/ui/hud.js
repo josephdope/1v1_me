@@ -36,6 +36,14 @@ export class HUDController {
       playerHpBar: document.getElementById('player-hp-bar'),
       playerShieldNum: document.getElementById('player-shield-num'),
       playerHpNum: document.getElementById('player-hp-num'),
+      playerVitals: document.getElementById('player-vitals'),
+      movementReadout: document.getElementById('movement-readout'),
+      weaponPanel: document.getElementById('weapon-panel'),
+      spectatorBar: document.getElementById('spectator-bar'),
+      btnCam0: document.getElementById('btn-cam-0'),
+      btnCam1: document.getElementById('btn-cam-1'),
+      btnCam2: document.getElementById('btn-cam-2'),
+      btnSpecMenu: document.getElementById('btn-spec-menu'),
       slot1: document.getElementById('slot-1'),
       slot2: document.getElementById('slot-2'),
       ammoCurr: document.getElementById('ammo-curr'),
@@ -50,6 +58,11 @@ export class HUDController {
       // Overlays
       menuOverlay: document.getElementById('menu-overlay'),
       roundOverlay: document.getElementById('round-overlay'),
+      leaderboardOverlay: document.getElementById('leaderboard-overlay'),
+      lbTbody: document.getElementById('lb-tbody'),
+      btnOpenLeaderboard: document.getElementById('btn-open-leaderboard'),
+      btnRoLeaderboard: document.getElementById('btn-ro-leaderboard'),
+      btnCloseLeaderboard: document.getElementById('btn-close-leaderboard'),
       menuDnaSummary: document.getElementById('menu-dna-summary'),
       btnPlay: document.getElementById('btn-play'),
       btnNextRound: document.getElementById('btn-next-round'),
@@ -77,6 +90,7 @@ export class HUDController {
       pvpInviteRow: document.getElementById('pvp-invite-row'),
       btnModePvp: document.getElementById('btn-mode-pvp'),
       btnModeCoop: document.getElementById('btn-mode-coop'),
+      btnModeBotDuel: document.getElementById('btn-mode-botduel'),
       btnHostPvp: document.getElementById('btn-host-pvp'),
       btnJoinPvp: document.getElementById('btn-join-pvp'),
       btnCopyLink: document.getElementById('btn-copy-link'),
@@ -228,6 +242,22 @@ export class HUDController {
   setOnlineModeUI(onlineMode) {
     this.el.btnModePvp?.classList.toggle('active', onlineMode === 'pvp');
     this.el.btnModeCoop?.classList.toggle('active', onlineMode === 'coop');
+    this.el.btnModeBotDuel?.classList.toggle('active', onlineMode === 'bot_duel');
+  }
+
+  setSpectatorHUD(active, camMode = 0, nameA = 'BLUE BOT', nameB = 'RED BOT') {
+    this._setToggle('specBar', this.el.spectatorBar, 'hidden', !active);
+    this._setToggle('hideCH', this.el.crosshair, 'hidden', active);
+    this._setToggle('hideVitals', this.el.playerVitals, 'hidden', active);
+    this._setToggle('hideMove', this.el.movementReadout, 'hidden', active);
+    this._setToggle('hideWeap', this.el.weaponPanel, 'hidden', active);
+    if (active) {
+      this._setToggle('cam0', this.el.btnCam0, 'active', camMode === 0);
+      this._setToggle('cam1', this.el.btnCam1, 'active', camMode === 1);
+      this._setToggle('cam2', this.el.btnCam2, 'active', camMode === 2);
+      this._setText('cam1Lbl', this.el.btnCam1, `[2] ${nameA}`);
+      this._setText('cam2Lbl', this.el.btnCam2, `[3] ${nameB}`);
+    }
   }
 
   setPvpLobbyState({ inRoom, inviteUrl, connected, friendName = 'FRIEND', onlineMode = 'pvp' }) {
@@ -243,9 +273,13 @@ export class HUDController {
       this.el.btnCopyLink.classList.add('hidden');
     }
     if (connected) {
-      this.el.btnPlay.textContent = onlineMode === 'coop'
-        ? `READY UP · 2v2 CO-OP WITH ${friendName.toUpperCase()}`
-        : `READY UP & FIGHT ${friendName.toUpperCase()}`;
+      if (onlineMode === 'bot_duel') {
+        this.el.btnPlay.textContent = `SPECTATE BOT 1v1 vs ${friendName.toUpperCase()}'S BOT`;
+      } else if (onlineMode === 'coop') {
+        this.el.btnPlay.textContent = `READY UP · 2v2 CO-OP WITH ${friendName.toUpperCase()}`;
+      } else {
+        this.el.btnPlay.textContent = `READY UP & FIGHT ${friendName.toUpperCase()}`;
+      }
     }
   }
 
@@ -289,7 +323,20 @@ export class HUDController {
     const bot2 = enemies[1] || null;
 
     // Scoreboard & Mode labels (dirty-checked to avoid unnecessary DOM layout writes)
-    if (pvpInfo && pvpInfo.active && pvpInfo.onlineMode === 'coop') {
+    if (pvpInfo && pvpInfo.active && pvpInfo.onlineMode === 'bot_duel') {
+      const b1Name = (pvpInfo.botNames?.[0] || 'BLUE BOT').toUpperCase();
+      const b2Name = (pvpInfo.botNames?.[1] || 'RED BOT').toUpperCase();
+      this._setText('youLbl', this.el.youScoreLabel, b1Name);
+      this._setText('scoreYou', this.el.scoreYou, String(pvpInfo.myWins));
+      this._setText('scoreBot', this.el.scoreBot, String(pvpInfo.friendWins));
+      this._setText('oppLbl', this.el.oppScoreLabel, b2Name);
+      this._setText('oppStripLbl', this.el.oppStripLabel, bot1?.alive ? `${b1Name} (BLUE)` : `${b1Name} · DOWN`);
+      this._setText('opp2StripLbl', this.el.opp2StripLabel, bot2?.alive ? `${b2Name} (RED)` : `${b2Name} · DOWN`);
+      this._setToggle('bot2Hidden', this.el.bot2Strip, 'hidden', false);
+      this._setText('roundTitle', this.el.roundTitle, `BOT 1v1 R${pvpInfo.round} · ${arenaName}`);
+      this._setText('botGen', this.el.botGenPill, pvpInfo.roomCode ? `SPECTATE · ${pvpInfo.roomCode}` : 'ECHO BOT ARENA');
+      this._setText('botIntent', this.el.botIntentPill, pvpInfo.statusText);
+    } else if (pvpInfo && pvpInfo.active && pvpInfo.onlineMode === 'coop') {
       const b1Name = (pvpInfo.botNames?.[0] || 'ECHO 1').toUpperCase();
       const b2Name = (pvpInfo.botNames?.[1] || 'ECHO 2').toUpperCase();
       this._setText('youLbl', this.el.youScoreLabel, 'TEAM');
@@ -432,7 +479,9 @@ export class HUDController {
     this.el.menuOverlay.classList.remove('hidden');
     if (pvpInfo && pvpInfo.connected) {
       const opp = (pvpInfo.friendName || 'FRIEND').toUpperCase();
-      if (pvpInfo.onlineMode === 'coop') {
+      if (pvpInfo.onlineMode === 'bot_duel') {
+        this.el.btnPlay.textContent = isPaused ? 'RESUME BOT 1v1 SPECTATE' : `SPECTATE BOT 1v1 vs ${opp}'S BOT`;
+      } else if (pvpInfo.onlineMode === 'coop') {
         this.el.btnPlay.textContent = isPaused ? 'RESUME 2v2 CO-OP' : `READY UP · 2v2 CO-OP WITH ${opp}`;
       } else {
         this.el.btnPlay.textContent = isPaused ? `RESUME 1v1 vs ${opp}` : `READY UP & FIGHT ${opp}`;
@@ -452,6 +501,128 @@ export class HUDController {
   hideOverlays() {
     this.el.menuOverlay.classList.add('hidden');
     this.el.roundOverlay.classList.add('hidden');
+    this.el.leaderboardOverlay?.classList.add('hidden');
+  }
+
+  showLeaderboard(rankedList, onWatchBot) {
+    if (!this.el.leaderboardOverlay || !this.el.lbTbody) return;
+    this.el.leaderboardOverlay.classList.remove('hidden');
+    this.el.lbTbody.textContent = '';
+
+    for (const entry of rankedList) {
+      const tr = document.createElement('tr');
+      tr.className = entry.source === 'you' ? 'team-humans is-you' : (entry.source === 'friend' ? 'team-humans' : 'team-bots');
+
+      const tdRank = document.createElement('td');
+      tdRank.textContent = `#${entry.rank}`;
+      if (entry.rank <= 3) tdRank.className = `lb-rank-${entry.rank}`;
+
+      const tdName = document.createElement('td');
+      tdName.textContent = entry.name;
+      const pill = document.createElement('span');
+      pill.className = `src-pill ${entry.source}`;
+      pill.textContent = entry.source === 'you' ? `YOU · G${entry.profile.generation}` : (entry.source === 'friend' ? `FRIEND · G${entry.profile.generation}` : `G${entry.profile.generation}`);
+      tdName.appendChild(pill);
+
+      const tdWin = document.createElement('td');
+      tdWin.className = 'lb-win-pct';
+      tdWin.textContent = `${entry.winProbPct}%`;
+
+      const tdPwr = document.createElement('td');
+      tdPwr.textContent = String(entry.compositeRating);
+
+      const tdTrack = document.createElement('td');
+      tdTrack.textContent = `${entry.trackPct}%`;
+
+      const tdReact = document.createElement('td');
+      tdReact.textContent = `${entry.reactionMs}ms`;
+
+      const tdGun = document.createElement('td');
+      tdGun.textContent = entry.weaponShort;
+
+      const tdRec = document.createElement('td');
+      tdRec.textContent = `${entry.duelWins || 0}-${entry.duelLosses || 0}`;
+
+      const tdAct = document.createElement('td');
+      if (entry.id !== 'local_user') {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'lb-watch-btn';
+        btn.textContent = 'Watch 1v1';
+        btn.addEventListener('click', () => onWatchBot(entry.id));
+        tdAct.appendChild(btn);
+      } else {
+        tdAct.textContent = 'YOUR BOT';
+        tdAct.style.fontSize = '10px';
+        tdAct.style.color = '#7dd3fc';
+      }
+
+      tr.append(tdRank, tdName, tdWin, tdPwr, tdTrack, tdReact, tdGun, tdRec, tdAct);
+      this.el.lbTbody.appendChild(tr);
+    }
+  }
+
+  hideLeaderboard() {
+    this.el.leaderboardOverlay?.classList.add('hidden');
+  }
+
+  showBotDuelSummary(roundNum, winnerIdx, duelState, scoreboard) {
+    this.el.menuOverlay.classList.add('hidden');
+    this.el.roundOverlay.classList.remove('hidden');
+    this.el.roBotColumns.classList.add('hidden');
+    this.el.roPvpPanel.classList.remove('hidden');
+
+    const winnerName = winnerIdx === 0 ? duelState.nameA : duelState.nameB;
+    this.el.roSubtitle.textContent = `ECHO BOT 1v1 · ROUND ${roundNum} COMPLETE`;
+    this.el.roWinner.textContent = `${winnerName} WON THE BOT DUEL!`;
+    this.el.roWinner.style.color = winnerIdx === 0 ? '#38bdf8' : '#ff5a36';
+    this.el.roGenBadge.textContent = `${duelState.nameA} ${duelState.winsA} – ${duelState.winsB} ${duelState.nameB}`;
+
+    const a = scoreboard[0] || { damage: 0, shotsFired: 0, shotsHit: 0, headshots: 0 };
+    const b = scoreboard[1] || { damage: 0, shotsFired: 0, shotsHit: 0, headshots: 0 };
+    const accA = a.shotsFired > 0 ? `${Math.round((a.shotsHit / a.shotsFired) * 100)}%` : '—';
+    const accB = b.shotsFired > 0 ? `${Math.round((b.shotsHit / b.shotsFired) * 100)}%` : '—';
+    const stats = [
+      { lbl: `${duelState.nameA} Dmg`, val: a.damage },
+      { lbl: `${duelState.nameA} Acc`, val: accA },
+      { lbl: 'Winner', val: winnerName },
+      { lbl: `${duelState.nameB} Dmg`, val: b.damage },
+      { lbl: `${duelState.nameB} Acc`, val: accB },
+    ];
+    this.el.roStats.innerHTML = stats
+      .map((s) => `<div class="stat-chip"><div class="s-val">${s.val}</div><div class="s-lbl">${s.lbl}</div></div>`)
+      .join('');
+
+    if (this.el.roCoopScoreboard && this.el.roCoopTbody) {
+      this.el.roCoopScoreboard.classList.remove('hidden');
+      this.el.roCoopTbody.textContent = '';
+      for (const row of scoreboard) {
+        const tr = document.createElement('tr');
+        tr.className = `team-${row.team}`;
+        const tdName = document.createElement('td');
+        tdName.textContent = row.name;
+        const pill = document.createElement('span');
+        pill.className = `team-pill ${row.team}`;
+        pill.textContent = row.team === 'humans' ? 'BLUE' : 'RED';
+        tdName.appendChild(pill);
+        const acc = row.shotsFired > 0 ? `${Math.round((row.shotsHit / row.shotsFired) * 100)}%` : '—';
+        tr.appendChild(tdName);
+        for (const v of [row.damage, row.kills, acc, row.headshots, row.totalDamage, row.totalKills]) {
+          const td = document.createElement('td');
+          td.textContent = String(v);
+          tr.appendChild(td);
+        }
+        this.el.roCoopTbody.appendChild(tr);
+      }
+    }
+
+    if (duelState.isOnline) {
+      this.updatePvpReadyStatus(duelState.myReady, duelState.friendReady, duelState.friendName);
+    } else {
+      this.el.roPvpStatus.textContent = 'Leaderboard Elo & 1v1 Win % updated! Watch another round or check the Leaderboard.';
+      this.el.btnNextRound.textContent = 'WATCH NEXT BOT ROUND (SPACE)';
+    }
+    this.el.btnOpenMenu.textContent = 'Back to Menu';
   }
 
   showRoundSummary(roundNumber, playerWon, metrics, profile, insights) {

@@ -45,6 +45,9 @@ export class ArenaRenderer {
     // Scratch vectors to avoid per-shot allocations
     this._muzzleVec = new THREE.Vector3();
     this._projVec = new THREE.Vector3();
+    this._specPos = new THREE.Vector3(12, 8, 0);
+    this._specTarget = new THREE.Vector3(0, 1.2, 0);
+    this._specOrbitAngle = 0.25;
 
     this.vmFlashTimer = 0;
     this.bobPhase = 0;
@@ -618,7 +621,12 @@ export class ArenaRenderer {
     }
   }
 
-  render(player, enemiesOrBot, intentsOrStr, dt, alpha = 1, liveYaw = player.yaw, livePitch = player.pitch, teammate = null) {
+  render(player, enemiesOrBot, intentsOrStr, dt, alpha = 1, liveYaw = player.yaw, livePitch = player.pitch, teammate = null, spectator = null) {
+    if (spectator && spectator.active) {
+      this._renderSpectator(spectator, dt, alpha);
+      return;
+    }
+
     // 1. Interpolated FPS Camera + live per-frame mouse look (silky smooth at 120Hz+)
     const px = player.prevPos.x + (player.pos.x - player.prevPos.x) * alpha;
     const py = player.prevPos.y + (player.pos.y - player.prevPos.y) * alpha;
@@ -739,6 +747,113 @@ export class ArenaRenderer {
       if (p.life <= 0) {
         p.mesh.visible = false;
       } else {
+        p.vy -= 12 * dt;
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y += p.vy * dt;
+        p.mesh.position.z += p.vz * dt;
+        p.mesh.scale.setScalar(Math.max(0.15, p.life / p.maxLife));
+      }
+    }
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  _renderSpectator(spectator, dt, alpha) {
+    const { botA, botB, intentA, intentB, camMode = 0 } = spectator;
+    this.vmRoot.visible = false;
+
+    // Render Blue Bot (teammateRig) vs Red Bot (enemyRigs[0]), hide second enemy rig
+    this._updateCombatantRig(this.teammateRig, botA, intentA || '', dt, alpha);
+    this._updateCombatantRig(this.enemyRigs[0], botB, intentB || '', dt, alpha);
+    this.enemyRigs[1].group.visible = false;
+
+    const interpPos = (f) => ({
+      x: f.prevPos.x + (f.pos.x - f.prevPos.x) * alpha,
+      y: f.prevPos.y + (f.pos.y - f.prevPos.y) * alpha,
+      z: f.prevPos.z + (f.pos.z - f.prevPos.z) * alpha,
+    });
+
+    const pA = botA ? interpPos(botA) : { x: 0, y: 0, z: 5 };
+    const pB = botB ? interpPos(botB) : { x: 0, y: 0, z: -5 };
+
+    let desiredPosX, desiredPosY, desiredPosZ;
+    let lookX, lookY, lookZ;
+
+    if (camMode === 1 && botA && botA.alive) {
+      // Follow Blue Bot (3rd-person over-the-shoulder chase)
+      const backX = Math.sin(botA.yaw) * 3.4;
+      const backZ = Math.cos(botA.yaw) * 3.4;
+      const rightX = Math.cos(botA.yaw) * 0.65;
+      const rightZ = -Math.sin(botA.yaw) * 0.65;
+      desiredPosX = pA.x + backX + rightX;
+      desiredPosY = pA.y + botA.currentHeight + 1.1;
+      desiredPosZ = pA.z + backZ + rightZ;
+      lookX = pA.x - Math.sin(botA.yaw) * 6;
+      lookY = pA.y + 1.3;
+      lookZ = pA.z - Math.cos(botA.yaw) * 6;
+    } else if (camMode === 2 && botB && botB.alive) {
+      // Follow Red Bot
+      const backX = Math.sin(botB.yaw) * 3.4;
+      const backZ = Math.cos(botB.yaw) * 3.4;
+      const rightX = Math.cos(botB.yaw) * 0.65;
+      const rightZ = -Math.sin(botB.yaw) * 0.65;
+      desiredPosX = pB.x + backX + rightX;
+      desiredPosY = pB.y + botB.currentHeight + 1.1;
+      desiredPosZ = pB.z + backZ + rightZ;
+      lookX = pB.x - Math.sin(botB.yaw) * 6;
+      lookY = pB.y + 1.3;
+      lookZ = pB.z - Math.cos(botB.yaw) * 6;
+    } else {
+      // Arena Broadcast Cam: smoothly tracks midpoint & frames both dueling Echo Bots
+      this._specOrbitAngle += dt * 0.09;
+      const midX = (pA.x + pB.x) * 0.5;
+      const midY = (pA.y + pB.y) * 0.5 + 1.25;
+      const midZ = (pA.z + pB.z) * 0.5;
+      const sep = Math.hypot(pA.x - pB.x, pA.z - pB.z);
+      const camDist = Math.max(9.5, Math.min(18.5, 8.5 + sep * 0.55));
+      const camHeight = Math.max(5.5, Math.min(10.5, 5.2 + sep * 0.22));
+
+      // Place camera perpendicular to the duel line (with gentle orbit sway)
+      const dx = pB.x - pA.x;
+      const dz = pB.z - pA.z;
+      const baseAngle = Math.atan2(dz, dx) + Math.PI / 2 + Math.sin(this._specOrbitAngle) * 0.25;
+      desiredPosX = Math.max(-this.arena.halfW + 1.5, Math.min(this.arena.halfW - 1.5, midX + Math.cos(baseAngle) * camDist));
+      desiredPosZ = Math.max(-this.arena.halfD + 1.5, Math.min(this.arena.halfD - 1.5, midZ + Math.sin(baseAngle) * camDist));
+      desiredPosY = camHeight;
+      lookX = midX;
+      lookY = midY;
+      lookZ = midZ;
+    }
+
+    const lerp = Math.min(1, dt * 6.5);
+    this._specPos.x += (desiredPosX - this._specPos.x) * lerp;
+    this._specPos.y += (desiredPosY - this._specPos.y) * lerp;
+    this._specPos.z += (desiredPosZ - this._specPos.z) * lerp;
+    this._specTarget.x += (lookX - this._specTarget.x) * lerp;
+    this._specTarget.y += (lookY - this._specTarget.y) * lerp;
+    this._specTarget.z += (lookZ - this._specTarget.z) * lerp;
+
+    this.camera.position.copy(this._specPos);
+    this.camera.lookAt(this._specTarget);
+    if (Math.abs(this.camera.fov - 75) > 0.05) {
+      this.camera.fov += (75 - this.camera.fov) * Math.min(1, dt * 10);
+      this.camera.updateProjectionMatrix();
+    }
+
+    // Update Pooled Tracers & Particles
+    for (let i = 0; i < this.tracerPool.length; i++) {
+      const t = this.tracerPool[i];
+      if (t.life <= 0) continue;
+      t.life -= dt;
+      if (t.life <= 0) t.mesh.visible = false;
+      else t.mesh.material.opacity = (t.life / t.maxLife) * (t.baseOpacity || 0.78);
+    }
+    for (let i = 0; i < this.particlePool.length; i++) {
+      const p = this.particlePool[i];
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      if (p.life <= 0) p.mesh.visible = false;
+      else {
         p.vy -= 12 * dt;
         p.mesh.position.x += p.vx * dt;
         p.mesh.position.y += p.vy * dt;

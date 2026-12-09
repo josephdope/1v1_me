@@ -4,22 +4,23 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209g" />
+  <link rel="stylesheet" href="./styles.css?v=20261209h" />
   <script type="importmap">
   {
     "imports": {
-      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209g",
-      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209g",
-      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209g",
-      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209g",
-      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209g",
-      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209g",
-      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209g",
-      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209g",
-      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209g",
-      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209g",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209g",
-      "./src/main.js": "./src/main.js?v=20261209g"
+      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209h",
+      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209h",
+      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209h",
+      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209h",
+      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209h",
+      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209h",
+      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209h",
+      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209h",
+      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209h",
+      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209h",
+      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209h",
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209h",
+      "./src/main.js": "./src/main.js?v=20261209h"
     }
   }
   </script>
@@ -139,6 +140,15 @@
       </div>
       <div class="hint-strip">[R] Reload · [Q/4] Shield Cell · [ESC] Menu / DNA</div>
     </div>
+
+    <!-- Spectator Broadcast Controls (Bot vs Bot 1v1 Mode) -->
+    <div id="spectator-bar" class="hidden">
+      <span class="spec-badge">LIVE BOT 1v1 SPECTATOR</span>
+      <button id="btn-cam-0" type="button" class="spec-btn active">[1] Arena Cam</button>
+      <button id="btn-cam-1" type="button" class="spec-btn">[2] Follow Blue</button>
+      <button id="btn-cam-2" type="button" class="spec-btn">[3] Follow Red</button>
+      <button id="btn-spec-menu" type="button" class="spec-btn">Menu</button>
+    </div>
   </div>
 
   <!-- Round Countdown Banner -->
@@ -256,7 +266,8 @@
           <input id="input-player-name" type="text" placeholder="Enter your name (e.g. Joe)" maxlength="16" autocomplete="off" />
           <div class="mode-toggle" id="online-mode-toggle">
             <button id="btn-mode-pvp" type="button" class="mode-btn active">1v1 Duel</button>
-            <button id="btn-mode-coop" type="button" class="mode-btn">2v2 Co-op vs Bots</button>
+            <button id="btn-mode-coop" type="button" class="mode-btn">2v2 Co-op</button>
+            <button id="btn-mode-botduel" type="button" class="mode-btn">Bot vs Bot</button>
           </div>
         </div>
 
@@ -276,6 +287,7 @@
       </div>
 
       <div class="menu-actions">
+        <button id="btn-open-leaderboard" class="btn secondary">🏆 Echo Bot Leaderboard</button>
         <button id="btn-play" class="btn primary">CLICK TO PLAY ROUND 1</button>
       </div>
     </div>
@@ -329,13 +341,48 @@
       </div>
 
       <div class="menu-actions">
+        <button id="btn-ro-leaderboard" class="btn secondary">🏆 Leaderboard</button>
         <button id="btn-next-round" class="btn primary">FIGHT NEXT ROUND (SPACE)</button>
         <button id="btn-open-menu" class="btn secondary">Settings / Reset DNA</button>
       </div>
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209g"></script>
-  <script type="module" src="./src/main.js?v=20261209g"></script>
+  <!-- Echo Bot Leaderboard Modal -->
+  <div id="leaderboard-overlay" class="overlay hidden">
+    <div class="card lb-card">
+      <div class="round-header">
+        <div>
+          <div class="eyebrow">RANKED BY 1v1 WIN PROBABILITY · DNA POWER + DUEL ELO</div>
+          <h2>ECHO BOT <span style="color: var(--cyan);">LEADERBOARD</span></h2>
+        </div>
+        <button id="btn-close-leaderboard" class="btn secondary">Close</button>
+      </div>
+      <p class="subtitle" style="margin-top: 0; margin-bottom: 14px;">
+        Train your Echo Bot by playing rounds, connect with friends to add their Echo Bots here, or click <strong>Watch 1v1</strong> to spectate your Echo Bot battle any ranked bot head-to-head!
+      </p>
+      <div class="panel" style="padding: 10px 12px;">
+        <table class="coop-table lb-table">
+          <thead>
+            <tr>
+              <th>#</th>
+              <th>Echo Bot</th>
+              <th>1v1 Win %</th>
+              <th>Power</th>
+              <th>Track</th>
+              <th>React</th>
+              <th>Gun</th>
+              <th>Duel W-L</th>
+              <th>Spectate</th>
+            </tr>
+          </thead>
+          <tbody id="lb-tbody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <script src="./vendor/peerjs.min.js?v=20261209h"></script>
+  <script type="module" src="./src/main.js?v=20261209h"></script>
 </body>
 </html>

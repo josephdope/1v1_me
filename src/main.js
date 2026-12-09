@@ -4,6 +4,7 @@ import { createEmptyInput, createFighter, getEyePosition, resetFighter, stepFigh
 import { RoundTelemetry } from './ai/telemetry.js';
 import { createBaselineProfile, loadProfile, resetProfileStorage, updateProfileFromRound } from './ai/profile.js';
 import { AdaptiveBotBrain } from './ai/bot.js';
+import { BotLeaderboard } from './ai/leaderboard.js';
 import { ArenaRenderer } from './render/renderer.js';
 import { SoundEngine } from './audio/sfx.js';
 import { HUDController } from './ui/hud.js';
@@ -22,6 +23,7 @@ class Echo1v1Game {
     this.arena = createArena(this.currentMapId);
     this.profile = loadProfile();
     this.friendProfile = createBaselineProfile();
+    this.leaderboard = new BotLeaderboard();
     this.roundNumber = this.profile.roundsLearned + 1;
 
     // Player's customizable 2-weapon loadout (saved in localStorage, migrates legacy IDs)
@@ -88,6 +90,21 @@ class Echo1v1Game {
       coopStats: null,
       lastBotHitGuest: 0,
     };
+    this.botDuel = {
+      isOnline: false,
+      camMode: 0, // 0 = Arena Broadcast, 1 = Follow Blue, 2 = Follow Red
+      botAId: 'local_user',
+      botBId: 'rival_beam',
+      nameA: 'ECHO-YOU',
+      nameB: 'ECHO-RIVAL',
+      profileA: this.profile,
+      profileB: this.friendProfile,
+      round: 1,
+      winsA: 0,
+      winsB: 0,
+      stats: null,
+    };
+    this._syncLocalBotToLeaderboard();
     if (this.hud.el.inputPlayerName) {
       this.hud.el.inputPlayerName.value = savedName;
     }
@@ -166,8 +183,34 @@ class Echo1v1Game {
     this._loop(performance.now());
   }
 
+  _syncLocalBotToLeaderboard() {
+    const owner = this.pvp?.myName || 'You';
+    const short = (this.pvp?.myName || 'YOU').toUpperCase().slice(0, 10);
+    this.leaderboard.upsertBot({
+      id: 'local_user',
+      name: `ECHO-${short}`,
+      owner,
+      source: 'you',
+      profile: this.profile,
+    });
+  }
+
+  _syncFriendBotToLeaderboard(friendName, friendProfile) {
+    const clean = (friendName || 'Friend').trim();
+    const slug = clean.toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'friend';
+    const id = `friend_${slug}`;
+    this.leaderboard.upsertBot({
+      id,
+      name: `ECHO-${clean.toUpperCase().slice(0, 10)}`,
+      owner: clean,
+      source: 'friend',
+      profile: friendProfile,
+    });
+    return id;
+  }
+
   _buildInviteUrl(code) {
-    const modeQ = this.pvp.onlineMode === 'coop' ? '&mode=coop' : '';
+    const modeQ = this.pvp.onlineMode !== 'pvp' ? `&mode=${encodeURIComponent(this.pvp.onlineMode)}` : '';
     return `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}${modeQ}`;
   }
 
@@ -254,9 +297,9 @@ class Echo1v1Game {
       const params = new URLSearchParams(window.location.search);
       const room = params.get('room');
       const modeParam = params.get('mode');
-      if (modeParam === 'coop') {
-        this.pvp.onlineMode = 'coop';
-        this.hud.setOnlineModeUI('coop');
+      if (modeParam === 'coop' || modeParam === 'bot_duel') {
+        this.pvp.onlineMode = modeParam;
+        this.hud.setOnlineModeUI(modeParam);
       }
       if (room) {
         this.hud.el.inputRoomCode.value = room.toUpperCase();
@@ -275,7 +318,7 @@ class Echo1v1Game {
   }
 
   _setOnlineMode(nextMode, fromRemote = false) {
-    const cleanMode = nextMode === 'coop' ? 'coop' : 'pvp';
+    const cleanMode = nextMode === 'coop' ? 'coop' : (nextMode === 'bot_duel' ? 'bot_duel' : 'pvp');
     if (this.pvp.onlineMode === cleanMode && !fromRemote) return;
     this.pvp.onlineMode = cleanMode;
     this.hud.setOnlineModeUI(cleanMode);
@@ -288,11 +331,14 @@ class Echo1v1Game {
       this.pvp.myReady = false;
       this.pvp.friendReady = false;
       this.pvp.coopStats = this._createFreshCoopMatchStats();
+      this.botDuel.winsA = 0;
+      this.botDuel.winsB = 0;
+      this.botDuel.round = 1;
       this.hasActiveRound = false;
       if (!fromRemote) {
         this.p2p.send({ t: 'mode', mode: cleanMode });
       }
-      const modeLabel = cleanMode === 'coop' ? '2v2 Co-op' : '1v1 Duel';
+      const modeLabel = cleanMode === 'coop' ? '2v2 Co-op' : (cleanMode === 'bot_duel' ? 'Bot vs Bot' : '1v1 Duel');
       this.hud.setPvpStatus(`${modeLabel} with ${this.pvp.friendName} · ${this.pvp.roomCode}`, 'connected');
       if (this.phase === 'menu') {
         this.hud.showMenu(this.profile, false, this.pvp);
@@ -370,6 +416,7 @@ class Echo1v1Game {
       if (msg.dna) {
         this.friendProfile = { ...createBaselineProfile(), ...msg.dna };
         this.coopBrains[1].setProfile(this.friendProfile);
+        this._syncFriendBotToLeaderboard(this.pvp.friendName, this.friendProfile);
       }
       if (!msg.ver || msg.ver < PROTO_VER) {
         this.hud.setPvpStatus(
@@ -377,7 +424,7 @@ class Echo1v1Game {
           'error'
         );
       } else {
-        const modeLabel = this.pvp.onlineMode === 'coop' ? '2v2 Co-op' : '1v1 Duel';
+        const modeLabel = this.pvp.onlineMode === 'coop' ? '2v2 Co-op' : (this.pvp.onlineMode === 'bot_duel' ? 'Bot vs Bot' : '1v1 Duel');
         this.hud.setPvpStatus(`${modeLabel} with ${this.pvp.friendName} · ${this.pvp.roomCode}`, 'connected');
       }
       if (this.pvp.role === 'host') {
@@ -396,6 +443,7 @@ class Echo1v1Game {
     if (msg.t === 'dna' && msg.dna) {
       this.friendProfile = { ...createBaselineProfile(), ...msg.dna };
       this.coopBrains[1].setProfile(this.friendProfile);
+      this._syncFriendBotToLeaderboard(this.pvp.friendName, this.friendProfile);
       return;
     }
 
@@ -412,7 +460,11 @@ class Echo1v1Game {
 
     if (msg.t === 'round_start') {
       if (msg.mapId) this._switchMap(msg.mapId);
-      if (msg.mode === 'coop') {
+      if (msg.mode === 'bot_duel') {
+        this.pvp.onlineMode = 'bot_duel';
+        this.mode = 'bot_duel';
+        this._beginOnlineBotDuelRound(msg.round, msg.hostSide);
+      } else if (msg.mode === 'coop') {
         this.pvp.onlineMode = 'coop';
         this.mode = 'coop';
         this._beginCoopRound(msg.round, msg.hostSide);
@@ -439,7 +491,7 @@ class Echo1v1Game {
 
     if (msg.t === 'bs' && this.pvp.role === 'guest' && Array.isArray(msg.b)) {
       // Self-heal mode if Guest receives Co-op bot snapshots
-      if (this.mode !== 'coop') {
+      if (this.mode !== 'coop' && this.mode !== 'bot_duel') {
         this.mode = 'coop';
         this.pvp.onlineMode = 'coop';
         this.hud.setOnlineModeUI('coop');
@@ -460,10 +512,11 @@ class Echo1v1Game {
       return;
     }
 
-    if (msg.t === 'bshot' && this.mode === 'coop' && this.pvp.role === 'guest') {
+    if (msg.t === 'bshot' && (this.mode === 'coop' || this.mode === 'bot_duel') && this.pvp.role === 'guest') {
       // Host-authoritative Echo Bot shot VFX + Guest damage application
       const weapon = WEAPONS[normalizeWeaponId(msg.w)] || WEAPONS.viper9;
       this.sfx.playShot(weapon.id, true);
+      const rigRef = this.mode === 'bot_duel' ? (msg.i === 0 ? 'teammate' : 0) : msg.i;
       this.renderer.spawnShotFX({
         weapon,
         origin: { x: msg.ox, y: msg.oy, z: msg.oz },
@@ -473,13 +526,20 @@ class Echo1v1Game {
         isHeadshot: Boolean(msg.hs),
         hitShield: Boolean(msg.sh),
         brokeShield: Boolean(msg.br),
-      }, false, msg.i);
+      }, false, rigRef);
 
-      if (msg.hitGuest && this.phase === 'playing' && this.player.alive && !this.pvp.roundEnded) {
+      if (this.mode === 'coop' && msg.hitGuest && this.phase === 'playing' && this.player.alive && !this.pvp.roundEnded) {
         this._applyIncomingDamageToLocalPlayer(msg.dmg, false);
         if (!this.player.alive) {
           this.p2p.send({ t: 'down', round: this.pvp.round });
         }
+      }
+      return;
+    }
+
+    if (msg.t === 'bot_duel_end' && this.mode === 'bot_duel') {
+      if (msg.round === this.botDuel.round && !this.pvp.roundEnded) {
+        this._finishBotDuelRound(msg.winnerIdx, msg.scoreboard || []);
       }
       return;
     }
@@ -621,7 +681,7 @@ class Echo1v1Game {
       this.phase = 'waiting_pvp';
       this.hud.hideOverlays();
       this.hud.setCountdown(`WAITING FOR ${(this.pvp.friendName || 'FRIEND').toUpperCase()}...`);
-      this._requestLock();
+      if (this.pvp.onlineMode !== 'bot_duel') this._requestLock();
       this.hud.updatePvpReadyStatus(this.pvp.myReady, this.pvp.friendReady, this.pvp.friendName);
     }
   }
@@ -653,7 +713,13 @@ class Echo1v1Game {
       hostSide,
       mapId: nextMap,
     });
-    if (this.pvp.onlineMode === 'coop') {
+    if (this.pvp.onlineMode === 'bot_duel') {
+      this._beginOnlineBotDuelRound(this.pvp.round, hostSide);
+      this.p2p.send({
+        t: 'bs',
+        b: [packFighterState(this.coopBots[0]), packFighterState(this.coopBots[1])],
+      });
+    } else if (this.pvp.onlineMode === 'coop') {
       this._beginCoopRound(this.pvp.round, hostSide);
       // Immediately send initial bot snapshot so Guest renders both bots on tick 0
       this.p2p.send({
@@ -834,6 +900,7 @@ class Echo1v1Game {
     // Both players evolve their own Echo Bot DNA from how they played in 2v2!
     const metrics = this.telemetry.summarize();
     const insights = updateProfileFromRound(this.profile, metrics, humansWon);
+    this._syncLocalBotToLeaderboard();
     this.roundNumber = this.profile.roundsLearned + 1;
 
     if (this.pvp.role === 'guest') {
@@ -845,6 +912,132 @@ class Echo1v1Game {
       : this._buildCoopScoreboard(this.pvp.role);
 
     this.hud.showCoopRoundSummary(completedRound, humansWon, metrics, this.profile, insights, this.pvp, scoreboard);
+  }
+
+  _startSoloBotDuel(rivalId) {
+    const rival = this.leaderboard.getById(rivalId);
+    if (!rival) return;
+    this.sfx.unlock();
+    this.hud.hideLeaderboard();
+    this.mode = 'bot_duel';
+    this.botDuel.isOnline = false;
+    this.botDuel.botAId = 'local_user';
+    this.botDuel.botBId = rival.id;
+    this.botDuel.nameA = `ECHO-${(this.pvp.myName || 'YOU').toUpperCase().slice(0, 10)}`;
+    this.botDuel.nameB = rival.name;
+    this.botDuel.profileA = this.profile;
+    this.botDuel.profileB = rival.profile;
+    this.botDuel.round = 1;
+    this.botDuel.winsA = 0;
+    this.botDuel.winsB = 0;
+    this._resetBotDuelStats();
+    this._beginSoloBotDuelRound();
+  }
+
+  _beginSoloBotDuelRound() {
+    this._switchMap(pickNextMapId(this.currentMapId));
+    const hostSide = (this.botDuel.round % 2 === 1) ? 'south' : 'north';
+    this._setupBotDuelArena(hostSide, false);
+  }
+
+  _beginOnlineBotDuelRound(roundNum, hostSide) {
+    this.mode = 'bot_duel';
+    this.botDuel.isOnline = true;
+    this.botDuel.round = roundNum;
+    this.pvp.round = roundNum;
+    this.pvp.myReady = false;
+    this.pvp.friendReady = false;
+    const names = this._getOnlineBotNames();
+    this.botDuel.nameA = names[0];
+    this.botDuel.nameB = names[1];
+    const friendLbId = this._syncFriendBotToLeaderboard(this.pvp.friendName, this.friendProfile);
+    this.botDuel.botAId = this.pvp.role === 'host' ? 'local_user' : friendLbId;
+    this.botDuel.botBId = this.pvp.role === 'host' ? friendLbId : 'local_user';
+    this.botDuel.profileA = this.profile;
+    this.botDuel.profileB = this.friendProfile;
+    if (roundNum === 1 && !this.botDuel.stats) this._resetBotDuelStats();
+    this._setupBotDuelArena(hostSide, this.pvp.role === 'guest');
+  }
+
+  _resetBotDuelStats() {
+    const empty = () => ({ damage: 0, kills: 0, shotsFired: 0, shotsHit: 0, headshots: 0, totalDamage: 0, totalKills: 0 });
+    this.botDuel.stats = [empty(), empty()];
+  }
+
+  _setupBotDuelArena(hostSide, botsAreRemote) {
+    this.pvp.roundEnded = false;
+    this.pvp.remoteBotTargets = [null, null];
+    this.hasActiveRound = true;
+
+    const spawnA = hostSide === 'south' ? this.arena.spawns.player : this.arena.spawns.bot;
+    const spawnB = hostSide === 'south' ? this.arena.spawns.bot : this.arena.spawns.player;
+
+    resetFighter(this.coopBots[0], spawnA, normalizeWeaponId(this.botDuel.profileA?.preferredWeapon));
+    resetFighter(this.coopBots[1], spawnB, normalizeWeaponId(this.botDuel.profileB?.preferredWeapon));
+    this.coopBots[0].isRemote = botsAreRemote;
+    this.coopBots[1].isRemote = botsAreRemote;
+
+    if (!this.botDuel.stats) this._resetBotDuelStats();
+    for (const s of this.botDuel.stats) {
+      s.damage = 0; s.kills = 0; s.shotsFired = 0; s.shotsHit = 0; s.headshots = 0;
+    }
+
+    if (!botsAreRemote) {
+      this.coopBrains[0].setProfile(this.botDuel.profileA);
+      this.coopBrains[1].setProfile(this.botDuel.profileB);
+      this.coopBrains[0].reset();
+      this.coopBrains[1].reset();
+      this.coopBrains[0].aimYaw = spawnA.yaw;
+      this.coopBrains[1].aimYaw = spawnB.yaw;
+    }
+
+    if (document.pointerLockElement === this.canvas) {
+      document.exitPointerLock?.();
+    }
+    this.phase = 'countdown';
+    this.countdownTimer = 1.6;
+    this.hud.hideOverlays();
+  }
+
+  _buildBotDuelScoreboard() {
+    if (!this.botDuel.stats) this._resetBotDuelStats();
+    return [
+      { name: this.botDuel.nameA, team: 'humans', ...this.botDuel.stats[0] },
+      { name: this.botDuel.nameB, team: 'bots', ...this.botDuel.stats[1] },
+    ];
+  }
+
+  _finishBotDuelRound(winnerIdx, remoteScoreboard = null) {
+    if (this.pvp.roundEnded) return;
+    this.pvp.roundEnded = true;
+    this.phase = 'round_over';
+    this.hasActiveRound = false;
+    this.hud.setCountdown('');
+    this.sfx.playRoundEnd(winnerIdx === 0);
+
+    if (winnerIdx === 0) this.botDuel.winsA += 1;
+    else this.botDuel.winsB += 1;
+
+    // Update Leaderboard Elo & Bot Duel W-L!
+    const winId = winnerIdx === 0 ? this.botDuel.botAId : this.botDuel.botBId;
+    const loseId = winnerIdx === 0 ? this.botDuel.botBId : this.botDuel.botAId;
+    this.leaderboard.recordBotDuelResult(winId, loseId);
+
+    const completedRound = this.botDuel.round;
+    this.botDuel.round += 1;
+    if (this.botDuel.isOnline) {
+      this.pvp.round = this.botDuel.round;
+      this.pvp.myReady = false;
+      this.pvp.friendReady = false;
+    }
+
+    const scoreboard = remoteScoreboard || this._buildBotDuelScoreboard();
+    this.hud.showBotDuelSummary(completedRound, winnerIdx, {
+      ...this.botDuel,
+      myReady: this.pvp.myReady,
+      friendReady: this.pvp.friendReady,
+      friendName: this.pvp.friendName,
+    }, scoreboard);
   }
 
   _bindEvents() {
@@ -870,9 +1063,23 @@ class Echo1v1Game {
 
       if (this.phase === 'round_over' && (code === 'Space' || code === 'Enter')) {
         e.preventDefault();
-        if (this.mode === 'pvp' || this.mode === 'coop') this._readyUpOnline();
+        if (this.mode === 'bot_duel' && !this.botDuel.isOnline) this._beginSoloBotDuelRound();
+        else if (this.mode === 'pvp' || this.mode === 'coop' || this.mode === 'bot_duel') this._readyUpOnline();
         else this.startNewRound();
         return;
+      }
+
+      // Spectator camera hotkeys in Bot vs Bot 1v1 mode
+      if (this.mode === 'bot_duel' && (this.phase === 'playing' || this.phase === 'countdown')) {
+        if (code === 'Digit1') { this.botDuel.camMode = 0; return; }
+        if (code === 'Digit2') { this.botDuel.camMode = 1; return; }
+        if (code === 'Digit3') { this.botDuel.camMode = 2; return; }
+        if (code === 'KeyC' || code === 'Space') { this.botDuel.camMode = (this.botDuel.camMode + 1) % 3; return; }
+        if (code === 'Escape') {
+          this.phase = 'menu';
+          this.hud.showMenu(this.profile, this.hasActiveRound, this.pvp);
+          return;
+        }
       }
 
       this.keys.add(code);
@@ -922,9 +1129,14 @@ class Echo1v1Game {
     // Primary Play / Resume button
     this.hud.el.btnPlay.addEventListener('click', () => {
       this.sfx.unlock();
-      if ((this.mode === 'pvp' || this.mode === 'coop') && this.pvp.connected) {
+      if ((this.mode === 'pvp' || this.mode === 'coop' || this.mode === 'bot_duel') && this.pvp.connected) {
         if (this.hasActiveRound) this.resumeRound();
         else this._readyUpOnline();
+        return;
+      }
+      if (this.mode === 'bot_duel' && !this.botDuel.isOnline && this.hasActiveRound) {
+        this.phase = 'playing';
+        this.hud.hideOverlays();
         return;
       }
       if (this.hasActiveRound && this.player.alive && this.bot.alive) {
@@ -936,7 +1148,8 @@ class Echo1v1Game {
 
     this.hud.el.btnNextRound.addEventListener('click', () => {
       this.sfx.unlock();
-      if (this.mode === 'pvp' || this.mode === 'coop') this._readyUpOnline();
+      if (this.mode === 'bot_duel' && !this.botDuel.isOnline) this._beginSoloBotDuelRound();
+      else if (this.mode === 'pvp' || this.mode === 'coop' || this.mode === 'bot_duel') this._readyUpOnline();
       else this.startNewRound();
     });
 
@@ -947,6 +1160,7 @@ class Echo1v1Game {
 
     this.hud.el.btnResetDna.addEventListener('click', () => {
       this.profile = resetProfileStorage();
+      this.leaderboard.resetUserBot(this.profile, this.pvp.myName);
       this.botBrain.setProfile(this.profile);
       this.coopBrains[0].setProfile(this.profile);
       this.roundNumber = 1;
@@ -954,20 +1168,43 @@ class Echo1v1Game {
       this.hud.showMenu(this.profile, false, this.pvp);
     });
 
-    // Online Mode Toggle (1v1 Duel vs 2v2 Co-op)
+    // Leaderboard modal triggers
+    const openLb = () => {
+      this._syncLocalBotToLeaderboard();
+      this.hud.showLeaderboard(this.leaderboard.getRankedList(), (rivalId) => this._startSoloBotDuel(rivalId));
+    };
+    this.hud.el.btnOpenLeaderboard?.addEventListener('click', openLb);
+    this.hud.el.btnRoLeaderboard?.addEventListener('click', openLb);
+    this.hud.el.btnCloseLeaderboard?.addEventListener('click', () => this.hud.hideLeaderboard());
+
+    // Spectator Camera buttons
+    this.hud.el.btnCam0?.addEventListener('click', () => { this.botDuel.camMode = 0; });
+    this.hud.el.btnCam1?.addEventListener('click', () => { this.botDuel.camMode = 1; });
+    this.hud.el.btnCam2?.addEventListener('click', () => { this.botDuel.camMode = 2; });
+    this.hud.el.btnSpecMenu?.addEventListener('click', () => {
+      this.phase = 'menu';
+      this.hud.showMenu(this.profile, this.hasActiveRound, this.pvp);
+    });
+
+    // Online Mode Toggle (1v1 Duel vs 2v2 Co-op vs Bot vs Bot)
     this.hud.el.btnModePvp?.addEventListener('click', () => {
-      if (this.pvp.connected && this.pvp.role === 'guest') return; // Host selects room mode
+      if (this.pvp.connected && this.pvp.role === 'guest') return;
       this._setOnlineMode('pvp', false);
     });
     this.hud.el.btnModeCoop?.addEventListener('click', () => {
       if (this.pvp.connected && this.pvp.role === 'guest') return;
       this._setOnlineMode('coop', false);
     });
+    this.hud.el.btnModeBotDuel?.addEventListener('click', () => {
+      if (this.pvp.connected && this.pvp.role === 'guest') return;
+      this._setOnlineMode('bot_duel', false);
+    });
 
     // Display Name Input
     this.hud.el.inputPlayerName?.addEventListener('input', (e) => {
       const clean = sanitizeName(e.target.value);
       this.pvp.myName = clean;
+      this._syncLocalBotToLeaderboard();
       try { localStorage.setItem('echo_1v1_player_name', clean); } catch {}
       if (this.pvp.connected) {
         this.p2p.send({ t: 'hello', ver: PROTO_VER, name: clean });
@@ -1112,7 +1349,7 @@ class Echo1v1Game {
   resumeRound() {
     this.phase = 'playing';
     this.hud.hideOverlays();
-    this._requestLock();
+    if (this.mode !== 'bot_duel') this._requestLock();
   }
 
   _sampleHumanInput() {
@@ -1160,8 +1397,9 @@ class Echo1v1Game {
       onShot: (info) => {
         const isPlayer = info.shooter.id === 'player';
         const botRigIdx = info.shooter.id === 'bot1' ? 1 : 0;
+        const renderRig = this.mode === 'bot_duel' ? (botRigIdx === 0 ? 'teammate' : 0) : botRigIdx;
         this.sfx.playShot(info.weapon.id, !isPlayer);
-        this.renderer.spawnShotFX(info, isPlayer, botRigIdx);
+        this.renderer.spawnShotFX(info, isPlayer, renderRig);
 
         if (isPlayer) {
           this.pendingRecoilYaw += info.recoilYawRad;
@@ -1215,6 +1453,40 @@ class Echo1v1Game {
           }
         } else {
           // Bot fired
+          if (this.mode === 'bot_duel') {
+            const dStat = this.botDuel.stats?.[botRigIdx];
+            if (dStat) {
+              dStat.shotsFired += 1;
+              if (info.hit) {
+                dStat.shotsHit += 1;
+                dStat.damage += info.damage;
+                dStat.totalDamage += info.damage;
+                if (info.isHeadshot) dStat.headshots += 1;
+                if (info.target && !info.target.alive) {
+                  dStat.kills += 1;
+                  dStat.totalKills += 1;
+                }
+              }
+            }
+            if (this.botDuel.isOnline && this.pvp.role === 'host' && this.pvp.connected) {
+              const pts = info.pelletPoints
+                ? info.pelletPoints.map((pt) => ({ x: r2(pt.x), y: r2(pt.y), z: r2(pt.z) }))
+                : undefined;
+              this.p2p.send({
+                t: 'bshot',
+                i: botRigIdx,
+                w: info.weapon.id,
+                ox: r3(info.origin.x), oy: r3(info.origin.y), oz: r3(info.origin.z),
+                hx: r3(info.hitPoint.x), hy: r3(info.hitPoint.y), hz: r3(info.hitPoint.z),
+                pts,
+                hit: info.hit ? 1 : 0,
+                dmg: info.damage,
+                hs: info.isHeadshot ? 1 : 0,
+                sh: info.hitShield ? 1 : 0,
+                br: info.brokeShield ? 1 : 0,
+              });
+            }
+          }
           const hitHost = info.hit && info.target?.id === 'player';
           const hitGuest = info.hit && info.target?.id === 'teammate';
           if (hitHost) {
@@ -1301,6 +1573,7 @@ class Echo1v1Game {
     const metrics = this.telemetry.summarize();
     const completedRound = this.roundNumber;
     const insights = updateProfileFromRound(this.profile, metrics, playerWon);
+    this._syncLocalBotToLeaderboard();
     this.roundNumber = this.profile.roundsLearned + 1;
 
     this.hud.showRoundSummary(completedRound, playerWon, metrics, this.profile, insights);
@@ -1338,7 +1611,7 @@ class Echo1v1Game {
   }
 
   _sendCoopBotsStateTick(dt) {
-    if (this.mode !== 'coop' || this.pvp.role !== 'host' || !this.pvp.connected) return;
+    if ((this.mode !== 'coop' && this.mode !== 'bot_duel') || this.pvp.role !== 'host' || !this.pvp.connected) return;
     this.pvp.botStateSendAccum += dt;
     if (this.pvp.botStateSendAccum < 1 / 36) return;
     this.pvp.botStateSendAccum = 0;
@@ -1391,6 +1664,13 @@ class Echo1v1Game {
           this._interpRemoteFighter(this.coopBots[0], this.pvp.remoteBotTargets[0], dt);
           this._interpRemoteFighter(this.coopBots[1], this.pvp.remoteBotTargets[1], dt);
         }
+      } else if (this.mode === 'bot_duel') {
+        if (this.botDuel.isOnline && this.pvp.role === 'host') {
+          this._sendCoopBotsStateTick(dt);
+        } else if (this.botDuel.isOnline && this.pvp.role === 'guest') {
+          this._interpRemoteFighter(this.coopBots[0], this.pvp.remoteBotTargets[0], dt);
+          this._interpRemoteFighter(this.coopBots[1], this.pvp.remoteBotTargets[1], dt);
+        }
       }
       if (this.countdownTimer > 1.0) this.hud.setCountdown('2');
       else if (this.countdownTimer > 0.45) this.hud.setCountdown('1');
@@ -1405,6 +1685,33 @@ class Echo1v1Game {
     if (this.phase !== 'playing') return;
 
     const events = this._buildSimEvents();
+
+    if (this.mode === 'bot_duel') {
+      const simulateLocally = !this.botDuel.isOnline || this.pvp.role === 'host';
+      if (simulateLocally) {
+        const b0 = this.coopBots[0];
+        const b1 = this.coopBots[1];
+        const i0 = this.coopBrains[0].computeInput(b0, b1, dt, this.arena);
+        const i1 = this.coopBrains[1].computeInput(b1, b0, dt, this.arena);
+        stepFighter(b0, i0, dt, this.arena, b1, events);
+        stepFighter(b1, i1, dt, this.arena, b0, events);
+        if (this.botDuel.isOnline) this._sendCoopBotsStateTick(dt);
+
+        if (!b1.alive || !b0.alive) {
+          const winnerIdx = b0.alive ? 0 : 1;
+          const scoreboard = this._buildBotDuelScoreboard();
+          if (this.botDuel.isOnline) {
+            this.p2p.send({ t: 'bot_duel_end', winnerIdx, round: this.botDuel.round, scoreboard });
+          }
+          this._finishBotDuelRound(winnerIdx, scoreboard);
+        }
+      } else {
+        this._interpRemoteFighter(this.coopBots[0], this.pvp.remoteBotTargets[0], dt);
+        this._interpRemoteFighter(this.coopBots[1], this.pvp.remoteBotTargets[1], dt);
+      }
+      return;
+    }
+
     const humanInput = this._sampleHumanInput();
 
     if (this.mode === 'coop') {
@@ -1606,11 +1913,23 @@ class Echo1v1Game {
 
     const alpha = this.phase === 'playing' ? Math.min(1, this.accum / FIXED_DT) : 1;
     const isCoop = this.mode === 'coop';
-    const enemies = isCoop ? this.coopBots : [this.bot];
-    const intents = isCoop
+    const isBotDuel = this.mode === 'bot_duel';
+    const enemies = (isCoop || isBotDuel) ? this.coopBots : [this.bot];
+    const intents = (isCoop || isBotDuel)
       ? [this.coopBrains[0].currentIntentLabel, this.coopBrains[1].currentIntentLabel]
       : [this.mode === 'pvp' ? 'LIVE PVP' : this.botBrain.currentIntentLabel];
     const teammateArg = isCoop ? this.teammate : null;
+
+    const spectatorArg = isBotDuel
+      ? {
+          active: true,
+          camMode: this.botDuel.camMode,
+          botA: this.coopBots[0],
+          botB: this.coopBots[1],
+          intentA: this.coopBrains[0].currentIntentLabel,
+          intentB: this.coopBrains[1].currentIntentLabel,
+        }
+      : null;
 
     this.renderer.render(
       this.player,
@@ -1620,27 +1939,40 @@ class Echo1v1Game {
       alpha,
       this.lookYaw,
       this.lookPitch,
-      teammateArg
+      teammateArg,
+      spectatorArg
     );
+    this.hud.setSpectatorHUD(isBotDuel && (this.phase === 'playing' || this.phase === 'countdown'), this.botDuel.camMode, this.botDuel.nameA, this.botDuel.nameB);
     this.hud.updateFps(frameDt);
-    this.hud.updatePing(this.pvp.pingMs, (this.mode === 'pvp' || this.mode === 'coop') && this.pvp.connected);
+    this.hud.updatePing(this.pvp.pingMs, (this.mode === 'pvp' || this.mode === 'coop' || (isBotDuel && this.botDuel.isOnline)) && this.pvp.connected);
 
-    const onlineHudInfo = (this.mode === 'pvp' || this.mode === 'coop') && this.pvp.connected
+    const onlineHudInfo = isBotDuel
       ? {
           active: true,
-          onlineMode: this.pvp.onlineMode,
-          myName: this.pvp.myName || 'YOU',
-          friendName: this.pvp.friendName || 'FRIEND',
-          botNames: isCoop ? this._getOnlineBotNames() : null,
-          myWins: this.pvp.myWins,
-          friendWins: this.pvp.friendWins,
-          round: this.pvp.round,
-          roomCode: this.pvp.roomCode,
-          statusText: this.pvp.pingMs !== null
-            ? `${isCoop ? 'CO-OP' : 'P2P'} · ${this.pvp.pingMs}ms`
-            : `${isCoop ? 'CO-OP' : 'P2P'} ACTIVE`,
+          onlineMode: 'bot_duel',
+          botNames: [this.botDuel.nameA, this.botDuel.nameB],
+          myWins: this.botDuel.winsA,
+          friendWins: this.botDuel.winsB,
+          round: this.botDuel.round,
+          roomCode: this.botDuel.isOnline ? this.pvp.roomCode : '',
+          statusText: `${this.botDuel.nameA} vs ${this.botDuel.nameB}`,
         }
-      : null;
+      : ((this.mode === 'pvp' || this.mode === 'coop') && this.pvp.connected
+          ? {
+              active: true,
+              onlineMode: this.pvp.onlineMode,
+              myName: this.pvp.myName || 'YOU',
+              friendName: this.pvp.friendName || 'FRIEND',
+              botNames: isCoop ? this._getOnlineBotNames() : null,
+              myWins: this.pvp.myWins,
+              friendWins: this.pvp.friendWins,
+              round: this.pvp.round,
+              roomCode: this.pvp.roomCode,
+              statusText: this.pvp.pingMs !== null
+                ? `${isCoop ? 'CO-OP' : 'P2P'} · ${this.pvp.pingMs}ms`
+                : `${isCoop ? 'CO-OP' : 'P2P'} ACTIVE`,
+            }
+          : null);
 
     this.hud.update(
       this.player,
@@ -1676,7 +2008,7 @@ class Echo1v1Game {
         const headWorld = { x: fx, y: fy + fighter.currentHeight + (isFriendly ? 0.42 : 0.22), z: fz };
         const targetCheck = { x: fx, y: fy + fighter.currentHeight - 0.15, z: fz };
         const los = hasLineOfSight(this.arena, camOrigin, targetCheck);
-        if (!isFriendly && !los) return null;
+        if (!isFriendly && !isBotDuel && !los) return null;
 
         const screenPos = this.renderer.projectToScreen(headWorld);
         if (!screenPos) return null;
@@ -1693,11 +2025,17 @@ class Echo1v1Game {
         };
       };
 
-      const entries = [
-        buildOverhead(enemies[0], botNames[0] || 'ECHO 1', false),
-        isCoop ? buildOverhead(enemies[1], botNames[1] || 'ECHO 2', false) : null,
-        isCoop ? buildOverhead(teammateArg, (this.pvp.friendName || 'TEAMMATE').toUpperCase(), true) : null,
-      ];
+      const entries = isBotDuel
+        ? [
+            buildOverhead(this.coopBots[1], this.botDuel.nameB, false),
+            null,
+            buildOverhead(this.coopBots[0], this.botDuel.nameA, true),
+          ]
+        : [
+            buildOverhead(enemies[0], botNames[0] || 'ECHO 1', false),
+            isCoop ? buildOverhead(enemies[1], botNames[1] || 'ECHO 2', false) : null,
+            isCoop ? buildOverhead(teammateArg, (this.pvp.friendName || 'TEAMMATE').toUpperCase(), true) : null,
+          ];
       this.hud.updateOverheadBars(entries);
     }
   }
