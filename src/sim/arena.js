@@ -66,6 +66,14 @@ export function createArena() {
     spawns: {
       player: { x: 0, y: 0, z: 11.8, yaw: 0 },       // Facing -Z
       bot: { x: 0, y: 0, z: -11.8, yaw: Math.PI },   // Facing +Z
+      coopSouth: [
+        { x: -4.2, y: 0, z: 11.8, yaw: 0 },
+        { x: 4.2, y: 0, z: 11.8, yaw: 0 },
+      ],
+      coopNorth: [
+        { x: -4.2, y: 0, z: -11.8, yaw: Math.PI },
+        { x: 4.2, y: 0, z: -11.8, yaw: Math.PI },
+      ],
     },
   };
 }

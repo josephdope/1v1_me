@@ -40,12 +40,21 @@
       <div id="fps-counter">-- FPS</div>
     </div>
 
-    <!-- Enemy Mini Status Bar (top-center subtle) -->
-    <div id="bot-hp-strip">
-      <div class="strip-label" id="opp-strip-label">ECHO BOT</div>
-      <div class="strip-bars">
-        <div class="bar-track"><div id="bot-shield-bar" class="bar-fill shield"></div></div>
-        <div class="bar-track"><div id="bot-hp-bar" class="bar-fill hp"></div></div>
+    <!-- Enemy Mini Status Strips (1 in 1v1, 2 side-by-side in 2v2 Co-op) -->
+    <div id="enemy-strips-wrap">
+      <div id="bot-hp-strip" class="enemy-strip">
+        <div class="strip-label" id="opp-strip-label">ECHO BOT</div>
+        <div class="strip-bars">
+          <div class="bar-track"><div id="bot-shield-bar" class="bar-fill shield"></div></div>
+          <div class="bar-track"><div id="bot-hp-bar" class="bar-fill hp"></div></div>
+        </div>
+      </div>
+      <div id="bot2-hp-strip" class="enemy-strip hidden">
+        <div class="strip-label" id="opp2-strip-label">ECHO 2</div>
+        <div class="strip-bars">
+          <div class="bar-track"><div id="bot2-shield-bar" class="bar-fill shield"></div></div>
+          <div class="bar-track"><div id="bot2-hp-bar" class="bar-fill hp"></div></div>
+        </div>
       </div>
     </div>
 
@@ -71,6 +80,19 @@
     <div id="movement-readout">
       <div id="move-tag" class="hidden">SLIDE JUMP</div>
       <div class="speed-box"><span id="speed-val">0.0</span> <small>m/s</small></div>
+    </div>
+
+    <!-- Friendly Teammate Status (2v2 Co-op only) -->
+    <div id="teammate-vitals" class="hidden">
+      <div class="tm-header">
+        <span class="tm-dot"></span>
+        <span id="tm-name">TEAMMATE</span>
+        <span id="tm-state" class="tm-state">ALIVE</span>
+      </div>
+      <div class="strip-bars">
+        <div class="bar-track"><div id="tm-shield-bar" class="bar-fill shield"></div></div>
+        <div class="bar-track"><div id="tm-hp-bar" class="bar-fill tm-hp"></div></div>
+      </div>
     </div>
 
     <!-- Bottom-Left Health & Shield -->
@@ -179,17 +201,21 @@
 
       <div class="pvp-box">
         <div class="pvp-header">
-          <h3>Duel a Friend (Live P2P Link)</h3>
+          <h3>Play With a Friend (Live P2P)</h3>
           <span id="pvp-status" class="pvp-status">Solo Mode · vs Echo Bot</span>
         </div>
 
         <div class="pvp-name-row">
           <label for="input-player-name">Your Display Name</label>
           <input id="input-player-name" type="text" placeholder="Enter your name (e.g. Joe)" maxlength="16" autocomplete="off" />
+          <div class="mode-toggle" id="online-mode-toggle">
+            <button id="btn-mode-pvp" type="button" class="mode-btn active">1v1 Duel</button>
+            <button id="btn-mode-coop" type="button" class="mode-btn">2v2 Co-op vs Bots</button>
+          </div>
         </div>
 
         <div id="pvp-lobby-controls" class="pvp-row">
-          <button id="btn-host-pvp" class="btn secondary">Host 1v1 Link</button>
+          <button id="btn-host-pvp" class="btn secondary">Host Room Link</button>
           <div class="pvp-join-group">
             <input id="input-room-code" type="text" placeholder="Room code (e.g. ECHO-4821)" maxlength="12" />
             <button id="btn-join-pvp" class="btn secondary">Join</button>

@@ -401,8 +401,18 @@ function fireShot(fighter, weapon, yawRateDeg, arena, opponent, events) {
     : { x: eye.x + shotDir.x * weapon.range, y: eye.y + shotDir.y * weapon.range, z: eye.z + shotDir.z * weapon.range };
 
   let targetHit = null;
-  if (opponent && opponent.alive) {
-    targetHit = raycastFighter(eye, shotDir, opponent, wallDist);
+  let hitTarget = null;
+  const targetList = Array.isArray(opponent) ? opponent : (opponent ? [opponent] : []);
+  let bestTargetDist = wallDist;
+  for (let i = 0; i < targetList.length; i++) {
+    const cand = targetList[i];
+    if (!cand || !cand.alive) continue;
+    const hit = raycastFighter(eye, shotDir, cand, bestTargetDist);
+    if (hit && hit.dist < bestTargetDist) {
+      bestTargetDist = hit.dist;
+      targetHit = hit;
+      hitTarget = cand;
+    }
   }
 
   // Deterministic Apex recoil pattern + authentic Apex Recoil Smoothing!
@@ -435,51 +445,51 @@ function fireShot(fighter, weapon, yawRateDeg, arena, opponent, events) {
   let isHeadshot = false;
   let hitPoint = endPoint;
 
-  if (targetHit) {
+  if (targetHit && hitTarget) {
     hitPoint = targetHit.point;
     isHeadshot = targetHit.isHead;
     damageDealt = Math.round(weapon.damage * (isHeadshot ? weapon.headMult : 1));
-    const prevShield = opponent.shield;
-    if (opponent.isRemote) {
-      // Remote PvP opponent: compute local feedback without ending round prematurely;
-      // victim applies exact damage and broadcasts authoritative elimination.
+    const prevShield = hitTarget.shield;
+    if (hitTarget.isRemote) {
+      // Remote PvP/Co-op opponent: compute local feedback without ending round prematurely;
+      // authoritative client applies exact damage and broadcasts elimination.
       if (prevShield > 0) {
         hitShield = true;
         const absorbed = Math.min(prevShield, damageDealt);
-        opponent.shield = Math.max(0, prevShield - absorbed);
+        hitTarget.shield = Math.max(0, prevShield - absorbed);
         const overflow = damageDealt - absorbed;
-        if (overflow > 0) opponent.hp = Math.max(1, opponent.hp - overflow);
-        if (opponent.shield <= 0) {
+        if (overflow > 0) hitTarget.hp = Math.max(1, hitTarget.hp - overflow);
+        if (hitTarget.shield <= 0) {
           brokeShield = true;
-          opponent.shieldBrokenRecently = 3.5;
+          hitTarget.shieldBrokenRecently = 3.5;
         }
       } else {
-        opponent.hp = Math.max(1, opponent.hp - damageDealt);
+        hitTarget.hp = Math.max(1, hitTarget.hp - damageDealt);
       }
     } else {
-      if (opponent.shield > 0) {
+      if (hitTarget.shield > 0) {
         hitShield = true;
-        const absorbed = Math.min(opponent.shield, damageDealt);
-        opponent.shield -= absorbed;
+        const absorbed = Math.min(hitTarget.shield, damageDealt);
+        hitTarget.shield -= absorbed;
         const overflow = damageDealt - absorbed;
-        if (overflow > 0) opponent.hp = Math.max(0, opponent.hp - overflow);
-        if (prevShield > 0 && opponent.shield <= 0) {
+        if (overflow > 0) hitTarget.hp = Math.max(0, hitTarget.hp - overflow);
+        if (prevShield > 0 && hitTarget.shield <= 0) {
           brokeShield = true;
-          opponent.shieldBrokenRecently = 3.5;
+          hitTarget.shieldBrokenRecently = 3.5;
         }
       } else {
-        opponent.hp = Math.max(0, opponent.hp - damageDealt);
+        hitTarget.hp = Math.max(0, hitTarget.hp - damageDealt);
       }
-      if (opponent.hp <= 0) {
-        opponent.alive = false;
+      if (hitTarget.hp <= 0) {
+        hitTarget.alive = false;
       }
     }
-    opponent.lastHitTime = performance.now() * 0.001;
+    hitTarget.lastHitTime = performance.now() * 0.001;
   }
 
   events.onShot?.({
     shooter: fighter,
-    target: opponent,
+    target: hitTarget || (Array.isArray(opponent) ? opponent[0] : opponent),
     weapon,
     origin: eye,
     hitPoint,

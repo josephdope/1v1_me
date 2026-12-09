@@ -150,13 +150,18 @@ html, body {
   color: #4ade80;
 }
 
-#bot-hp-strip {
+#enemy-strips-wrap {
   position: absolute;
   top: 86px;
   left: 50%;
   transform: translateX(-50%);
-  width: 210px;
-  background: rgba(15, 23, 38, 0.7);
+  display: flex;
+  gap: 10px;
+}
+
+.enemy-strip {
+  width: 195px;
+  background: rgba(15, 23, 38, 0.72);
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 5px 8px;
@@ -168,6 +173,43 @@ html, body {
 .bar-fill { height: 100%; width: 100%; transition: width 0.08s linear; }
 .bar-fill.shield { background: var(--shield); }
 .bar-fill.hp { background: #f43f5e; }
+.bar-fill.tm-hp { background: #4ade80; }
+
+#teammate-vitals {
+  position: absolute;
+  bottom: 158px;
+  left: 28px;
+  width: 220px;
+  background: rgba(15, 23, 38, 0.82);
+  border: 1px solid rgba(74, 222, 128, 0.35);
+  border-left: 3px solid #4ade80;
+  border-radius: 7px;
+  padding: 6px 10px;
+}
+
+.tm-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  margin-bottom: 5px;
+}
+
+.tm-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #4ade80;
+}
+
+.tm-state {
+  margin-left: auto;
+  font-size: 10px;
+  color: #4ade80;
+}
+.tm-state.down { color: #fb7185; }
 
 /* Crosshair */
 #crosshair {
@@ -547,6 +589,7 @@ kbd {
   align-items: center;
   gap: 10px;
   margin-bottom: 10px;
+  flex-wrap: wrap;
 }
 
 .pvp-name-row label {
@@ -558,7 +601,8 @@ kbd {
 
 .pvp-name-row input {
   flex: 1;
-  max-width: 240px;
+  min-width: 150px;
+  max-width: 220px;
   background: rgba(15, 23, 38, 0.95);
   border: 1px solid var(--border);
   border-radius: 7px;
@@ -567,6 +611,33 @@ kbd {
   font-size: 13px;
   font-weight: 700;
   user-select: text;
+}
+
+.mode-toggle {
+  display: flex;
+  background: rgba(15, 23, 38, 0.9);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 2px;
+  margin-left: auto;
+}
+
+.mode-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  padding: 6px 10px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.mode-btn.active {
+  background: rgba(56, 189, 248, 0.22);
+  color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.55);
 }
 
 .pvp-row {

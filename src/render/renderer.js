@@ -36,7 +36,7 @@ export class ArenaRenderer {
 
     this._setupLighting();
     this._buildArenaMeshes(arena);
-    this._buildBotMesh();
+    this._buildCombatantMeshes();
     this._buildViewModel();
     this._buildFxPools();
 
@@ -45,7 +45,6 @@ export class ArenaRenderer {
     this._projVec = new THREE.Vector3();
 
     this.vmFlashTimer = 0;
-    this.botFlashTimer = 0;
     this.bobPhase = 0;
 
     this.setQuality(this.quality);
@@ -232,69 +231,109 @@ export class ArenaRenderer {
     }
   }
 
-  _buildBotMesh() {
-    this.botGroup = new THREE.Group();
-
-    const armorMat = new THREE.MeshLambertMaterial({ color: 0x262e3d });
-    const trimMat = new THREE.MeshLambertMaterial({ color: 0xe63946, emissive: 0x44060c });
-    this.botShieldMat = new THREE.MeshLambertMaterial({
-      color: 0x60a5fa,
-      emissive: 0x3b82f6,
+  _createCombatantRig({ armorColor, trimColor, trimEmissive, visorColor, isFriendly = false }) {
+    const group = new THREE.Group();
+    const armorMat = new THREE.MeshLambertMaterial({ color: armorColor });
+    const trimMat = new THREE.MeshLambertMaterial({ color: trimColor, emissive: trimEmissive });
+    const shieldMat = new THREE.MeshLambertMaterial({
+      color: isFriendly ? 0x38bdf8 : 0x60a5fa,
+      emissive: isFriendly ? 0x0284c7 : 0x3b82f6,
       emissiveIntensity: 0.9,
     });
-    this.botVisorMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const visorMat = new THREE.MeshBasicMaterial({ color: visorColor });
 
-    this.botLegL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 0.24), armorMat);
-    this.botLegL.position.set(-0.16, 0.36, 0);
-    this.botLegL.castShadow = true;
-    this.botLegR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 0.24), armorMat);
-    this.botLegR.position.set(0.16, 0.36, 0);
-    this.botLegR.castShadow = true;
+    const legL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 0.24), armorMat);
+    legL.position.set(-0.16, 0.36, 0);
+    legL.castShadow = true;
+    const legR = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 0.24), armorMat);
+    legR.position.set(0.16, 0.36, 0);
+    legR.castShadow = true;
 
-    this.botUpper = new THREE.Group();
-    this.botUpper.position.y = 0.72;
+    const upper = new THREE.Group();
+    upper.position.y = 0.72;
 
     const torso = new THREE.Mesh(new THREE.BoxGeometry(0.58, 0.64, 0.34), armorMat);
     torso.position.y = 0.32;
     torso.castShadow = true;
-    this.botUpper.add(torso);
+    upper.add(torso);
 
-    const shieldCore = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.37), this.botShieldMat);
+    const shieldCore = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.37), shieldMat);
     shieldCore.position.set(0, 0.42, 0);
-    this.botUpper.add(shieldCore);
+    upper.add(shieldCore);
 
     const padL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.36), trimMat);
     padL.position.set(-0.36, 0.52, 0);
     const padR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.36), trimMat);
     padR.position.set(0.36, 0.52, 0);
-    this.botUpper.add(padL, padR);
+    upper.add(padL, padR);
 
-    // Head + Glowing Visor (attached directly to botGroup so its 3D center
-    // matches the exact headshot hitbox y = currentHeight - 0.19 in all stances)
-    this.botHead = new THREE.Group();
-    this.botHead.position.y = 1.61;
+    // Head + Glowing Visor (attached directly to group so 3D center matches exact headshot hitbox)
+    const head = new THREE.Group();
+    head.position.y = 1.61;
     const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.36), armorMat);
     helmet.castShadow = true;
-    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.11, 0.08), this.botVisorMat);
+    const visor = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.11, 0.08), visorMat);
     visor.position.set(0, 0.02, -0.17);
-    this.botHead.add(helmet, visor);
+    head.add(helmet, visor);
+
+    // Friendly overhead diamond beacon so you never confuse your teammate for an Echo Bot
+    let beacon = null;
+    if (isFriendly) {
+      beacon = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.11, 0),
+        new THREE.MeshBasicMaterial({ color: 0x4ade80 })
+      );
+      beacon.position.y = 0.34;
+      head.add(beacon);
+    }
 
     const gunMat = new THREE.MeshLambertMaterial({ color: 0x111827 });
-    this.botGun = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.62), gunMat);
-    this.botGun.position.set(0.30, 0.36, -0.38);
-    this.botUpper.add(this.botGun);
+    const gun = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.62), gunMat);
+    gun.position.set(0.30, 0.36, -0.38);
+    upper.add(gun);
 
-    // Subtle emissive flash mesh (replaces expensive dynamic PointLight)
-    this.botMuzzleFlashMesh = new THREE.Mesh(
+    const muzzleFlashMesh = new THREE.Mesh(
       new THREE.OctahedronGeometry(0.085, 0),
       new THREE.MeshBasicMaterial({ color: 0xffcf70, transparent: true, opacity: 0.62 })
     );
-    this.botMuzzleFlashMesh.position.set(0.30, 0.36, -0.74);
-    this.botMuzzleFlashMesh.visible = false;
-    this.botUpper.add(this.botMuzzleFlashMesh);
+    muzzleFlashMesh.position.set(0.30, 0.36, -0.74);
+    muzzleFlashMesh.visible = false;
+    upper.add(muzzleFlashMesh);
 
-    this.botGroup.add(this.botLegL, this.botLegR, this.botUpper, this.botHead);
-    this.scene.add(this.botGroup);
+    group.add(legL, legR, upper, head);
+    group.visible = false;
+    this.scene.add(group);
+
+    return {
+      group, legL, legR, upper, head, shieldMat, visorMat, muzzleFlashMesh, beacon,
+      defaultVisorColor: visorColor,
+      isFriendly,
+      flashTimer: 0,
+    };
+  }
+
+  _buildCombatantMeshes() {
+    this.enemyRigs = [
+      this._createCombatantRig({
+        armorColor: 0x262e3d,
+        trimColor: 0xe63946,
+        trimEmissive: 0x44060c,
+        visorColor: 0x38bdf8,
+      }),
+      this._createCombatantRig({
+        armorColor: 0x2c2a3a,
+        trimColor: 0xf59e0b,
+        trimEmissive: 0x452605,
+        visorColor: 0xfbbf24,
+      }),
+    ];
+    this.teammateRig = this._createCombatantRig({
+      armorColor: 0x1c3a54,
+      trimColor: 0x22c55e,
+      trimEmissive: 0x0a3b1f,
+      visorColor: 0x4ade80,
+      isFriendly: true,
+    });
   }
 
   _buildViewModel() {
@@ -378,7 +417,7 @@ export class ArenaRenderer {
     }
   }
 
-  spawnShotFX(shotInfo, isPlayer) {
+  spawnShotFX(shotInfo, isPlayer, rigRef = null) {
     const ex = shotInfo.hitPoint.x;
     const ey = shotInfo.hitPoint.y;
     const ez = shotInfo.hitPoint.z;
@@ -410,8 +449,13 @@ export class ArenaRenderer {
       sx = shotInfo.origin.x;
       sy = shotInfo.origin.y - 0.14;
       sz = shotInfo.origin.z;
-      this.botFlashTimer = 0.035;
-      this.botMuzzleFlashMesh.rotation.z = Math.random() * Math.PI;
+      const rig = rigRef === 'teammate'
+        ? this.teammateRig
+        : this.enemyRigs[typeof rigRef === 'number' ? rigRef : 0];
+      if (rig) {
+        rig.flashTimer = 0.032;
+        rig.muzzleFlashMesh.rotation.z = Math.random() * Math.PI;
+      }
     }
 
     // Recycle pooled tracer line
@@ -464,23 +508,86 @@ export class ArenaRenderer {
     };
   }
 
-  render(player, bot, botIntent, dt, alpha = 1, liveYaw = player.yaw, livePitch = player.pitch) {
+  _updateCombatantRig(rig, fighter, intent, dt, alpha) {
+    if (!fighter || !fighter.alive) {
+      rig.group.visible = false;
+      return;
+    }
+    rig.group.visible = true;
+    const bx = fighter.prevPos.x + (fighter.pos.x - fighter.prevPos.x) * alpha;
+    const by = fighter.prevPos.y + (fighter.pos.y - fighter.prevPos.y) * alpha;
+    const bz = fighter.prevPos.z + (fighter.pos.z - fighter.prevPos.z) * alpha;
+    rig.group.position.set(bx, by, bz);
+    rig.group.rotation.y = fighter.yaw;
+
+    const crouchScale = fighter.currentHeight / 1.8;
+    rig.legL.scale.y = crouchScale;
+    rig.legR.scale.y = crouchScale;
+    rig.legL.position.y = 0.36 * crouchScale;
+    rig.legR.position.y = 0.36 * crouchScale;
+    rig.upper.scale.y = Math.max(0.65, crouchScale);
+    rig.upper.position.y = Math.max(0.28, fighter.currentHeight - 0.36 - 0.64 * rig.upper.scale.y);
+    rig.upper.rotation.x = fighter.sliding ? 0.28 : (fighter.crouching ? 0.08 : 0);
+    rig.head.position.y = fighter.currentHeight - 0.19;
+    rig.head.rotation.x = fighter.pitch * 0.6;
+
+    const speed = Math.hypot(fighter.vel.x, fighter.vel.z);
+    const stride = fighter.grounded && speed > 0.6 && !fighter.sliding ? Math.sin(performance.now() * 0.012) * 0.45 : 0;
+    rig.legL.rotation.x = stride;
+    rig.legR.rotation.x = -stride;
+
+    const shieldFrac = fighter.shield / 100;
+    rig.shieldMat.emissiveIntensity = shieldFrac > 0 ? 0.35 + shieldFrac * 1.1 : 0.02;
+    rig.shieldMat.color.setHex(shieldFrac > 0 ? (rig.isFriendly ? 0x38bdf8 : 0x60a5fa) : 0x334155);
+
+    if (!rig.isFriendly) {
+      const isPush = intent === 'PUSHING CRACK' || intent === 'CLOSING GAP';
+      rig.visorMat.color.setHex(isPush ? 0xff4d4d : rig.defaultVisorColor);
+    } else if (rig.beacon) {
+      rig.beacon.rotation.y += dt * 2.5;
+    }
+
+    if (rig.flashTimer > 0) {
+      rig.flashTimer -= dt;
+      rig.muzzleFlashMesh.visible = rig.flashTimer > 0;
+    } else if (rig.muzzleFlashMesh.visible) {
+      rig.muzzleFlashMesh.visible = false;
+    }
+  }
+
+  render(player, enemiesOrBot, intentsOrStr, dt, alpha = 1, liveYaw = player.yaw, livePitch = player.pitch, teammate = null) {
     // 1. Interpolated FPS Camera + live per-frame mouse look (silky smooth at 120Hz+)
     const px = player.prevPos.x + (player.pos.x - player.prevPos.x) * alpha;
     const py = player.prevPos.y + (player.pos.y - player.prevPos.y) * alpha;
     const pz = player.prevPos.z + (player.pos.z - player.prevPos.z) * alpha;
     const eyeH = player.prevEyeHeight + (player.eyeHeight - player.prevEyeHeight) * alpha;
 
-    this.camera.position.set(px, py + eyeH, pz);
-    this.camera.rotation.y = liveYaw;
-    this.camera.rotation.x = Math.max(-1.48, Math.min(1.48, livePitch + (player.recoilPunchPitch || 0)));
-    this.camera.rotation.z = player.recoilPunchRoll || 0;
+    // If eliminated in 2v2 Co-op while teammate is still alive, spectate slightly behind/above teammate!
+    const spectating = !player.alive && teammate && teammate.alive;
+    if (spectating) {
+      const tx = teammate.prevPos.x + (teammate.pos.x - teammate.prevPos.x) * alpha;
+      const ty = teammate.prevPos.y + (teammate.pos.y - teammate.prevPos.y) * alpha;
+      const tz = teammate.prevPos.z + (teammate.pos.z - teammate.prevPos.z) * alpha;
+      const backX = Math.sin(teammate.yaw) * 3.0;
+      const backZ = Math.cos(teammate.yaw) * 3.0;
+      this.camera.position.set(tx + backX, ty + teammate.currentHeight + 1.15, tz + backZ);
+      this.camera.rotation.y = teammate.yaw;
+      this.camera.rotation.x = Math.max(-0.65, Math.min(0.45, teammate.pitch - 0.16));
+      this.camera.rotation.z = 0;
+    } else {
+      this.camera.position.set(px, py + eyeH, pz);
+      this.camera.rotation.y = liveYaw;
+      this.camera.rotation.x = Math.max(-1.48, Math.min(1.48, livePitch + (player.recoilPunchPitch || 0)));
+      this.camera.rotation.z = player.recoilPunchRoll || 0;
+    }
 
     // Dynamic FOV (only call updateProjectionMatrix when FOV meaningfully changed)
     const weapon = WEAPONS[player.weaponId];
     const speed = Math.hypot(player.vel.x, player.vel.z);
     const speedFovBoost = Math.max(0, (speed - 6.0) * 1.35);
-    const targetFov = (this.baseFov + speedFovBoost) * (1 - player.adsBlend * (1 - weapon.adsFovMult));
+    const targetFov = spectating
+      ? this.baseFov
+      : (this.baseFov + speedFovBoost) * (1 - player.adsBlend * (1 - weapon.adsFovMult));
     const prevFov = this.camera.fov;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 16);
     if (Math.abs(this.camera.fov - prevFov) > 0.005) {
@@ -488,79 +595,49 @@ export class ArenaRenderer {
     }
 
     // 2. Update First-Person Viewmodel
-    const isCarbine = player.weaponId === 'm301';
-    this.vmBarrel.scale.y = isCarbine ? 1.55 : 0.9;
-    this.vmBarrel.position.z = isCarbine ? -0.39 : -0.29;
-    this.vmAccentMat.color.setHex(isCarbine ? 0x38bdf8 : 0xff8c38);
+    this.vmRoot.visible = player.alive;
+    if (player.alive) {
+      const isCarbine = player.weaponId === 'm301';
+      this.vmBarrel.scale.y = isCarbine ? 1.55 : 0.9;
+      this.vmBarrel.position.z = isCarbine ? -0.39 : -0.29;
+      this.vmAccentMat.color.setHex(isCarbine ? 0x38bdf8 : 0xff8c38);
 
-    if (player.grounded && speed > 0.8 && !player.sliding) {
-      this.bobPhase += dt * (speed * 1.45);
-    }
-    const bobAmp = (1 - player.adsBlend * 0.85) * Math.min(1, speed / 7);
-    const bobX = Math.cos(this.bobPhase) * 0.011 * bobAmp;
-    const bobY = Math.abs(Math.sin(this.bobPhase)) * 0.012 * bobAmp;
+      if (player.grounded && speed > 0.8 && !player.sliding) {
+        this.bobPhase += dt * (speed * 1.45);
+      }
+      const bobAmp = (1 - player.adsBlend * 0.85) * Math.min(1, speed / 7);
+      const bobX = Math.cos(this.bobPhase) * 0.011 * bobAmp;
+      const bobY = Math.abs(Math.sin(this.bobPhase)) * 0.012 * bobAmp;
 
-    const hipX = 0.22, hipY = -0.21, hipZ = -0.44;
-    const adsX = 0.0, adsY = -0.102, adsZ = -0.34;
-    const x = hipX + (adsX - hipX) * player.adsBlend + bobX;
-    const y = hipY + (adsY - hipY) * player.adsBlend - bobY - (player.reloadTimer > 0 ? 0.14 : 0);
-    const z = hipZ + (adsZ - hipZ) * player.adsBlend + player.recoilKick * 0.045;
+      const hipX = 0.22, hipY = -0.21, hipZ = -0.44;
+      const adsX = 0.0, adsY = -0.102, adsZ = -0.34;
+      const x = hipX + (adsX - hipX) * player.adsBlend + bobX;
+      const y = hipY + (adsY - hipY) * player.adsBlend - bobY - (player.reloadTimer > 0 ? 0.14 : 0);
+      const z = hipZ + (adsZ - hipZ) * player.adsBlend + player.recoilKick * 0.045;
 
-    this.vmRoot.position.set(x, y, z);
-    const targetRoll = (player.sliding ? -0.34 : 0) + (player.recoilPunchRoll || 0) * 2.2;
-    const reloadPitch = player.reloadTimer > 0 ? -0.42 : 0;
-    this.vmRoot.rotation.z += (targetRoll - this.vmRoot.rotation.z) * Math.min(1, dt * 14);
-    this.vmRoot.rotation.x = player.recoilKick * 0.13 + (player.recoilPunchPitch || 0) * 1.6 + reloadPitch;
+      this.vmRoot.position.set(x, y, z);
+      const targetRoll = (player.sliding ? -0.34 : 0) + (player.recoilPunchRoll || 0) * 2.2;
+      const reloadPitch = player.reloadTimer > 0 ? -0.42 : 0;
+      this.vmRoot.rotation.z += (targetRoll - this.vmRoot.rotation.z) * Math.min(1, dt * 14);
+      this.vmRoot.rotation.x = player.recoilKick * 0.13 + (player.recoilPunchPitch || 0) * 1.6 + reloadPitch;
 
-    if (this.vmFlashTimer > 0 && player.adsBlend < 0.35) {
-      this.vmFlashTimer -= dt;
-      this.vmFlashMesh.visible = this.vmFlashTimer > 0;
-      this.vmFlashMesh.scale.setScalar(1 - player.adsBlend * 0.8);
-    } else {
-      this.vmFlashTimer = 0;
-      if (this.vmFlashMesh.visible) this.vmFlashMesh.visible = false;
-    }
-
-    // 3. Interpolated Bot 3D Mesh
-    this.botGroup.visible = bot.alive;
-    if (bot.alive) {
-      const bx = bot.prevPos.x + (bot.pos.x - bot.prevPos.x) * alpha;
-      const by = bot.prevPos.y + (bot.pos.y - bot.prevPos.y) * alpha;
-      const bz = bot.prevPos.z + (bot.pos.z - bot.prevPos.z) * alpha;
-      this.botGroup.position.set(bx, by, bz);
-      this.botGroup.rotation.y = bot.yaw;
-
-      const crouchScale = bot.currentHeight / 1.8;
-      // Align torso & legs strictly below the neck, and lock head to exact hitbox height
-      this.botLegL.scale.y = crouchScale;
-      this.botLegR.scale.y = crouchScale;
-      this.botLegL.position.y = 0.36 * crouchScale;
-      this.botLegR.position.y = 0.36 * crouchScale;
-      this.botUpper.scale.y = Math.max(0.65, crouchScale);
-      this.botUpper.position.y = Math.max(0.28, bot.currentHeight - 0.36 - 0.64 * this.botUpper.scale.y);
-      this.botUpper.rotation.x = bot.sliding ? 0.28 : (bot.crouching ? 0.08 : 0);
-      this.botHead.position.y = bot.currentHeight - 0.19;
-      this.botHead.rotation.x = bot.pitch * 0.6;
-
-      const botSpeed = Math.hypot(bot.vel.x, bot.vel.z);
-      const stride = bot.grounded && botSpeed > 0.6 && !bot.sliding ? Math.sin(performance.now() * 0.012) * 0.45 : 0;
-      this.botLegL.rotation.x = stride;
-      this.botLegR.rotation.x = -stride;
-
-      const shieldFrac = bot.shield / 100;
-      this.botShieldMat.emissiveIntensity = shieldFrac > 0 ? 0.35 + shieldFrac * 1.1 : 0.02;
-      this.botShieldMat.color.setHex(shieldFrac > 0 ? 0x60a5fa : 0x334155);
-
-      const isPush = botIntent === 'PUSHING CRACK' || botIntent === 'CLOSING GAP';
-      this.botVisorMat.color.setHex(isPush ? 0xff4d4d : 0x38bdf8);
-
-      if (this.botFlashTimer > 0) {
-        this.botFlashTimer -= dt;
-        this.botMuzzleFlashMesh.visible = this.botFlashTimer > 0;
-      } else if (this.botMuzzleFlashMesh.visible) {
-        this.botMuzzleFlashMesh.visible = false;
+      if (this.vmFlashTimer > 0 && player.adsBlend < 0.35) {
+        this.vmFlashTimer -= dt;
+        this.vmFlashMesh.visible = this.vmFlashTimer > 0;
+        this.vmFlashMesh.scale.setScalar(1 - player.adsBlend * 0.8);
+      } else {
+        this.vmFlashTimer = 0;
+        if (this.vmFlashMesh.visible) this.vmFlashMesh.visible = false;
       }
     }
+
+    // 3. Interpolated Enemy & Friendly Teammate 3D Rigs
+    const enemies = Array.isArray(enemiesOrBot) ? enemiesOrBot : [enemiesOrBot];
+    const intents = Array.isArray(intentsOrStr) ? intentsOrStr : [intentsOrStr];
+    for (let i = 0; i < this.enemyRigs.length; i++) {
+      this._updateCombatantRig(this.enemyRigs[i], enemies[i] || null, intents[i] || '', dt, alpha);
+    }
+    this._updateCombatantRig(this.teammateRig, teammate, 'TEAMMATE', dt, alpha);
 
     // 4. Update Pooled Tracers (in-place, zero allocations)
     for (let i = 0; i < this.tracerPool.length; i++) {

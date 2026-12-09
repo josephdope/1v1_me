@@ -192,38 +192,53 @@ export class GamepadManager {
     let assistYawDelta = 0;
     let assistPitchDelta = 0;
 
-    if (this.aimAssist && opponent && opponent.alive && player && player.alive && arena) {
+    if (this.aimAssist && opponent && player && player.alive && arena) {
+      const targets = Array.isArray(opponent) ? opponent : [opponent];
       const pEye = getEyePosition(player);
-      const oChest = {
-        x: opponent.pos.x,
-        y: opponent.pos.y + opponent.currentHeight * 0.64,
-        z: opponent.pos.z,
-      };
-      const dx = oChest.x - pEye.x;
-      const dy = oChest.y - pEye.y;
-      const dz = oChest.z - pEye.z;
-      const horiz = Math.hypot(dx, dz) || 0.01;
+      let bestErrDeg = Infinity;
+      let bestYawErr = 0;
+      let bestPitchErr = 0;
 
-      if (horiz < 28 && hasLineOfSight(arena, pEye, oChest)) {
+      for (let i = 0; i < targets.length; i++) {
+        const t = targets[i];
+        if (!t || !t.alive) continue;
+        const oChest = {
+          x: t.pos.x,
+          y: t.pos.y + t.currentHeight * 0.64,
+          z: t.pos.z,
+        };
+        const dx = oChest.x - pEye.x;
+        const dy = oChest.y - pEye.y;
+        const dz = oChest.z - pEye.z;
+        const horiz = Math.hypot(dx, dz) || 0.01;
+        if (horiz >= 28 || !hasLineOfSight(arena, pEye, oChest)) continue;
+
         const targetYaw = Math.atan2(-dx, -dz);
         const targetPitch = Math.atan2(dy, horiz);
         const yawErr = wrapAngle(targetYaw - yaw);
         const pitchErr = targetPitch - pitch;
         const angErrDeg = (Math.hypot(yawErr, pitchErr) * 180) / Math.PI;
+        if (angErrDeg < bestErrDeg) {
+          bestErrDeg = angErrDeg;
+          bestYawErr = yawErr;
+          bestPitchErr = pitchErr;
+        }
+      }
 
+      if (bestErrDeg < Infinity) {
         // 1. Aim slowdown cone (5.8 degrees)
-        if (angErrDeg < 5.8) {
-          const factor = 1 - angErrDeg / 5.8;
+        if (bestErrDeg < 5.8) {
+          const factor = 1 - bestErrDeg / 5.8;
           slowdownMult = 1 - factor * (0.36 + player.adsBlend * 0.14);
         }
 
         // 2. Subtle rotational assist (Apex PC ~0.35 strength, requires stick engagement)
         const stickEngaged = Math.hypot(state.moveForward, state.moveRight) > 0.15 || state.lookMag > 0.05;
-        if (stickEngaged && angErrDeg < 4.6) {
-          const cone = 1 - angErrDeg / 4.6;
+        if (stickEngaged && bestErrDeg < 4.6) {
+          const cone = 1 - bestErrDeg / 4.6;
           const pullRate = (3.4 + player.adsBlend * 1.4) * cone * dt;
-          assistYawDelta = yawErr * Math.min(0.28, pullRate);
-          assistPitchDelta = pitchErr * Math.min(0.22, pullRate * 0.75);
+          assistYawDelta = bestYawErr * Math.min(0.28, pullRate);
+          assistPitchDelta = bestPitchErr * Math.min(0.22, pullRate * 0.75);
         }
       }
     }

@@ -11,11 +11,20 @@ export class HUDController {
       youScoreLabel: document.getElementById('you-score-label'),
       oppScoreLabel: document.getElementById('opp-score-label'),
       oppStripLabel: document.getElementById('opp-strip-label'),
+      opp2StripLabel: document.getElementById('opp2-strip-label'),
+      bot2Strip: document.getElementById('bot2-hp-strip'),
       roundTitle: document.getElementById('round-title'),
       botGenPill: document.getElementById('bot-gen-pill'),
       botIntentPill: document.getElementById('bot-intent-pill'),
       botShieldBar: document.getElementById('bot-shield-bar'),
       botHpBar: document.getElementById('bot-hp-bar'),
+      bot2ShieldBar: document.getElementById('bot2-shield-bar'),
+      bot2HpBar: document.getElementById('bot2-hp-bar'),
+      teammateVitals: document.getElementById('teammate-vitals'),
+      tmName: document.getElementById('tm-name'),
+      tmState: document.getElementById('tm-state'),
+      tmShieldBar: document.getElementById('tm-shield-bar'),
+      tmHpBar: document.getElementById('tm-hp-bar'),
       crosshair: document.getElementById('crosshair'),
       hitmarker: document.getElementById('hitmarker'),
       actionProgress: document.getElementById('action-progress'),
@@ -63,6 +72,8 @@ export class HUDController {
       pvpStatus: document.getElementById('pvp-status'),
       pvpLobbyControls: document.getElementById('pvp-lobby-controls'),
       pvpInviteRow: document.getElementById('pvp-invite-row'),
+      btnModePvp: document.getElementById('btn-mode-pvp'),
+      btnModeCoop: document.getElementById('btn-mode-coop'),
       btnHostPvp: document.getElementById('btn-host-pvp'),
       btnJoinPvp: document.getElementById('btn-join-pvp'),
       btnCopyLink: document.getElementById('btn-copy-link'),
@@ -145,9 +156,15 @@ export class HUDController {
     this.el.pvpStatus.className = `pvp-status ${tone}`.trim();
   }
 
-  setPvpLobbyState({ inRoom, inviteUrl, connected, friendName = 'FRIEND' }) {
+  setOnlineModeUI(onlineMode) {
+    this.el.btnModePvp?.classList.toggle('active', onlineMode === 'pvp');
+    this.el.btnModeCoop?.classList.toggle('active', onlineMode === 'coop');
+  }
+
+  setPvpLobbyState({ inRoom, inviteUrl, connected, friendName = 'FRIEND', onlineMode = 'pvp' }) {
     this.el.pvpLobbyControls.classList.toggle('hidden', inRoom);
     this.el.pvpInviteRow.classList.toggle('hidden', !inRoom);
+    this.setOnlineModeUI(onlineMode);
     if (inviteUrl) {
       this.el.inputInviteUrl.value = inviteUrl;
       this.el.inputInviteUrl.classList.remove('hidden');
@@ -157,7 +174,9 @@ export class HUDController {
       this.el.btnCopyLink.classList.add('hidden');
     }
     if (connected) {
-      this.el.btnPlay.textContent = `READY UP & FIGHT ${friendName.toUpperCase()}`;
+      this.el.btnPlay.textContent = onlineMode === 'coop'
+        ? `READY UP · 2v2 CO-OP WITH ${friendName.toUpperCase()}`
+        : `READY UP & FIGHT ${friendName.toUpperCase()}`;
     }
   }
 
@@ -185,7 +204,7 @@ export class HUDController {
     setTimeout(() => node.remove(), 660);
   }
 
-  update(player, bot, profile, roundNumber, botIntent, dt, pvpInfo = null) {
+  update(player, enemiesOrBot, profile, roundNumber, botIntent, dt, pvpInfo = null, teammate = null) {
     // Hitmarker & vignette fade
     if (this.hitmarkerTimer > 0) {
       this.hitmarkerTimer -= dt;
@@ -196,8 +215,25 @@ export class HUDController {
       if (this.vignetteTimer <= 0) this.el.damageVignette.classList.remove('hit-shield', 'hit-hp');
     }
 
+    const enemies = Array.isArray(enemiesOrBot) ? enemiesOrBot : [enemiesOrBot];
+    const bot1 = enemies[0];
+    const bot2 = enemies[1] || null;
+
     // Scoreboard & Mode labels (dirty-checked to avoid unnecessary DOM layout writes)
-    if (pvpInfo && pvpInfo.active) {
+    if (pvpInfo && pvpInfo.active && pvpInfo.onlineMode === 'coop') {
+      const b1Name = (pvpInfo.botNames?.[0] || 'ECHO 1').toUpperCase();
+      const b2Name = (pvpInfo.botNames?.[1] || 'ECHO 2').toUpperCase();
+      this._setText('youLbl', this.el.youScoreLabel, 'TEAM');
+      this._setText('scoreYou', this.el.scoreYou, String(pvpInfo.myWins));
+      this._setText('scoreBot', this.el.scoreBot, String(pvpInfo.friendWins));
+      this._setText('oppLbl', this.el.oppScoreLabel, 'ECHOES');
+      this._setText('oppStripLbl', this.el.oppStripLabel, bot1?.alive ? b1Name : `${b1Name} · DOWN`);
+      this._setText('opp2StripLbl', this.el.opp2StripLabel, bot2?.alive ? b2Name : `${b2Name} · DOWN`);
+      this._setToggle('bot2Hidden', this.el.bot2Strip, 'hidden', false);
+      this._setText('roundTitle', this.el.roundTitle, `CO-OP ROUND ${pvpInfo.round}`);
+      this._setText('botGen', this.el.botGenPill, `2v2 CO-OP · ${pvpInfo.roomCode}`);
+      this._setText('botIntent', this.el.botIntentPill, pvpInfo.statusText);
+    } else if (pvpInfo && pvpInfo.active) {
       const myLbl = (pvpInfo.myName || 'YOU').toUpperCase();
       const friendLbl = (pvpInfo.friendName || 'FRIEND').toUpperCase();
       this._setText('youLbl', this.el.youScoreLabel, myLbl);
@@ -205,6 +241,7 @@ export class HUDController {
       this._setText('scoreBot', this.el.scoreBot, String(pvpInfo.friendWins));
       this._setText('oppLbl', this.el.oppScoreLabel, friendLbl);
       this._setText('oppStripLbl', this.el.oppStripLabel, friendLbl);
+      this._setToggle('bot2Hidden', this.el.bot2Strip, 'hidden', true);
       this._setText('roundTitle', this.el.roundTitle, `DUEL ROUND ${pvpInfo.round}`);
       this._setText('botGen', this.el.botGenPill, `LIVE 1v1 · ${pvpInfo.roomCode}`);
       this._setText('botIntent', this.el.botIntentPill, pvpInfo.statusText);
@@ -214,15 +251,33 @@ export class HUDController {
       this._setText('scoreBot', this.el.scoreBot, String(profile.botWins));
       this._setText('oppLbl', this.el.oppScoreLabel, 'ECHO');
       this._setText('oppStripLbl', this.el.oppStripLabel, 'ECHO BOT');
+      this._setToggle('bot2Hidden', this.el.bot2Strip, 'hidden', true);
       this._setText('roundTitle', this.el.roundTitle, `ROUND ${roundNumber}`);
       const genLabel = profile.generation === 1 ? 'GEN 1 BASELINE' : `GEN ${profile.generation} ADAPTED`;
       this._setText('botGen', this.el.botGenPill, `ECHO BOT · ${genLabel}`);
       this._setText('botIntent', this.el.botIntentPill, `STATE: ${botIntent}`);
     }
 
-    // Bot HP strip
-    this._setWidth('botShield', this.el.botShieldBar, `${Math.max(0, Math.round((bot.shield / HEALTH.MAX_SHIELD) * 100))}%`);
-    this._setWidth('botHp', this.el.botHpBar, `${Math.max(0, Math.round((bot.hp / HEALTH.MAX_HP) * 100))}%`);
+    // Enemy HP strips
+    if (bot1) {
+      this._setWidth('botShield', this.el.botShieldBar, `${Math.max(0, Math.round((bot1.shield / HEALTH.MAX_SHIELD) * 100))}%`);
+      this._setWidth('botHp', this.el.botHpBar, `${Math.max(0, Math.round((bot1.hp / HEALTH.MAX_HP) * 100))}%`);
+    }
+    if (bot2) {
+      this._setWidth('bot2Shield', this.el.bot2ShieldBar, `${Math.max(0, Math.round((bot2.shield / HEALTH.MAX_SHIELD) * 100))}%`);
+      this._setWidth('bot2Hp', this.el.bot2HpBar, `${Math.max(0, Math.round((bot2.hp / HEALTH.MAX_HP) * 100))}%`);
+    }
+
+    // Teammate Vitals (2v2 Co-op only)
+    const showTm = Boolean(teammate && pvpInfo && pvpInfo.active && pvpInfo.onlineMode === 'coop');
+    this._setToggle('tmHidden', this.el.teammateVitals, 'hidden', !showTm);
+    if (showTm) {
+      this._setText('tmName', this.el.tmName, (pvpInfo.friendName || 'TEAMMATE').toUpperCase());
+      this._setText('tmState', this.el.tmState, teammate.alive ? 'ALIVE' : 'DOWN');
+      this._setToggle('tmDown', this.el.tmState, 'down', !teammate.alive);
+      this._setWidth('tmShield', this.el.tmShieldBar, `${Math.max(0, Math.round((teammate.shield / HEALTH.MAX_SHIELD) * 100))}%`);
+      this._setWidth('tmHp', this.el.tmHpBar, `${Math.max(0, Math.round((teammate.hp / HEALTH.MAX_HP) * 100))}%`);
+    }
 
     // Player Vitals
     this._setWidth('pShield', this.el.playerShieldBar, `${Math.max(0, Math.round((player.shield / HEALTH.MAX_SHIELD) * 100))}%`);
@@ -290,7 +345,11 @@ export class HUDController {
     this.el.menuOverlay.classList.remove('hidden');
     if (pvpInfo && pvpInfo.connected) {
       const opp = (pvpInfo.friendName || 'FRIEND').toUpperCase();
-      this.el.btnPlay.textContent = isPaused ? `RESUME 1v1 vs ${opp}` : `READY UP & FIGHT ${opp}`;
+      if (pvpInfo.onlineMode === 'coop') {
+        this.el.btnPlay.textContent = isPaused ? 'RESUME 2v2 CO-OP' : `READY UP · 2v2 CO-OP WITH ${opp}`;
+      } else {
+        this.el.btnPlay.textContent = isPaused ? `RESUME 1v1 vs ${opp}` : `READY UP & FIGHT ${opp}`;
+      }
     } else {
       this.el.btnPlay.textContent = isPaused
         ? 'RESUME DUEL'
@@ -398,6 +457,20 @@ export class HUDController {
 
     this.updatePvpReadyStatus(pvpState.myReady, pvpState.friendReady, pvpState.friendName);
     this.el.btnOpenMenu.textContent = 'Menu / Leave Room';
+  }
+
+  showCoopRoundSummary(coopRound, humansWon, metrics, profile, insights, pvpState) {
+    // Reuse the Echo Bot adaptation layout + show Team Co-op score & Ready status!
+    this.showRoundSummary(coopRound, humansWon, metrics, profile, insights);
+    this.el.roPvpPanel.classList.remove('hidden');
+
+    this.el.roSubtitle.textContent = `2v2 CO-OP · ROUND ${coopRound} COMPLETE · ${metrics.duration.toFixed(1)}s`;
+    this.el.roWinner.textContent = humansWon ? 'TEAM HUMANS WON THE ROUND' : 'ECHO BOTS WON THE ROUND';
+    this.el.roWinner.style.color = humansWon ? '#4ade80' : '#ff5a36';
+    this.el.roGenBadge.textContent = `TEAM ${pvpState.myWins} – ${pvpState.friendWins} ECHOES · GEN ${profile.generation}`;
+
+    this.updatePvpReadyStatus(pvpState.myReady, pvpState.friendReady, pvpState.friendName);
+    this.el.btnOpenMenu.textContent = 'Menu / Switch Mode';
   }
 
   updatePvpReadyStatus(myReady, friendReady, friendName = 'your friend') {
