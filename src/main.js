@@ -56,7 +56,7 @@ class Echo1v1Game {
       viper9: 1.0, pulse30: 1.0, anvil47: 1.0, stalker5: 1.0, hawk45: 1.0, shatter11: 1.0,
     };
     try {
-      const savedRec = JSON.parse(localStorage.getItem('echo_1v1_weapon_recoil_v1') || 'null');
+      const savedRec = JSON.parse(localStorage.getItem('echo_1v1_weapon_recoil_v2') || 'null');
       if (savedRec && typeof savedRec === 'object') {
         for (const [k, v] of Object.entries(savedRec)) {
           const id = normalizeWeaponId(k);
@@ -1686,7 +1686,7 @@ class Echo1v1Game {
       this.weaponRecoilMults[wid] = pct / 100;
       this.player.weaponRecoilMults = this.weaponRecoilMults;
       this._syncRecoilSlidersUI();
-      try { localStorage.setItem('echo_1v1_weapon_recoil_v1', JSON.stringify(this.weaponRecoilMults)); } catch {}
+      try { localStorage.setItem('echo_1v1_weapon_recoil_v2', JSON.stringify(this.weaponRecoilMults)); } catch {}
     };
     this.hud.el.recoil1Slider?.addEventListener('input', (e) => onRecoilSlider(0, e));
     this.hud.el.recoil2Slider?.addEventListener('input', (e) => onRecoilSlider(1, e));
