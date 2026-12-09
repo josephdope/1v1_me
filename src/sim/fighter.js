@@ -107,9 +107,11 @@ export function resetFighter(fighter, spawn, weaponIdOrLoadout = fighter.loadout
       activeSlot = 0;
     }
   }
+  const prevRecoilMults = fighter.weaponRecoilMults || null;
   const fresh = createFighter(fighter.id, spawn, loadout);
   fresh.activeSlot = activeSlot;
   fresh.weaponId = fresh.loadout[activeSlot];
+  if (prevRecoilMults) fresh.weaponRecoilMults = prevRecoilMults;
   Object.assign(fighter, fresh);
 }
 
@@ -505,18 +507,19 @@ function fireShot(fighter, weapon, yawRateDeg, arena, opponent, events) {
   // Firing discharges shotgun choke
   fighter.chokeCharge = 0;
 
-  // Deterministic Apex recoil pattern + authentic Apex Recoil Smoothing (~12..38 deg/s)!
+  // Deterministic Apex recoil pattern + authentic Apex Recoil Smoothing (~12..38 deg/s) + optional per-weapon user recoil slider!
   const patIdx = Math.min(weapon.pattern.length - 1, fighter.shotsInBurst);
   const [patYaw, patPitch] = weapon.pattern[patIdx];
   const smoothRatio = Math.min(1, Math.max(0, (yawRateDeg - 12) / 26));
-  const horizMult = (1 - smoothRatio * (weapon.recoilHorizSmooth ?? 0.88)) * weapon.recoilScale;
-  const vertMult = (1 - smoothRatio * (weapon.recoilVertSmooth ?? 0.62)) * weapon.recoilScale;
+  const userRecoilMult = Math.max(0, Math.min(2.5, fighter.weaponRecoilMults?.[weapon.id] ?? 1.0));
+  const horizMult = (1 - smoothRatio * (weapon.recoilHorizSmooth ?? 0.88)) * weapon.recoilScale * userRecoilMult;
+  const vertMult = (1 - smoothRatio * (weapon.recoilVertSmooth ?? 0.62)) * weapon.recoilScale * userRecoilMult;
 
-  const jitter = (weapon.recoilJitterDeg ?? 0.08) * (1 - smoothRatio * 0.72);
+  const jitter = (weapon.recoilJitterDeg ?? 0.08) * (1 - smoothRatio * 0.72) * userRecoilMult;
   const yawDeg = patYaw * horizMult + (Math.random() - 0.5) * 2 * jitter;
   const pitchDeg = patPitch * vertMult + (Math.random() - 0.5) * jitter;
 
-  const punch = (weapon.cameraPunch ?? 1.0) * (1 - smoothRatio * 0.40);
+  const punch = (weapon.cameraPunch ?? 1.0) * (1 - smoothRatio * 0.40) * userRecoilMult;
   fighter.recoilPunchPitch = Math.min(0.048, fighter.recoilPunchPitch + 0.0072 * punch);
   fighter.recoilPunchRoll = Math.max(-0.020, Math.min(0.020, fighter.recoilPunchRoll + (patYaw >= 0 ? 1 : -1) * 0.0036 * punch));
 

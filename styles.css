@@ -545,8 +545,35 @@ kbd {
   gap: 10px;
 }
 
+.loadout-slot {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .loadout-grid .select-row {
   margin-bottom: 0;
+}
+
+.recoil-slider-row {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.recoil-slider-row span {
+  display: flex;
+  justify-content: space-between;
+}
+.recoil-slider-row strong {
+  color: var(--cyan);
+  font-variant-numeric: tabular-nums;
+}
+.recoil-slider-row input {
+  accent-color: var(--accent);
+  cursor: pointer;
+  width: 100%;
 }
 
 .gp-row {

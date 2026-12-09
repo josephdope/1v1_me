@@ -121,6 +121,10 @@ export class HUDController {
       qualitySelect: document.getElementById('quality-select'),
       loadout1: document.getElementById('loadout-1'),
       loadout2: document.getElementById('loadout-2'),
+      recoil1Slider: document.getElementById('recoil-1-slider'),
+      recoil1Val: document.getElementById('recoil-1-val'),
+      recoil2Slider: document.getElementById('recoil-2-slider'),
+      recoil2Val: document.getElementById('recoil-2-val'),
 
       // PvP Controls
       pvpStatus: document.getElementById('pvp-status'),

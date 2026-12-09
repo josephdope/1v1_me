@@ -4,25 +4,25 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209r" />
+  <link rel="stylesheet" href="./styles.css?v=20261209s" />
   <script type="importmap">
   {
     "imports": {
-      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209r",
-      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209r",
-      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209r",
-      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209r",
-      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209r",
-      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209r",
-      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209r",
-      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209r",
-      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209r",
-      "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209r",
-      "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209r",
-      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209r",
-      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209r",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209r",
-      "./src/main.js": "./src/main.js?v=20261209r"
+      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209s",
+      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209s",
+      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209s",
+      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209s",
+      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209s",
+      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209s",
+      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209s",
+      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209s",
+      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209s",
+      "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209s",
+      "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209s",
+      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209s",
+      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209s",
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209s",
+      "./src/main.js": "./src/main.js?v=20261209s"
     }
   }
   </script>
@@ -180,28 +180,40 @@
           <div class="loadout-box">
             <h3>Weapon Loadout</h3>
             <div class="loadout-grid">
-              <label class="select-row">
-                <span>Primary [1]</span>
-                <select id="loadout-1">
-                  <option value="viper9" selected>Viper-9 (Rapid SMG)</option>
-                  <option value="pulse30">Pulse-30 (Carbine)</option>
-                  <option value="anvil47">Anvil-47 (Heavy AR)</option>
-                  <option value="stalker5">Stalker-5 (5-Burst PDW)</option>
-                  <option value="hawk45">Hawk-45 (Hand Cannon)</option>
-                  <option value="shatter11">Shatter-11 (Choke Shotgun)</option>
-                </select>
-              </label>
-              <label class="select-row">
-                <span>Secondary [2]</span>
-                <select id="loadout-2">
-                  <option value="viper9">Viper-9 (Rapid SMG)</option>
-                  <option value="pulse30" selected>Pulse-30 (Carbine)</option>
-                  <option value="anvil47">Anvil-47 (Heavy AR)</option>
-                  <option value="stalker5">Stalker-5 (5-Burst PDW)</option>
-                  <option value="hawk45">Hawk-45 (Hand Cannon)</option>
-                  <option value="shatter11">Shatter-11 (Choke Shotgun)</option>
-                </select>
-              </label>
+              <div class="loadout-slot">
+                <label class="select-row">
+                  <span>Primary [1]</span>
+                  <select id="loadout-1">
+                    <option value="viper9" selected>Viper-9 (Rapid SMG)</option>
+                    <option value="pulse30">Pulse-30 (Carbine)</option>
+                    <option value="anvil47">Anvil-47 (Heavy AR)</option>
+                    <option value="stalker5">Stalker-5 (5-Burst PDW)</option>
+                    <option value="hawk45">Hawk-45 (Hand Cannon)</option>
+                    <option value="shatter11">Shatter-11 (Choke Shotgun)</option>
+                  </select>
+                </label>
+                <label class="recoil-slider-row">
+                  <span>Recoil <strong id="recoil-1-val">100%</strong></span>
+                  <input id="recoil-1-slider" type="range" min="0" max="200" step="5" value="100" />
+                </label>
+              </div>
+              <div class="loadout-slot">
+                <label class="select-row">
+                  <span>Secondary [2]</span>
+                  <select id="loadout-2">
+                    <option value="viper9">Viper-9 (Rapid SMG)</option>
+                    <option value="pulse30" selected>Pulse-30 (Carbine)</option>
+                    <option value="anvil47">Anvil-47 (Heavy AR)</option>
+                    <option value="stalker5">Stalker-5 (5-Burst PDW)</option>
+                    <option value="hawk45">Hawk-45 (Hand Cannon)</option>
+                    <option value="shatter11">Shatter-11 (Choke Shotgun)</option>
+                  </select>
+                </label>
+                <label class="recoil-slider-row">
+                  <span>Recoil <strong id="recoil-2-val">100%</strong></span>
+                  <input id="recoil-2-slider" type="range" min="0" max="200" step="5" value="100" />
+                </label>
+              </div>
             </div>
           </div>
         </div>
@@ -525,7 +537,7 @@
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209r"></script>
-  <script type="module" src="./src/main.js?v=20261209r"></script>
+  <script src="./vendor/peerjs.min.js?v=20261209s"></script>
+  <script type="module" src="./src/main.js?v=20261209s"></script>
 </body>
 </html>

@@ -43,7 +43,7 @@ class Echo1v1Game {
     this._cloudSyncing = false;
     this.roundNumber = this.profile.roundsLearned + 1;
 
-    // Player's customizable 2-weapon loadout (saved in localStorage, migrates legacy IDs)
+    // Player's customizable 2-weapon loadout + per-weapon recoil magnitude multipliers (saved in localStorage)
     this.loadout = ['viper9', 'pulse30'];
     try {
       const saved = JSON.parse(localStorage.getItem('echo_1v1_loadout') || 'null');
@@ -52,8 +52,23 @@ class Echo1v1Game {
       }
     } catch {}
 
+    this.weaponRecoilMults = {
+      viper9: 1.0, pulse30: 1.0, anvil47: 1.0, stalker5: 1.0, hawk45: 1.0, shatter11: 1.0,
+    };
+    try {
+      const savedRec = JSON.parse(localStorage.getItem('echo_1v1_weapon_recoil_v1') || 'null');
+      if (savedRec && typeof savedRec === 'object') {
+        for (const [k, v] of Object.entries(savedRec)) {
+          const id = normalizeWeaponId(k);
+          const num = parseFloat(v);
+          if (!Number.isNaN(num)) this.weaponRecoilMults[id] = Math.max(0, Math.min(2.0, num));
+        }
+      }
+    } catch {}
+
     // Fighters
     this.player = createFighter('player', this.arena.spawns.player, this.loadout);
+    this.player.weaponRecoilMults = this.weaponRecoilMults;
     this.bot = createFighter('bot', this.arena.spawns.bot);
     this.teammate = createFighter('teammate', this.arena.spawns.coopSouth[1]);
     this.teammate.isRemote = true;
@@ -82,6 +97,7 @@ class Echo1v1Game {
     }
     if (this.hud.el.loadout1) this.hud.el.loadout1.value = this.loadout[0];
     if (this.hud.el.loadout2) this.hud.el.loadout2.value = this.loadout[1];
+    this._syncRecoilSlidersUI();
 
     // Mode: 'bot' (solo) | 'pvp' (1v1 vs friend) | 'coop' (2v2 with friend vs Echo Bots) | 'bot_duel'
     this.mode = 'bot';
@@ -824,12 +840,24 @@ class Echo1v1Game {
     this.renderer.loadArena(this.arena);
   }
 
+  _syncRecoilSlidersUI() {
+    const m1 = this.weaponRecoilMults[this.loadout[0]] ?? 1.0;
+    const m2 = this.weaponRecoilMults[this.loadout[1]] ?? 1.0;
+    const p1 = Math.round(m1 * 100);
+    const p2 = Math.round(m2 * 100);
+    if (this.hud.el.recoil1Slider) this.hud.el.recoil1Slider.value = String(p1);
+    if (this.hud.el.recoil1Val) this.hud.el.recoil1Val.textContent = `${p1}%`;
+    if (this.hud.el.recoil2Slider) this.hud.el.recoil2Slider.value = String(p2);
+    if (this.hud.el.recoil2Val) this.hud.el.recoil2Val.textContent = `${p2}%`;
+  }
+
   _applyLoadoutChange() {
     this.player.loadout = [this.loadout[0], this.loadout[1]];
     this.player.weaponId = this.player.loadout[this.player.activeSlot] || this.loadout[0];
     this.player.reloadTimer = 0;
     this.player.burstRemaining = 0;
     this.player.shotsInBurst = 0;
+    this._syncRecoilSlidersUI();
     try { localStorage.setItem('echo_1v1_loadout', JSON.stringify(this.loadout)); } catch {}
   }
 
@@ -1651,6 +1679,17 @@ class Echo1v1Game {
         this._applyLoadoutChange();
       }
     });
+
+    const onRecoilSlider = (slotIdx, e) => {
+      const pct = Math.max(0, Math.min(200, parseInt(e.target.value, 10) || 0));
+      const wid = this.loadout[slotIdx];
+      this.weaponRecoilMults[wid] = pct / 100;
+      this.player.weaponRecoilMults = this.weaponRecoilMults;
+      this._syncRecoilSlidersUI();
+      try { localStorage.setItem('echo_1v1_weapon_recoil_v1', JSON.stringify(this.weaponRecoilMults)); } catch {}
+    };
+    this.hud.el.recoil1Slider?.addEventListener('input', (e) => onRecoilSlider(0, e));
+    this.hud.el.recoil2Slider?.addEventListener('input', (e) => onRecoilSlider(1, e));
   }
 
   _requestLock() {
