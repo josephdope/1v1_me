@@ -1,0 +1,475 @@
+import { HEALTH, PHYSICS, WEAPONS } from './constants.js';
+import { raycastArena, raycastFighter, resolveArenaCollisions } from './arena.js';
+
+/**
+ * Shared InputFrame struct — both Human Player and Adaptive Bot MUST drive
+ * fighters exclusively through this identical interface.
+ */
+export function createEmptyInput() {
+  return {
+    moveForward: 0,   // -1..1
+    moveRight: 0,     // -1..1
+    yaw: 0,           // Absolute look yaw (radians, 0 = -Z)
+    pitch: 0,         // Absolute look pitch (radians, clamped)
+    jump: false,
+    jumpPressed: false,
+    crouch: false,
+    sprint: false,
+    fire: false,
+    ads: false,
+    reload: false,
+    heal: false,
+    weaponSlot: 0,    // 0 = no change, 1 = v99, 2 = m301
+  };
+}
+
+export function createFighter(id, spawn) {
+  return {
+    id,
+    pos: { x: spawn.x, y: spawn.y, z: spawn.z },
+    vel: { x: 0, y: 0, z: 0 },
+    yaw: spawn.yaw,
+    pitch: 0,
+    prevYaw: spawn.yaw,
+    prevPitch: 0,
+
+    // Health & Shields
+    hp: HEALTH.MAX_HP,
+    shield: HEALTH.MAX_SHIELD,
+    alive: true,
+    healingTimer: 0,
+
+    // Movement state
+    grounded: true,
+    crouching: false,
+    sliding: false,
+    slideBoostCooldown: 0,
+    wallBounceCooldown: 0,
+    wallClimbTime: 0,
+    climbing: false,
+    currentHeight: PHYSICS.STAND_HEIGHT,
+    eyeHeight: PHYSICS.STAND_EYE_HEIGHT,
+    groundNormal: { x: 0, y: 1, z: 0 },
+    wallNormal: null,
+    lastMoveTag: '',      // 'SLIDE', 'SLIDE JUMP', 'WALL BOUNCE', 'AIR STRAFE', 'CLIMB'
+    lastMoveTagTimer: 0,
+
+    // Weapon state
+    weaponId: 'v99',
+    ammo: {
+      v99: WEAPONS.v99.magSize,
+      m301: WEAPONS.m301.magSize,
+    },
+    fireCooldown: 0,
+    reloadTimer: 0,
+    shotsInBurst: 0,
+    recoilResetTimer: 0,
+    adsBlend: 0,
+    recoilKick: 0, // Visual weapon kick
+
+    // Combat feedback
+    lastHitTime: -10,
+    shieldBrokenRecently: 0,
+  };
+}
+
+export function resetFighter(fighter, spawn, weaponId = fighter.weaponId) {
+  const fresh = createFighter(fighter.id, spawn);
+  fresh.weaponId = weaponId;
+  Object.assign(fighter, fresh);
+}
+
+export function getEyePosition(fighter) {
+  return {
+    x: fighter.pos.x,
+    y: fighter.pos.y + fighter.eyeHeight,
+    z: fighter.pos.z,
+  };
+}
+
+export function getLookDirection(yaw, pitch) {
+  const cp = Math.cos(pitch);
+  return {
+    x: -Math.sin(yaw) * cp,
+    y: Math.sin(pitch),
+    z: -Math.cos(yaw) * cp,
+  };
+}
+
+/**
+ * Quake / Source Engine Accelerate function.
+ * Caps only the projection along wishDir, NOT total speed — this is what makes
+ * Apex air-strafing and momentum conservation feel authentic!
+ */
+function accelerate(vel, wishX, wishZ, wishSpeed, accel, dt) {
+  const currentSpeed = vel.x * wishX + vel.z * wishZ;
+  const addSpeed = wishSpeed - currentSpeed;
+  if (addSpeed <= 0) return;
+  let accelSpeed = accel * wishSpeed * dt;
+  if (accelSpeed > addSpeed) accelSpeed = addSpeed;
+  vel.x += accelSpeed * wishX;
+  vel.z += accelSpeed * wishZ;
+}
+
+function applyFriction(vel, friction, dt) {
+  const speed = Math.hypot(vel.x, vel.z);
+  if (speed < 0.001) {
+    vel.x = 0;
+    vel.z = 0;
+    return;
+  }
+  const control = speed < PHYSICS.STOP_SPEED ? PHYSICS.STOP_SPEED : speed;
+  const drop = control * friction * dt;
+  const newSpeed = Math.max(0, speed - drop) / speed;
+  vel.x *= newSpeed;
+  vel.z *= newSpeed;
+}
+
+function setMoveTag(fighter, tag, duration = 0.85) {
+  fighter.lastMoveTag = tag;
+  fighter.lastMoveTagTimer = duration;
+}
+
+/**
+ * Step a single fighter by one fixed tick using InputFrame.
+ */
+export function stepFighter(fighter, input, dt, arena, opponent, events) {
+  if (!fighter.alive) return;
+
+  // Timers
+  if (fighter.slideBoostCooldown > 0) fighter.slideBoostCooldown = Math.max(0, fighter.slideBoostCooldown - dt);
+  if (fighter.wallBounceCooldown > 0) fighter.wallBounceCooldown = Math.max(0, fighter.wallBounceCooldown - dt);
+  if (fighter.fireCooldown > 0) fighter.fireCooldown = Math.max(0, fighter.fireCooldown - dt);
+  if (fighter.lastMoveTagTimer > 0) fighter.lastMoveTagTimer = Math.max(0, fighter.lastMoveTagTimer - dt);
+  if (fighter.shieldBrokenRecently > 0) fighter.shieldBrokenRecently = Math.max(0, fighter.shieldBrokenRecently - dt);
+  fighter.recoilKick = Math.max(0, fighter.recoilKick - dt * 8.5);
+
+  // Track look angular velocity (used for Apex Recoil Smoothing!)
+  const yawDelta = wrapAngle(input.yaw - fighter.yaw);
+  const yawRateDeg = Math.abs(yawDelta) * (180 / Math.PI) / dt;
+  fighter.prevYaw = fighter.yaw;
+  fighter.prevPitch = fighter.pitch;
+  fighter.yaw = input.yaw;
+  fighter.pitch = Math.max(-1.48, Math.min(1.48, input.pitch));
+
+  // Weapon switching
+  if (input.weaponSlot === 1 && fighter.weaponId !== 'v99') {
+    fighter.weaponId = 'v99';
+    fighter.reloadTimer = 0;
+    fighter.shotsInBurst = 0;
+    fighter.healingTimer = 0;
+  } else if (input.weaponSlot === 2 && fighter.weaponId !== 'm301') {
+    fighter.weaponId = 'm301';
+    fighter.reloadTimer = 0;
+    fighter.shotsInBurst = 0;
+    fighter.healingTimer = 0;
+  }
+
+  const weapon = WEAPONS[fighter.weaponId];
+
+  // Shield Cell Healing
+  if (input.heal && fighter.healingTimer <= 0 && fighter.shield < HEALTH.MAX_SHIELD && fighter.reloadTimer <= 0) {
+    fighter.healingTimer = HEALTH.CELL_DURATION;
+    events.onHealStart?.(fighter);
+  }
+  if (fighter.healingTimer > 0) {
+    if (input.fire || input.sprint) {
+      fighter.healingTimer = 0; // Firing cancels heal like Apex
+    } else {
+      fighter.healingTimer -= dt;
+      if (fighter.healingTimer <= 0) {
+        fighter.healingTimer = 0;
+        fighter.shield = Math.min(HEALTH.MAX_SHIELD, fighter.shield + HEALTH.CELL_AMOUNT);
+        events.onHealComplete?.(fighter);
+      }
+    }
+  }
+
+  // Reloading
+  if (input.reload && fighter.reloadTimer <= 0 && fighter.ammo[fighter.weaponId] < weapon.magSize) {
+    fighter.reloadTimer = weapon.reloadTime;
+    fighter.healingTimer = 0;
+    events.onReloadStart?.(fighter);
+  }
+  if (fighter.reloadTimer > 0) {
+    fighter.reloadTimer -= dt;
+    if (fighter.reloadTimer <= 0) {
+      fighter.reloadTimer = 0;
+      fighter.ammo[fighter.weaponId] = weapon.magSize;
+    }
+  }
+
+  // ADS blend
+  const wantAds = input.ads && fighter.reloadTimer <= 0 && fighter.healingTimer <= 0 && !fighter.climbing;
+  fighter.adsBlend += ((wantAds ? 1 : 0) - fighter.adsBlend) * Math.min(1, dt * 16);
+
+  // --- MOVEMENT PHYSICS ---
+  const forwardX = -Math.sin(fighter.yaw);
+  const forwardZ = -Math.cos(fighter.yaw);
+  const rightX = Math.cos(fighter.yaw);
+  const rightZ = -Math.sin(fighter.yaw);
+
+  let wishX = forwardX * input.moveForward + rightX * input.moveRight;
+  let wishZ = forwardZ * input.moveForward + rightZ * input.moveRight;
+  const wishLen = Math.hypot(wishX, wishZ);
+  if (wishLen > 1e-4) {
+    wishX /= wishLen;
+    wishZ /= wishLen;
+  }
+
+  const horizSpeed = Math.hypot(fighter.vel.x, fighter.vel.z);
+  const canSprint = input.sprint && input.moveForward > 0.35 && !wantAds && !input.fire && fighter.healingTimer <= 0;
+
+  // Slide initiation & maintenance
+  if (fighter.grounded && input.crouch) {
+    if (!fighter.sliding) {
+      if (horizSpeed >= PHYSICS.SLIDE_MIN_ENTRY_SPEED) {
+        fighter.sliding = true;
+        if (fighter.slideBoostCooldown <= 0) {
+          const boostDirX = horizSpeed > 0.5 ? fighter.vel.x / horizSpeed : forwardX;
+          const boostDirZ = horizSpeed > 0.5 ? fighter.vel.z / horizSpeed : forwardZ;
+          const targetSpeed = Math.max(horizSpeed + 2.4, PHYSICS.SLIDE_INITIAL_BOOST);
+          fighter.vel.x = boostDirX * targetSpeed;
+          fighter.vel.z = boostDirZ * targetSpeed;
+          fighter.slideBoostCooldown = PHYSICS.SLIDE_BOOST_COOLDOWN;
+          setMoveTag(fighter, 'SLIDE', 0.9);
+          events.onSlide?.(fighter);
+        }
+      }
+    } else if (horizSpeed < PHYSICS.SLIDE_EXIT_SPEED && fighter.groundNormal.y > 0.98) {
+      fighter.sliding = false;
+    }
+  } else {
+    fighter.sliding = false;
+  }
+
+  fighter.crouching = input.crouch || fighter.sliding;
+
+  // Smooth crouch/stand height & camera eye height
+  const targetHeight = fighter.crouching ? PHYSICS.CROUCH_HEIGHT : PHYSICS.STAND_HEIGHT;
+  const targetEye = fighter.crouching ? PHYSICS.CROUCH_EYE_HEIGHT : PHYSICS.STAND_EYE_HEIGHT;
+  fighter.currentHeight += (targetHeight - fighter.currentHeight) * Math.min(1, dt * 16);
+  fighter.eyeHeight += (targetEye - fighter.eyeHeight) * Math.min(1, dt * 16);
+
+  // Wall Climb & Wall Bounce (while airborne near a wall)
+  fighter.climbing = false;
+  if (!fighter.grounded && fighter.wallNormal) {
+    const facingWall = -(forwardX * fighter.wallNormal.x + forwardZ * fighter.wallNormal.z);
+    if (input.jumpPressed && fighter.wallBounceCooldown <= 0) {
+      // Apex Wall Bounce!
+      fighter.vel.x = fighter.vel.x * 0.45 + fighter.wallNormal.x * PHYSICS.WALL_BOUNCE_OUT + wishX * 2.2;
+      fighter.vel.z = fighter.vel.z * 0.45 + fighter.wallNormal.z * PHYSICS.WALL_BOUNCE_OUT + wishZ * 2.2;
+      fighter.vel.y = PHYSICS.WALL_BOUNCE_UP;
+      fighter.wallBounceCooldown = PHYSICS.WALL_BOUNCE_COOLDOWN;
+      fighter.wallClimbTime = 0;
+      setMoveTag(fighter, 'WALL BOUNCE', 1.1);
+      events.onWallBounce?.(fighter);
+    } else if (input.jump && input.moveForward > 0.4 && facingWall > 0.35 && fighter.wallClimbTime < PHYSICS.WALL_CLIMB_MAX_TIME) {
+      fighter.climbing = true;
+      fighter.wallClimbTime += dt;
+      fighter.vel.y = PHYSICS.WALL_CLIMB_SPEED;
+      setMoveTag(fighter, 'CLIMB', 0.4);
+    }
+  }
+
+  // Ground vs Air movement
+  if (fighter.grounded) {
+    fighter.wallClimbTime = 0;
+
+    if (input.jumpPressed) {
+      // Jump (or Slide-Jump!)
+      const wasSliding = fighter.sliding;
+      fighter.grounded = false;
+      fighter.sliding = false;
+      fighter.vel.y = PHYSICS.JUMP_SPEED;
+      if (wasSliding) {
+        const sp = Math.hypot(fighter.vel.x, fighter.vel.z);
+        if (sp > 0.5) {
+          const boosted = Math.min(13.2, sp + PHYSICS.SLIDE_JUMP_BONUS);
+          fighter.vel.x = (fighter.vel.x / sp) * boosted;
+          fighter.vel.z = (fighter.vel.z / sp) * boosted;
+        }
+        setMoveTag(fighter, 'SLIDE JUMP', 1.0);
+        events.onSlideJump?.(fighter);
+      } else {
+        events.onJump?.(fighter);
+      }
+    } else if (fighter.sliding) {
+      // Low-friction slide + downhill slope gravity boost!
+      applyFriction(fighter.vel, PHYSICS.SLIDE_FRICTION, dt);
+      // Downhill component of ground normal pushes you faster down ramps
+      if (fighter.groundNormal.y < 0.995) {
+        fighter.vel.x += fighter.groundNormal.x * PHYSICS.SLIDE_SLOPE_ACCEL * dt;
+        fighter.vel.z += fighter.groundNormal.z * PHYSICS.SLIDE_SLOPE_ACCEL * dt;
+      }
+      // Slight steerability while sliding
+      if (wishLen > 0.1) {
+        accelerate(fighter.vel, wishX, wishZ, 3.2, 2.2, dt);
+      }
+    } else {
+      // Standard ground movement
+      applyFriction(fighter.vel, PHYSICS.GROUND_FRICTION, dt);
+      let wishSpeed = canSprint ? PHYSICS.SPRINT_SPEED : PHYSICS.WALK_SPEED;
+      if (fighter.crouching) wishSpeed = PHYSICS.CROUCH_SPEED;
+      if (wantAds) wishSpeed *= weapon.adsMoveMult;
+      if (fighter.healingTimer > 0) wishSpeed *= HEALTH.CELL_MOVE_MULT;
+      if (wishLen > 0.01) {
+        accelerate(fighter.vel, wishX, wishZ, wishSpeed, PHYSICS.GROUND_ACCEL, dt);
+      }
+    }
+  } else {
+    // Airborne: Gravity + Source Air Strafing!
+    if (!fighter.climbing) {
+      fighter.vel.y -= PHYSICS.GRAVITY * dt;
+    }
+    if (wishLen > 0.01) {
+      const prevSpeed = Math.hypot(fighter.vel.x, fighter.vel.z);
+      accelerate(fighter.vel, wishX, wishZ, PHYSICS.AIR_WISH_CAP, PHYSICS.AIR_ACCEL, dt);
+      const nextSpeed = Math.hypot(fighter.vel.x, fighter.vel.z);
+      if (Math.abs(input.moveRight) > 0.5 && prevSpeed > 6.5 && nextSpeed >= prevSpeed - 0.05 && fighter.lastMoveTagTimer <= 0) {
+        setMoveTag(fighter, 'AIR STRAFE', 0.45);
+      }
+    }
+  }
+
+  // Integrate velocity & resolve collisions
+  fighter.pos.x += fighter.vel.x * dt;
+  fighter.pos.y += fighter.vel.y * dt;
+  fighter.pos.z += fighter.vel.z * dt;
+
+  const contact = resolveArenaCollisions(arena, fighter.pos, fighter.vel, PHYSICS.PLAYER_RADIUS, fighter.currentHeight);
+  fighter.grounded = contact.grounded;
+  fighter.groundNormal = contact.groundNormal;
+  fighter.wallNormal = contact.wallNormal;
+
+  // --- SHOOTING & RECOIL ---
+  if (fighter.recoilResetTimer > 0) {
+    fighter.recoilResetTimer -= dt;
+    if (fighter.recoilResetTimer <= 0) {
+      fighter.shotsInBurst = 0;
+    }
+  }
+
+  const canFire = input.fire && fighter.fireCooldown <= 0 && fighter.reloadTimer <= 0 && !fighter.climbing;
+  if (canFire) {
+    if (fighter.ammo[fighter.weaponId] <= 0) {
+      fighter.reloadTimer = weapon.reloadTime;
+      events.onReloadStart?.(fighter);
+    } else {
+      fireShot(fighter, weapon, yawRateDeg, arena, opponent, events);
+    }
+  }
+}
+
+function fireShot(fighter, weapon, yawRateDeg, arena, opponent, events) {
+  fighter.ammo[fighter.weaponId] -= 1;
+  fighter.fireCooldown = 60 / weapon.rpm;
+  fighter.recoilResetTimer = 0.24;
+  fighter.recoilKick = 1.0;
+
+  const eye = getEyePosition(fighter);
+  const baseDir = getLookDirection(fighter.yaw, fighter.pitch);
+
+  // Spread based on ADS, crouch, and airborne state
+  let spreadDeg = weapon.hipSpreadDeg + (weapon.adsSpreadDeg - weapon.hipSpreadDeg) * fighter.adsBlend;
+  if (!fighter.grounded) spreadDeg *= 1.55;
+  else if (fighter.crouching && fighter.adsBlend < 0.5) spreadDeg *= 0.72;
+
+  const spreadRad = (spreadDeg * Math.PI) / 180;
+  const rx = (Math.random() - 0.5) * 2 * spreadRad;
+  const ry = (Math.random() - 0.5) * 2 * spreadRad;
+  const shotDir = applyAimOffsets(baseDir, rx, ry);
+
+  // Raycast arena & opponent
+  const wallHit = raycastArena(arena, eye, shotDir, weapon.range);
+  const wallDist = wallHit ? wallHit.dist : weapon.range;
+  const endPoint = wallHit
+    ? wallHit.point
+    : { x: eye.x + shotDir.x * weapon.range, y: eye.y + shotDir.y * weapon.range, z: eye.z + shotDir.z * weapon.range };
+
+  let targetHit = null;
+  if (opponent && opponent.alive) {
+    targetHit = raycastFighter(eye, shotDir, opponent, wallDist);
+  }
+
+  // Deterministic recoil kick + Apex Recoil Smoothing!
+  // In Apex Legends, smooth tracking (>~24 deg/s yaw rotation) strongly dampens recoil!
+  const patIdx = Math.min(weapon.pattern.length - 1, fighter.shotsInBurst);
+  const [patYaw, patPitch] = weapon.pattern[patIdx];
+  const smoothRatio = Math.min(1, Math.max(0, (yawRateDeg - 18) / 48));
+  const recoilMult = (1 - smoothRatio * weapon.recoilSmoothFactor) * weapon.recoilScale;
+
+  // Return recoil delta for human camera / bot state
+  const recoilYawRad = (patYaw * recoilMult * Math.PI) / 180;
+  const recoilPitchRad = (patPitch * recoilMult * Math.PI) / 180;
+  fighter.shotsInBurst += 1;
+
+  let damageDealt = 0;
+  let hitShield = false;
+  let brokeShield = false;
+  let isHeadshot = false;
+  let hitPoint = endPoint;
+
+  if (targetHit) {
+    hitPoint = targetHit.point;
+    isHeadshot = targetHit.isHead;
+    damageDealt = Math.round(weapon.damage * (isHeadshot ? weapon.headMult : 1));
+    const prevShield = opponent.shield;
+    if (opponent.shield > 0) {
+      hitShield = true;
+      const absorbed = Math.min(opponent.shield, damageDealt);
+      opponent.shield -= absorbed;
+      const overflow = damageDealt - absorbed;
+      if (overflow > 0) opponent.hp = Math.max(0, opponent.hp - overflow);
+      if (prevShield > 0 && opponent.shield <= 0) {
+        brokeShield = true;
+        opponent.shieldBrokenRecently = 3.5;
+      }
+    } else {
+      opponent.hp = Math.max(0, opponent.hp - damageDealt);
+    }
+    opponent.lastHitTime = performance.now() * 0.001;
+    if (opponent.hp <= 0) {
+      opponent.alive = false;
+    }
+  }
+
+  events.onShot?.({
+    shooter: fighter,
+    target: opponent,
+    weapon,
+    origin: eye,
+    hitPoint,
+    hit: Boolean(targetHit),
+    isHeadshot,
+    damage: damageDealt,
+    hitShield,
+    brokeShield,
+    recoilYawRad,
+    recoilPitchRad,
+  });
+}
+
+function applyAimOffsets(dir, yawOff, pitchOff) {
+  // Orthonormal basis around dir
+  const rightX = -dir.z;
+  const rightZ = dir.x;
+  const rLen = Math.hypot(rightX, rightZ) || 1;
+  const rx = rightX / rLen;
+  const rz = rightZ / rLen;
+  const ux = -dir.y * rz;
+  const uy = dir.x * rz - dir.z * rx;
+  const uz = dir.y * rx;
+
+  const x = dir.x + rx * yawOff + ux * pitchOff;
+  const y = dir.y + uy * pitchOff;
+  const z = dir.z + rz * yawOff + uz * pitchOff;
+  const len = Math.hypot(x, y, z) || 1;
+  return { x: x / len, y: y / len, z: z / len };
+}
+
+export function wrapAngle(a) {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}

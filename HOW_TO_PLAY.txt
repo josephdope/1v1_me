@@ -1,0 +1,48 @@
+==================================================
+  ECHO 1v1 — Apex-Style Adaptive Arena Simulator
+==================================================
+
+HOW TO START PLAYING
+--------------------
+First, UNZIP the echo-1v1.zip file into a normal folder (do not launch
+directly from inside the zip preview).
+
+On Mac:
+  1. Right-click "Play_Mac.command" and choose "Open" (macOS may ask to
+     confirm the first time since it's a downloaded script).
+  2. A Terminal window will open and launch the game in your browser at
+     http://localhost:8080.
+  3. Keep the Terminal window open while you play; close it when done.
+
+On Windows:
+  1. Make sure you extracted the zip ("Extract All...").
+  2. Double-click "Play_Windows.bat".
+  3. Your browser will open to http://localhost:8080 automatically.
+     (Requires Python 3. If you don't have Python installed, drag the
+     unzipped folder onto https://app.netlify.com/drop for an instant
+     playable link in your browser!)
+
+CONTROLS & MOVEMENT TECH
+------------------------
+  WASD              Move (Auto-Sprint forward) & Air-Strafe in midair
+  Shift             Crouch / Slide while moving forward (faster down ramps!)
+  Shift + Space     Slide-Jump (press while moving forward for a speed burst)
+  Space             Jump / press airborne next to a wall to Wall-Bounce
+  W + Space         Hold against a wall in midair to Wall-Climb
+  Left Click        Fire
+  Right Click       Aim Down Sights (ADS)
+  1 / 2 or Scroll   Switch weapons (V-99 SMG / M-301 Carbine)
+  R                 Reload
+  Q or 4            Use Shield Cell (+25 Shield)
+  ESC               Pause / Mouse Sensitivity / FOV / Reset Bot Memory
+
+HOW ECHO BOT WORKS
+------------------
+- Round 1 starts with a neutral Generation 1 baseline bot.
+- Every round you play, Echo Bot analyzes your reaction time, tracking
+  precision, headshot rate, strafe rhythm (mirror vs. anti-mirror),
+  crouch-strafing, slide-jumps, wall-bounces, and shield-break aggression.
+- Between rounds, you'll see a breakdown of what the bot just learned from
+  you and how its "Player DNA" evolved for the next round.
+- Your bot's memory is saved locally in your browser; press ESC anytime to
+  adjust mouse sensitivity/FOV or reset Echo Bot back to Gen 1.

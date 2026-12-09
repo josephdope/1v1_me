@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Floating 3D-projected damage numbers -->
+  <div id="damage-layer"></div>
+
+  <!-- Shield Crack / Damage Vignette -->
+  <div id="damage-vignette"></div>
+
+  <!-- Live In-Game HUD -->
+  <div id="hud">
+    <!-- Top Scoreboard & Bot Generation -->
+    <div id="top-bar">
+      <div class="score-box you">
+        <span class="score-label">YOU</span>
+        <span class="score-val" id="score-you">0</span>
+      </div>
+      <div class="round-center">
+        <div class="round-title" id="round-title">ROUND 1</div>
+        <div class="bot-gen-pill" id="bot-gen-pill">ECHO BOT · GEN 1 BASELINE</div>
+        <div class="bot-intent-pill" id="bot-intent-pill">STATE: ENGAGING</div>
+      </div>
+      <div class="score-box bot">
+        <span class="score-val" id="score-bot">0</span>
+        <span class="score-label">ECHO</span>
+      </div>
+    </div>
+
+    <!-- Enemy Mini Status Bar (top-center subtle) -->
+    <div id="bot-hp-strip">
+      <div class="strip-label">ECHO BOT</div>
+      <div class="strip-bars">
+        <div class="bar-track"><div id="bot-shield-bar" class="bar-fill shield"></div></div>
+        <div class="bar-track"><div id="bot-hp-bar" class="bar-fill hp"></div></div>
+      </div>
+    </div>
+
+    <!-- Center Crosshair & Hitmarker -->
+    <div id="crosshair">
+      <div class="ch-line ch-top"></div>
+      <div class="ch-line ch-bottom"></div>
+      <div class="ch-line ch-left"></div>
+      <div class="ch-line ch-right"></div>
+      <div class="ch-dot"></div>
+      <div id="hitmarker">
+        <span></span><span></span><span></span><span></span>
+      </div>
+    </div>
+
+    <!-- Center Action Progress (Reload / Shield Cell) -->
+    <div id="action-progress" class="hidden">
+      <div id="action-label">SHIELD CELL</div>
+      <div class="action-track"><div id="action-fill"></div></div>
+    </div>
+
+    <!-- Speedometer & Movement Tech Tag -->
+    <div id="movement-readout">
+      <div id="move-tag" class="hidden">SLIDE JUMP</div>
+      <div class="speed-box"><span id="speed-val">0.0</span> <small>m/s</small></div>
+    </div>
+
+    <!-- Bottom-Left Health & Shield -->
+    <div id="player-vitals">
+      <div class="vital-row">
+        <span class="vital-tag shield-tag">SHIELD</span>
+        <div class="vital-track"><div id="player-shield-bar" class="vital-fill shield"></div></div>
+        <span class="vital-num" id="player-shield-num">100</span>
+      </div>
+      <div class="vital-row">
+        <span class="vital-tag hp-tag">HEALTH</span>
+        <div class="vital-track"><div id="player-hp-bar" class="vital-fill hp"></div></div>
+        <span class="vital-num" id="player-hp-num">100</span>
+      </div>
+    </div>
+
+    <!-- Bottom-Right Weapon & Ammo -->
+    <div id="weapon-panel">
+      <div class="weapon-slots">
+        <div id="slot-v99" class="w-slot active"><span>1</span> V-99 SMG</div>
+        <div id="slot-m301" class="w-slot"><span>2</span> M-301 AR</div>
+      </div>
+      <div class="ammo-readout">
+        <span id="ammo-curr">27</span><span class="ammo-sep">/</span><span id="ammo-max">27</span>
+      </div>
+      <div class="hint-strip">[R] Reload · [Q/4] Shield Cell · [ESC] Menu / DNA</div>
+    </div>
+  </div>
+
+  <!-- Round Countdown Banner -->
+  <div id="countdown-banner" class="hidden">3</div>
+
+  <!-- Start / Pause Overlay -->
+  <div id="menu-overlay" class="overlay">
+    <div class="card menu-card">
+      <div class="eyebrow">APEX-STYLE 1v1 ADAPTIVE SIMULATOR</div>
+      <h1>ECHO <span class="accent">1v1</span></h1>
+      <p class="subtitle">
+        Fight an AI opponent that studies your aim, strafing, crouch rhythm, slide-jumps, and tactics after every round—then mirrors how you play.
+      </p>
+
+      <div class="menu-grid">
+        <div class="controls-box">
+          <h3>Controls &amp; Movement Tech</h3>
+          <ul>
+            <li><kbd>WASD</kbd> Move (Auto-Sprint) &amp; <strong>Air-Strafe</strong> in midair</li>
+            <li><kbd>Shift</kbd> Crouch / <strong>Slide</strong> while moving forward</li>
+            <li><kbd>Shift</kbd> + <kbd>Space</kbd> moving forward → <strong>Slide-Jump</strong></li>
+            <li><kbd>Space</kbd> Jump / airborne near wall → <strong>Wall-Bounce</strong></li>
+            <li><kbd>LMB</kbd> Fire · <kbd>RMB</kbd> ADS · <kbd>1</kbd>/<kbd>2</kbd> Switch Gun</li>
+            <li><kbd>R</kbd> Reload · <kbd>Q</kbd> or <kbd>4</kbd> Shield Cell (+25)</li>
+          </ul>
+        </div>
+
+        <div class="settings-box">
+          <h3>Tuning &amp; Bot Memory</h3>
+          <label class="slider-row">
+            <span>Mouse Sensitivity <strong id="sens-val">1.0</strong></span>
+            <input id="sens-slider" type="range" min="0.2" max="3.0" step="0.05" value="1.0" />
+          </label>
+          <label class="slider-row">
+            <span>Field of View <strong id="fov-val">100°</strong></span>
+            <input id="fov-slider" type="range" min="80" max="115" step="1" value="100" />
+          </label>
+          <div class="dna-mini" id="menu-dna-summary"></div>
+          <button id="btn-reset-dna" class="btn secondary">Reset Bot Memory (Gen 1)</button>
+        </div>
+      </div>
+
+      <div class="menu-actions">
+        <button id="btn-play" class="btn primary">CLICK TO PLAY ROUND 1</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Post-Round Adaptation Overlay -->
+  <div id="round-overlay" class="overlay hidden">
+    <div class="card round-card">
+      <div class="round-header">
+        <div>
+          <div class="eyebrow" id="ro-subtitle">ROUND 1 COMPLETE</div>
+          <h2 id="ro-winner">YOU WON THE DUEL</h2>
+        </div>
+        <div class="gen-badge" id="ro-gen-badge">ECHO BOT → GEN 2</div>
+      </div>
+
+      <div class="round-stats-row" id="ro-stats"></div>
+
+      <div class="round-columns">
+        <div class="panel">
+          <h3>What Echo Bot Just Learned From You</h3>
+          <ul id="ro-insights" class="insights-list"></ul>
+        </div>
+        <div class="panel">
+          <h3>Bot's Current Learned "Player DNA"</h3>
+          <div id="ro-dna-bars" class="dna-bars"></div>
+        </div>
+      </div>
+
+      <div class="menu-actions">
+        <button id="btn-next-round" class="btn primary">FIGHT NEXT ROUND (SPACE)</button>
+        <button id="btn-open-menu" class="btn secondary">Settings / Reset DNA</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+</body>
+</html>
