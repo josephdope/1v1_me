@@ -106,6 +106,7 @@ export class GamepadManager {
         jump: false,
         jumpPressed: false,
         crouch: false,
+        crouchPressed: false,
         reloadPressed: false,
         switchPressed: false,
         healPressed: false,
@@ -136,10 +137,12 @@ export class GamepadManager {
     };
 
     const aPressed = pressed(0, aDown);
+    const bPressed = pressed(1, bDown);
     const xPressed = pressed(2, xDown);
     const yPressed = pressed(3, yDown);
     const lbPressed = pressed(4, lbDown);
     const startPressed = pressed(9, startDown);
+    const r3Pressed = pressed(11, r3Down);
     const dpadUpPressed = pressed(12, dpadUpDown);
 
     const hasInput =
@@ -167,6 +170,7 @@ export class GamepadManager {
       jump: aDown,
       jumpPressed: aPressed,
       crouch: bDown || r3Down,
+      crouchPressed: bPressed || r3Pressed,
       reloadPressed: xPressed,
       switchPressed: yPressed,
       healPressed: lbPressed || dpadUpPressed,

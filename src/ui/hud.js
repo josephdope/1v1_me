@@ -56,6 +56,7 @@ export class HUDController {
       gpAimAssist: document.getElementById('gp-aim-assist'),
       fovSlider: document.getElementById('fov-slider'),
       fovVal: document.getElementById('fov-val'),
+      crouchModeSelect: document.getElementById('crouch-mode-select'),
       qualitySelect: document.getElementById('quality-select'),
 
       // PvP Controls

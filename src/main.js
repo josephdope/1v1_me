@@ -70,6 +70,16 @@ class Echo1v1Game {
     this.keys = new Set();
     this.mouseButtons = new Set();
     this.pendingJumpPress = false;
+    this.pendingCrouchPress = false;
+    this.crouchToggled = false;
+    this.crouchMode = 'hold';
+    try {
+      const savedCrouch = localStorage.getItem('echo_1v1_crouch_mode');
+      if (savedCrouch === 'toggle' || savedCrouch === 'hold') this.crouchMode = savedCrouch;
+    } catch {}
+    if (this.hud.el.crouchModeSelect) {
+      this.hud.el.crouchModeSelect.value = this.crouchMode;
+    }
     this.pendingWeaponSlot = 0;
     this.pendingReload = false;
     this.pendingHeal = false;
@@ -377,6 +387,8 @@ class Echo1v1Game {
     this.keys.clear();
     this.mouseButtons.clear();
     this.pendingJumpPress = false;
+    this.pendingCrouchPress = false;
+    this.crouchToggled = false;
     this.pendingWeaponSlot = 0;
     this.pendingReload = false;
     this.pendingHeal = false;
@@ -442,6 +454,7 @@ class Echo1v1Game {
 
       this.keys.add(code);
       if (code === 'Space') this.pendingJumpPress = true;
+      if (code === 'ShiftLeft' || code === 'ShiftRight') this.pendingCrouchPress = true;
       if (code === 'Digit1') this.pendingWeaponSlot = 1;
       if (code === 'Digit2') this.pendingWeaponSlot = 2;
       if (code === 'KeyR') this.pendingReload = true;
@@ -607,6 +620,12 @@ class Echo1v1Game {
       this.renderer.setBaseFov(fov);
     });
 
+    this.hud.el.crouchModeSelect?.addEventListener('change', (e) => {
+      this.crouchMode = e.target.value === 'toggle' ? 'toggle' : 'hold';
+      this.crouchToggled = false;
+      try { localStorage.setItem('echo_1v1_crouch_mode', this.crouchMode); } catch {}
+    });
+
     this.hud.el.qualitySelect?.addEventListener('change', (e) => {
       const preset = e.target.value;
       this.renderer.setQuality(preset);
@@ -641,6 +660,8 @@ class Echo1v1Game {
     this.keys.clear();
     this.mouseButtons.clear();
     this.pendingJumpPress = false;
+    this.pendingCrouchPress = false;
+    this.crouchToggled = false;
     this.pendingWeaponSlot = 0;
     this.pendingReload = false;
     this.pendingHeal = false;
@@ -671,7 +692,18 @@ class Echo1v1Game {
     inp.aimYawRateDeg = this.smoothAimYawRateDeg;
     inp.jump = this.keys.has('Space') || Boolean(gp && gp.jump);
     inp.jumpPressed = this.pendingJumpPress;
-    inp.crouch = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || Boolean(gp && gp.crouch);
+    if (this.crouchMode === 'toggle') {
+      if (this.pendingCrouchPress) {
+        this.crouchToggled = !this.crouchToggled;
+      }
+      inp.crouch = this.crouchToggled;
+      // Jumping (including Slide-Jump) automatically stands you back up like Apex Legends
+      if (this.pendingJumpPress) {
+        this.crouchToggled = false;
+      }
+    } else {
+      inp.crouch = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || Boolean(gp && gp.crouch);
+    }
     // Auto-sprint while moving forward so Shift+Space or (B/R3)+A triggers Slide-Jump
     inp.sprint = inp.moveForward > 0.35;
     inp.fire = this.mouseButtons.has(0) || Boolean(gp && gp.fire);
@@ -681,6 +713,7 @@ class Echo1v1Game {
     inp.weaponSlot = this.pendingWeaponSlot;
 
     this.pendingJumpPress = false;
+    this.pendingCrouchPress = false;
     this.pendingReload = false;
     this.pendingHeal = false;
     this.pendingWeaponSlot = 0;
@@ -950,6 +983,7 @@ class Echo1v1Game {
         this.lookPitch = res.pitch;
       }
       if (gp.jumpPressed) this.pendingJumpPress = true;
+      if (gp.crouchPressed) this.pendingCrouchPress = true;
       if (gp.reloadPressed) this.pendingReload = true;
       if (gp.healPressed) this.pendingHeal = true;
       if (gp.switchPressed) this.pendingWeaponSlot = this.player.weaponId === 'v99' ? 2 : 1;
