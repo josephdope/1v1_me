@@ -212,8 +212,9 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
 
   const weapon = WEAPONS[fighter.weaponId];
 
-  // Shield Cell Healing
-  if (input.heal && fighter.healingTimer <= 0 && fighter.shield < HEALTH.MAX_SHIELD && fighter.reloadTimer <= 0) {
+  // Shield Cell Healing (+50 Shield first, any overflow restores Health)
+  const needsHeal = fighter.shield < HEALTH.MAX_SHIELD || fighter.hp < HEALTH.MAX_HP;
+  if (input.heal && fighter.healingTimer <= 0 && needsHeal && fighter.reloadTimer <= 0) {
     fighter.healingTimer = HEALTH.CELL_DURATION;
     events.onHealStart?.(fighter);
   }
@@ -224,7 +225,13 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
       fighter.healingTimer -= dt;
       if (fighter.healingTimer <= 0) {
         fighter.healingTimer = 0;
-        fighter.shield = Math.min(HEALTH.MAX_SHIELD, fighter.shield + HEALTH.CELL_AMOUNT);
+        const shieldNeeded = HEALTH.MAX_SHIELD - fighter.shield;
+        const shieldGain = Math.min(shieldNeeded, HEALTH.CELL_AMOUNT);
+        fighter.shield += shieldGain;
+        const remaining = HEALTH.CELL_AMOUNT - shieldGain;
+        if (remaining > 0) {
+          fighter.hp = Math.min(HEALTH.MAX_HP, fighter.hp + remaining);
+        }
         events.onHealComplete?.(fighter);
       }
     }

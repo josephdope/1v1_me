@@ -33,7 +33,7 @@ CONTROLS & MOVEMENT TECH
   Right Click       Aim Down Sights (ADS)
   1 / 2 or Scroll   Switch loadout weapons (Viper-9, Pulse-30, Anvil-47, Stalker-5, Hawk-45, Shatter-11)
   R                 Reload
-  Q or 4            Use Shield Cell (+25 Shield)
+  Q or 4            Use Shield Cell (+50 Shield / overflow HP)
   ESC               Pause / Mouse Sensitivity / FOV / Reset Bot Memory
 
 HOW ECHO BOT WORKS

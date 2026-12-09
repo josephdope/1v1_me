@@ -37,7 +37,7 @@ export const PHYSICS = {
 export const HEALTH = {
   MAX_HP: 100,
   MAX_SHIELD: 100,
-  CELL_AMOUNT: 25,
+  CELL_AMOUNT: 50,
   CELL_DURATION: 2.3,
   CELL_MOVE_MULT: 0.52,
 };

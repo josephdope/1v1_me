@@ -479,7 +479,7 @@ export class HUDController {
     // Action progress (Reload / Shield Cell)
     if (player.healingTimer > 0) {
       this._setToggle('actHidden', this.el.actionProgress, 'hidden', false);
-      this._setText('actLabel', this.el.actionLabel, 'SHIELD CELL (+25)');
+      this._setText('actLabel', this.el.actionLabel, `SHIELD CELL (+${HEALTH.CELL_AMOUNT})`);
       const frac = 1 - player.healingTimer / HEALTH.CELL_DURATION;
       this._setWidth('actFill', this.el.actionFill, `${Math.min(100, Math.round(frac * 100))}%`);
     } else if (player.reloadTimer > 0) {
