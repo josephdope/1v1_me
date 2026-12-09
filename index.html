@@ -4,7 +4,25 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209f" />
+  <link rel="stylesheet" href="./styles.css?v=20261209g" />
+  <script type="importmap">
+  {
+    "imports": {
+      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209g",
+      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209g",
+      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209g",
+      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209g",
+      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209g",
+      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209g",
+      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209g",
+      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209g",
+      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209g",
+      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209g",
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209g",
+      "./src/main.js": "./src/main.js?v=20261209g"
+    }
+  }
+  </script>
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
@@ -317,7 +335,7 @@
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209f"></script>
-  <script type="module" src="./src/main.js?v=20261209f"></script>
+  <script src="./vendor/peerjs.min.js?v=20261209g"></script>
+  <script type="module" src="./src/main.js?v=20261209g"></script>
 </body>
 </html>
