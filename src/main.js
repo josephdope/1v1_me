@@ -36,11 +36,15 @@ class Echo1v1Game {
 
     // Mode: 'bot' | 'pvp'
     this.mode = 'bot';
+    let savedName = '';
+    try { savedName = sanitizeName(localStorage.getItem('echo_1v1_player_name') || ''); } catch {}
     this.pvp = {
       inRoom: false,
       connected: false,
       role: null,
       roomCode: '',
+      myName: savedName,
+      friendName: 'Friend',
       round: 1,
       myWins: 0,
       friendWins: 0,
@@ -51,6 +55,9 @@ class Echo1v1Game {
       remoteTarget: null,
       roundEnded: false,
     };
+    if (this.hud.el.inputPlayerName) {
+      this.hud.el.inputPlayerName.value = savedName;
+    }
     this.p2p = this._createP2PClient();
 
     // Game phase: 'menu' | 'waiting_pvp' | 'countdown' | 'playing' | 'round_over'
@@ -96,6 +103,7 @@ class Echo1v1Game {
         this.pvp.connected = true;
         this.pvp.role = role;
         this.pvp.roomCode = code;
+        this.pvp.friendName = 'Friend';
         this.pvp.round = 1;
         this.pvp.myWins = 0;
         this.pvp.friendWins = 0;
@@ -104,11 +112,14 @@ class Echo1v1Game {
         this.pvp.remoteTarget = null;
         this.bot.isRemote = true;
 
+        // Immediately exchange display names with friend
+        this.p2p.send({ t: 'hello', name: this.pvp.myName || '' });
+
         const inviteUrl = role === 'host'
           ? `${window.location.origin}${window.location.pathname}?room=${encodeURIComponent(code)}`
           : '';
         this.hud.setPvpStatus(`Connected · Room ${code}`, 'connected');
-        this.hud.setPvpLobbyState({ inRoom: true, inviteUrl, connected: true });
+        this.hud.setPvpLobbyState({ inRoom: true, inviteUrl, connected: true, friendName: this.pvp.friendName });
         this.hud.showMenu(this.profile, false, this.pvp);
       },
       onPing: (ms) => {
@@ -178,10 +189,24 @@ class Echo1v1Game {
   _handleP2PMessage(msg) {
     if (this.mode !== 'pvp' || !this.pvp.connected) return;
 
+    if (msg.t === 'hello') {
+      const clean = sanitizeName(msg.name);
+      this.pvp.friendName = clean || 'Friend';
+      this.hud.setPvpStatus(`Connected with ${this.pvp.friendName} · ${this.pvp.roomCode}`, 'connected');
+      if (this.phase === 'menu') {
+        this.hud.showMenu(this.profile, this.hasActiveRound, this.pvp);
+      } else if (this.phase === 'round_over') {
+        this.hud.updatePvpReadyStatus(this.pvp.myReady, this.pvp.friendReady, this.pvp.friendName);
+      } else if (this.phase === 'waiting_pvp') {
+        this.hud.setCountdown(`WAITING FOR ${this.pvp.friendName.toUpperCase()}...`);
+      }
+      return;
+    }
+
     if (msg.t === 'ready') {
       this.pvp.friendReady = Boolean(msg.v);
       if (this.phase === 'round_over') {
-        this.hud.updatePvpReadyStatus(this.pvp.myReady, this.pvp.friendReady);
+        this.hud.updatePvpReadyStatus(this.pvp.myReady, this.pvp.friendReady, this.pvp.friendName);
       }
       if (this.pvp.role === 'host' && this.pvp.myReady && this.pvp.friendReady) {
         this._hostStartPvpRound();
@@ -274,9 +299,9 @@ class Echo1v1Game {
       // Lock into arena and wait for friend to click Ready
       this.phase = 'waiting_pvp';
       this.hud.hideOverlays();
-      this.hud.setCountdown('WAITING FOR FRIEND...');
+      this.hud.setCountdown(`WAITING FOR ${(this.pvp.friendName || 'FRIEND').toUpperCase()}...`);
       this._requestLock();
-      this.hud.updatePvpReadyStatus(this.pvp.myReady, this.pvp.friendReady);
+      this.hud.updatePvpReadyStatus(this.pvp.myReady, this.pvp.friendReady, this.pvp.friendName);
     }
   }
 
@@ -445,6 +470,16 @@ class Echo1v1Game {
       this.roundNumber = 1;
       if (this.mode === 'bot') this.hasActiveRound = false;
       this.hud.showMenu(this.profile, false, this.pvp);
+    });
+
+    // PvP Name Input (saves locally & syncs live to friend if connected)
+    this.hud.el.inputPlayerName?.addEventListener('input', (e) => {
+      const clean = sanitizeName(e.target.value);
+      this.pvp.myName = clean;
+      try { localStorage.setItem('echo_1v1_player_name', clean); } catch {}
+      if (this.mode === 'pvp' && this.pvp.connected) {
+        this.p2p.send({ t: 'hello', name: clean });
+      }
     });
 
     // PvP Room Buttons
@@ -785,6 +820,8 @@ class Echo1v1Game {
     const pvpHudInfo = this.mode === 'pvp' && this.pvp.connected
       ? {
           active: true,
+          myName: this.pvp.myName || 'YOU',
+          friendName: this.pvp.friendName || 'FRIEND',
           myWins: this.pvp.myWins,
           friendWins: this.pvp.friendWins,
           round: this.pvp.round,
@@ -799,6 +836,9 @@ class Echo1v1Game {
 
 function r2(n) { return Math.round(n * 100) / 100; }
 function r3(n) { return Math.round(n * 1000) / 1000; }
+function sanitizeName(raw) {
+  return String(raw || '').replace(/[^\w .\-]/g, '').trim().slice(0, 16);
+}
 
 window.addEventListener('DOMContentLoaded', () => {
   window.__echoGame = new Echo1v1Game();

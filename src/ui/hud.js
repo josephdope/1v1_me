@@ -8,6 +8,7 @@ export class HUDController {
     this.el = {
       scoreYou: document.getElementById('score-you'),
       scoreBot: document.getElementById('score-bot'),
+      youScoreLabel: document.getElementById('you-score-label'),
       oppScoreLabel: document.getElementById('opp-score-label'),
       oppStripLabel: document.getElementById('opp-strip-label'),
       roundTitle: document.getElementById('round-title'),
@@ -58,6 +59,7 @@ export class HUDController {
       btnJoinPvp: document.getElementById('btn-join-pvp'),
       btnCopyLink: document.getElementById('btn-copy-link'),
       btnLeavePvp: document.getElementById('btn-leave-pvp'),
+      inputPlayerName: document.getElementById('input-player-name'),
       inputRoomCode: document.getElementById('input-room-code'),
       inputInviteUrl: document.getElementById('input-invite-url'),
 
@@ -121,7 +123,7 @@ export class HUDController {
     this.el.pvpStatus.className = `pvp-status ${tone}`.trim();
   }
 
-  setPvpLobbyState({ inRoom, inviteUrl, connected }) {
+  setPvpLobbyState({ inRoom, inviteUrl, connected, friendName = 'FRIEND' }) {
     this.el.pvpLobbyControls.classList.toggle('hidden', inRoom);
     this.el.pvpInviteRow.classList.toggle('hidden', !inRoom);
     if (inviteUrl) {
@@ -133,7 +135,7 @@ export class HUDController {
       this.el.btnCopyLink.classList.add('hidden');
     }
     if (connected) {
-      this.el.btnPlay.textContent = 'FRIEND CONNECTED · READY UP & FIGHT';
+      this.el.btnPlay.textContent = `READY UP & FIGHT ${friendName.toUpperCase()}`;
     }
   }
 
@@ -174,14 +176,18 @@ export class HUDController {
 
     // Scoreboard & Mode labels (dirty-checked to avoid unnecessary DOM layout writes)
     if (pvpInfo && pvpInfo.active) {
+      const myLbl = (pvpInfo.myName || 'YOU').toUpperCase();
+      const friendLbl = (pvpInfo.friendName || 'FRIEND').toUpperCase();
+      this._setText('youLbl', this.el.youScoreLabel, myLbl);
       this._setText('scoreYou', this.el.scoreYou, String(pvpInfo.myWins));
       this._setText('scoreBot', this.el.scoreBot, String(pvpInfo.friendWins));
-      this._setText('oppLbl', this.el.oppScoreLabel, 'FRIEND');
-      this._setText('oppStripLbl', this.el.oppStripLabel, 'FRIEND');
+      this._setText('oppLbl', this.el.oppScoreLabel, friendLbl);
+      this._setText('oppStripLbl', this.el.oppStripLabel, friendLbl);
       this._setText('roundTitle', this.el.roundTitle, `DUEL ROUND ${pvpInfo.round}`);
       this._setText('botGen', this.el.botGenPill, `LIVE 1v1 · ${pvpInfo.roomCode}`);
       this._setText('botIntent', this.el.botIntentPill, pvpInfo.statusText);
     } else {
+      this._setText('youLbl', this.el.youScoreLabel, 'YOU');
       this._setText('scoreYou', this.el.scoreYou, String(profile.playerWins));
       this._setText('scoreBot', this.el.scoreBot, String(profile.botWins));
       this._setText('oppLbl', this.el.oppScoreLabel, 'ECHO');
@@ -261,7 +267,8 @@ export class HUDController {
     this.el.roundOverlay.classList.add('hidden');
     this.el.menuOverlay.classList.remove('hidden');
     if (pvpInfo && pvpInfo.connected) {
-      this.el.btnPlay.textContent = isPaused ? 'RESUME 1v1 DUEL' : 'READY UP & FIGHT FRIEND';
+      const opp = (pvpInfo.friendName || 'FRIEND').toUpperCase();
+      this.el.btnPlay.textContent = isPaused ? `RESUME 1v1 vs ${opp}` : `READY UP & FIGHT ${opp}`;
     } else {
       this.el.btnPlay.textContent = isPaused
         ? 'RESUME DUEL'
@@ -346,10 +353,13 @@ export class HUDController {
     this.el.roBotColumns.classList.add('hidden');
     this.el.roPvpPanel.classList.remove('hidden');
 
+    const myName = (pvpState.myName || 'YOU').toUpperCase();
+    const friendName = (pvpState.friendName || 'FRIEND').toUpperCase();
+
     this.el.roSubtitle.textContent = `LIVE 1v1 · ROUND ${pvpRound} COMPLETE · ${metrics.duration.toFixed(1)}s`;
-    this.el.roWinner.textContent = playerWon ? 'YOU WON THE DUEL' : 'FRIEND ELIMINATED YOU';
+    this.el.roWinner.textContent = playerWon ? `${myName} WON THE DUEL` : `${friendName} ELIMINATED YOU`;
     this.el.roWinner.style.color = playerWon ? '#38bdf8' : '#ff5a36';
-    this.el.roGenBadge.textContent = `SCORE · YOU ${pvpState.myWins} – ${pvpState.friendWins} FRIEND`;
+    this.el.roGenBadge.textContent = `${myName} ${pvpState.myWins} – ${pvpState.friendWins} ${friendName}`;
 
     const accPct = metrics.accuracy !== null ? `${Math.round(metrics.accuracy * 100)}%` : '—';
     const hsPct = metrics.headshotRate !== null ? `${Math.round(metrics.headshotRate * 100)}%` : '—';
@@ -364,16 +374,17 @@ export class HUDController {
       .map((s) => `<div class="stat-chip"><div class="s-val">${s.val}</div><div class="s-lbl">${s.lbl}</div></div>`)
       .join('');
 
-    this.updatePvpReadyStatus(pvpState.myReady, pvpState.friendReady);
+    this.updatePvpReadyStatus(pvpState.myReady, pvpState.friendReady, pvpState.friendName);
     this.el.btnOpenMenu.textContent = 'Menu / Leave Room';
   }
 
-  updatePvpReadyStatus(myReady, friendReady) {
+  updatePvpReadyStatus(myReady, friendReady, friendName = 'your friend') {
+    const opp = friendName || 'your friend';
     if (myReady && !friendReady) {
-      this.el.roPvpStatus.textContent = 'You are READY! Waiting for your friend to click Ready...';
-      this.el.btnNextRound.textContent = 'WAITING FOR FRIEND...';
+      this.el.roPvpStatus.textContent = `You are READY! Waiting for ${opp} to click Ready...`;
+      this.el.btnNextRound.textContent = `WAITING FOR ${opp.toUpperCase()}...`;
     } else if (!myReady && friendReady) {
-      this.el.roPvpStatus.textContent = 'Your friend is READY! Click below (or press Space) to start next round.';
+      this.el.roPvpStatus.textContent = `${opp} is READY! Click below (or press Space) to start next round.`;
       this.el.btnNextRound.textContent = 'READY FOR NEXT ROUND (SPACE)';
     } else {
       this.el.roPvpStatus.textContent = 'Spawn sides will swap next round. Click Ready (or press Space) to lock in.';

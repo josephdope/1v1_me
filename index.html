@@ -20,7 +20,7 @@
     <!-- Top Scoreboard & Bot Generation -->
     <div id="top-bar">
       <div class="score-box you">
-        <span class="score-label">YOU</span>
+        <span class="score-label" id="you-score-label">YOU</span>
         <span class="score-val" id="score-you">0</span>
       </div>
       <div class="round-center">
@@ -152,6 +152,11 @@
         <div class="pvp-header">
           <h3>Duel a Friend (Live P2P Link)</h3>
           <span id="pvp-status" class="pvp-status">Solo Mode · vs Echo Bot</span>
+        </div>
+
+        <div class="pvp-name-row">
+          <label for="input-player-name">Your Display Name</label>
+          <input id="input-player-name" type="text" placeholder="Enter your name (e.g. Joe)" maxlength="16" autocomplete="off" />
         </div>
 
         <div id="pvp-lobby-controls" class="pvp-row">

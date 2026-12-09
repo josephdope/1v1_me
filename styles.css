@@ -486,6 +486,33 @@ kbd {
 .pvp-status.connected { color: #4ade80; background: rgba(74, 222, 128, 0.14); }
 .pvp-status.error { color: #fb7185; background: rgba(244, 63, 94, 0.16); }
 
+.pvp-name-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.pvp-name-row label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.pvp-name-row input {
+  flex: 1;
+  max-width: 240px;
+  background: rgba(15, 23, 38, 0.95);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 7px 10px;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 700;
+  user-select: text;
+}
+
 .pvp-row {
   display: flex;
   align-items: center;
