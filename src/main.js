@@ -73,6 +73,8 @@ class Echo1v1Game {
       remoteTarget: null,
       remoteBotTargets: [null, null],
       roundEnded: false,
+      coopStats: null,
+      lastBotHitGuest: 0,
     };
     if (this.hud.el.inputPlayerName) {
       this.hud.el.inputPlayerName.value = savedName;
@@ -188,6 +190,7 @@ class Echo1v1Game {
         this.pvp.friendReady = false;
         this.pvp.remoteTarget = null;
         this.pvp.remoteBotTargets = [null, null];
+        this.pvp.coopStats = this._createFreshCoopMatchStats();
         this.bot.isRemote = true;
 
         // Immediately exchange display names + protocol version + saved Echo Bot DNA
@@ -272,6 +275,7 @@ class Echo1v1Game {
       this.pvp.friendWins = 0;
       this.pvp.myReady = false;
       this.pvp.friendReady = false;
+      this.pvp.coopStats = this._createFreshCoopMatchStats();
       this.hasActiveRound = false;
       if (!fromRemote) {
         this.p2p.send({ t: 'mode', mode: cleanMode });
@@ -480,6 +484,14 @@ class Echo1v1Game {
       }, false, this.mode === 'coop' ? 'teammate' : 0);
 
       if (this.mode === 'coop' && this.pvp.role === 'host') {
+        const guestStat = this.pvp.coopStats?.guest;
+        if (guestStat) {
+          guestStat.shotsFired += 1;
+          if (msg.hit) {
+            guestStat.shotsHit += 1;
+            if (msg.hs) guestStat.headshots += 1;
+          }
+        }
         // Apply Guest's shot damage to Host-authoritative Echo Bot!
         if (msg.hit && (msg.hitBot === 0 || msg.hitBot === 1) && this.phase === 'playing' && !this.pvp.roundEnded) {
           const targetBot = this.coopBots[msg.hitBot];
@@ -496,7 +508,17 @@ class Echo1v1Game {
               targetBot.hp = Math.max(0, targetBot.hp - dmg);
             }
             targetBot.lastHitTime = performance.now() * 0.001;
-            if (targetBot.hp <= 0) targetBot.alive = false;
+            if (guestStat) {
+              guestStat.damage += dmg;
+              guestStat.totalDamage += dmg;
+            }
+            if (targetBot.hp <= 0) {
+              targetBot.alive = false;
+              if (guestStat) {
+                guestStat.kills += 1;
+                guestStat.totalKills += 1;
+              }
+            }
           }
         }
       } else if (this.mode === 'pvp') {
@@ -509,17 +531,23 @@ class Echo1v1Game {
     }
 
     if (msg.t === 'down' && this.mode === 'coop' && this.pvp.role === 'host') {
-      if (msg.round === this.pvp.round) {
+      if (msg.round === this.pvp.round && this.teammate.alive) {
         this.teammate.alive = false;
         this.teammate.hp = 0;
         this.teammate.shield = 0;
+        const killerKey = this.pvp.lastBotHitGuest === 1 ? 'bot1' : 'bot0';
+        const killerStat = this.pvp.coopStats?.[killerKey];
+        if (killerStat) {
+          killerStat.kills += 1;
+          killerStat.totalKills += 1;
+        }
       }
       return;
     }
 
     if (msg.t === 'coop_end' && this.mode === 'coop') {
       if (msg.round === this.pvp.round && !this.pvp.roundEnded) {
-        this._finishCoopRound(Boolean(msg.humansWon));
+        this._finishCoopRound(Boolean(msg.humansWon), msg.scoreboard || []);
       }
       return;
     }
@@ -657,6 +685,7 @@ class Echo1v1Game {
     this.coopBots[1].isRemote = botsAreRemote;
 
     if (this.pvp.role === 'host') {
+      this._resetCoopRoundCounters();
       this.coopBrains[0].setProfile(this.profile);
       this.coopBrains[1].setProfile(this.friendProfile);
       this.coopBrains[0].reset();
@@ -713,7 +742,42 @@ class Echo1v1Game {
     this.hud.showPvpRoundSummary(completedRound, playerWon, metrics, this.pvp);
   }
 
-  _finishCoopRound(humansWon) {
+  _createFreshCoopMatchStats() {
+    const empty = () => ({
+      damage: 0, kills: 0, shotsFired: 0, shotsHit: 0, headshots: 0,
+      totalDamage: 0, totalKills: 0,
+    });
+    return { host: empty(), guest: empty(), bot0: empty(), bot1: empty() };
+  }
+
+  _resetCoopRoundCounters() {
+    if (!this.pvp.coopStats) this.pvp.coopStats = this._createFreshCoopMatchStats();
+    for (const k of ['host', 'guest', 'bot0', 'bot1']) {
+      const s = this.pvp.coopStats[k];
+      s.damage = 0;
+      s.kills = 0;
+      s.shotsFired = 0;
+      s.shotsHit = 0;
+      s.headshots = 0;
+    }
+    this.pvp.lastBotHitGuest = 0;
+  }
+
+  _buildCoopScoreboard(viewerRole) {
+    if (!this.pvp.coopStats) return [];
+    const st = this.pvp.coopStats;
+    const hostName = (this.pvp.myName || 'HOST').toUpperCase();
+    const guestName = (this.pvp.friendName || 'FRIEND').toUpperCase();
+    const botNames = this._getOnlineBotNames();
+    return [
+      { id: 'host', name: hostName, team: 'humans', isYou: viewerRole === 'host', ...st.host },
+      { id: 'guest', name: guestName, team: 'humans', isYou: viewerRole === 'guest', ...st.guest },
+      { id: 'bot0', name: botNames[0], team: 'bots', isYou: false, ...st.bot0 },
+      { id: 'bot1', name: botNames[1], team: 'bots', isYou: false, ...st.bot1 },
+    ];
+  }
+
+  _finishCoopRound(humansWon, remoteScoreboard = null) {
     if (this.pvp.roundEnded) return;
     this.pvp.roundEnded = true;
     this.phase = 'round_over';
@@ -738,12 +802,15 @@ class Echo1v1Game {
     const insights = updateProfileFromRound(this.profile, metrics, humansWon);
     this.roundNumber = this.profile.roundsLearned + 1;
 
-    // Guest syncs their updated DNA back to Host so Guest's Echo Bot evolves next round!
     if (this.pvp.role === 'guest') {
       this.p2p.send({ t: 'dna', dna: packProfileForSync(this.profile) });
     }
 
-    this.hud.showCoopRoundSummary(completedRound, humansWon, metrics, this.profile, insights, this.pvp);
+    const scoreboard = remoteScoreboard
+      ? remoteScoreboard.map((r) => ({ ...r, isYou: r.id === this.pvp.role }))
+      : this._buildCoopScoreboard(this.pvp.role);
+
+    this.hud.showCoopRoundSummary(completedRound, humansWon, metrics, this.profile, insights, this.pvp, scoreboard);
   }
 
   _bindEvents() {
@@ -1059,6 +1126,22 @@ class Echo1v1Game {
             this.hud.spawnDamageNumber(screenPos, info.damage, info);
           }
 
+          // Track Host's own 2v2 Co-op scoreboard stats
+          if (this.mode === 'coop' && this.pvp.role === 'host' && this.pvp.coopStats) {
+            const hs = this.pvp.coopStats.host;
+            hs.shotsFired += 1;
+            if (info.hit) {
+              hs.shotsHit += 1;
+              hs.damage += info.damage;
+              hs.totalDamage += info.damage;
+              if (info.isHeadshot) hs.headshots += 1;
+              if (info.target && !info.target.alive) {
+                hs.kills += 1;
+                hs.totalKills += 1;
+              }
+            }
+          }
+
           if ((this.mode === 'pvp' || this.mode === 'coop') && this.pvp.connected) {
             const hitBot = this.mode === 'coop' && info.hit
               ? (info.target?.id === 'bot1' ? 1 : 0)
@@ -1087,6 +1170,21 @@ class Echo1v1Game {
             }
           }
           if (this.mode === 'coop' && this.pvp.role === 'host' && this.pvp.connected) {
+            const bStat = this.pvp.coopStats?.[botRigIdx === 1 ? 'bot1' : 'bot0'];
+            if (bStat) {
+              bStat.shotsFired += 1;
+              if (info.hit) {
+                bStat.shotsHit += 1;
+                bStat.damage += info.damage;
+                bStat.totalDamage += info.damage;
+                if (info.isHeadshot) bStat.headshots += 1;
+                if (hitHost && !this.player.alive) {
+                  bStat.kills += 1;
+                  bStat.totalKills += 1;
+                }
+                if (hitGuest) this.pvp.lastBotHitGuest = botRigIdx;
+              }
+            }
             this.p2p.send({
               t: 'bshot',
               i: botRigIdx,
@@ -1270,13 +1368,15 @@ class Echo1v1Game {
         this._sendCoopBotsStateTick(dt);
 
         if (!this.coopBots[0].alive && !this.coopBots[1].alive) {
-          this.p2p.send({ t: 'coop_end', humansWon: true, round: this.pvp.round });
-          this._finishCoopRound(true);
+          const scoreboard = this._buildCoopScoreboard('host');
+          this.p2p.send({ t: 'coop_end', humansWon: true, round: this.pvp.round, scoreboard });
+          this._finishCoopRound(true, scoreboard);
           return;
         }
         if (!this.player.alive && !this.teammate.alive) {
-          this.p2p.send({ t: 'coop_end', humansWon: false, round: this.pvp.round });
-          this._finishCoopRound(false);
+          const scoreboard = this._buildCoopScoreboard('host');
+          this.p2p.send({ t: 'coop_end', humansWon: false, round: this.pvp.round, scoreboard });
+          this._finishCoopRound(false, scoreboard);
           return;
         }
       } else {

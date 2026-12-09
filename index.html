@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209c" />
+  <link rel="stylesheet" href="./styles.css?v=20261209d" />
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
@@ -249,6 +249,24 @@
 
       <div class="round-stats-row" id="ro-stats"></div>
 
+      <div class="panel hidden" id="ro-coop-scoreboard" style="margin-bottom: 14px;">
+        <h3>2v2 Co-op Match Scoreboard (All Players &amp; Echo Bots)</h3>
+        <table class="coop-table">
+          <thead>
+            <tr>
+              <th>Combatant</th>
+              <th>Round Dmg</th>
+              <th>Kills</th>
+              <th>Acc %</th>
+              <th>HS</th>
+              <th>Match Dmg</th>
+              <th>Match Kills</th>
+            </tr>
+          </thead>
+          <tbody id="ro-coop-tbody"></tbody>
+        </table>
+      </div>
+
       <div class="round-columns" id="ro-bot-columns">
         <div class="panel">
           <h3>What Echo Bot Just Learned From You</h3>
@@ -272,7 +290,7 @@
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209c"></script>
-  <script type="module" src="./src/main.js?v=20261209c"></script>
+  <script src="./vendor/peerjs.min.js?v=20261209d"></script>
+  <script type="module" src="./src/main.js?v=20261209d"></script>
 </body>
 </html>

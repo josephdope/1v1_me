@@ -91,6 +91,8 @@ export class HUDController {
       roInsights: document.getElementById('ro-insights'),
       roDnaBars: document.getElementById('ro-dna-bars'),
       roBotColumns: document.getElementById('ro-bot-columns'),
+      roCoopScoreboard: document.getElementById('ro-coop-scoreboard'),
+      roCoopTbody: document.getElementById('ro-coop-tbody'),
       roPvpPanel: document.getElementById('ro-pvp-panel'),
       roPvpStatus: document.getElementById('ro-pvp-status'),
     };
@@ -436,6 +438,7 @@ export class HUDController {
     this.el.menuOverlay.classList.add('hidden');
     this.el.roundOverlay.classList.remove('hidden');
     this.el.roBotColumns.classList.remove('hidden');
+    this.el.roCoopScoreboard?.classList.add('hidden');
     this.el.roPvpPanel.classList.add('hidden');
     this.el.btnNextRound.textContent = 'FIGHT NEXT ROUND (SPACE)';
     this.el.btnOpenMenu.textContent = 'Settings / Reset DNA';
@@ -497,6 +500,7 @@ export class HUDController {
     this.el.menuOverlay.classList.add('hidden');
     this.el.roundOverlay.classList.remove('hidden');
     this.el.roBotColumns.classList.add('hidden');
+    this.el.roCoopScoreboard?.classList.add('hidden');
     this.el.roPvpPanel.classList.remove('hidden');
 
     const myName = (pvpState.myName || 'YOU').toUpperCase();
@@ -524,14 +528,47 @@ export class HUDController {
     this.el.btnOpenMenu.textContent = 'Menu / Leave Room';
   }
 
-  showCoopRoundSummary(coopRound, humansWon, metrics, profile, insights, pvpState) {
-    // Reuse the Echo Bot adaptation layout + show Team Co-op score & Ready status!
+  showCoopRoundSummary(coopRound, humansWon, metrics, profile, insights, pvpState, scoreboard = []) {
+    // Reuse the Echo Bot adaptation layout + show full 4-combatant scoreboard & Ready status!
     this.showRoundSummary(coopRound, humansWon, metrics, profile, insights);
     this.el.roPvpPanel.classList.remove('hidden');
 
+    if (this.el.roCoopScoreboard && this.el.roCoopTbody && scoreboard.length > 0) {
+      this.el.roCoopScoreboard.classList.remove('hidden');
+      this.el.roCoopTbody.textContent = '';
+      for (const row of scoreboard) {
+        const tr = document.createElement('tr');
+        tr.className = `team-${row.team}${row.isYou ? ' is-you' : ''}`;
+
+        const tdName = document.createElement('td');
+        tdName.textContent = row.name;
+        const pill = document.createElement('span');
+        pill.className = `team-pill ${row.team}`;
+        pill.textContent = row.team === 'humans' ? 'BLUE' : 'RED';
+        tdName.appendChild(pill);
+
+        const accText = row.shotsFired > 0 ? `${Math.round((row.shotsHit / row.shotsFired) * 100)}%` : '—';
+        const vals = [
+          String(row.damage),
+          String(row.kills),
+          accText,
+          String(row.headshots),
+          String(row.totalDamage),
+          String(row.totalKills),
+        ];
+        tr.appendChild(tdName);
+        for (const v of vals) {
+          const td = document.createElement('td');
+          td.textContent = v;
+          tr.appendChild(td);
+        }
+        this.el.roCoopTbody.appendChild(tr);
+      }
+    }
+
     this.el.roSubtitle.textContent = `2v2 CO-OP · ROUND ${coopRound} COMPLETE · ${metrics.duration.toFixed(1)}s`;
     this.el.roWinner.textContent = humansWon ? 'TEAM HUMANS WON THE ROUND' : 'ECHO BOTS WON THE ROUND';
-    this.el.roWinner.style.color = humansWon ? '#4ade80' : '#ff5a36';
+    this.el.roWinner.style.color = humansWon ? '#38bdf8' : '#ff5a36';
     this.el.roGenBadge.textContent = `TEAM ${pvpState.myWins} – ${pvpState.friendWins} ECHOES · GEN ${profile.generation}`;
 
     this.updatePvpReadyStatus(pvpState.myReady, pvpState.friendReady, pvpState.friendName);
