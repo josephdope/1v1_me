@@ -381,15 +381,16 @@ export function raycastArena(arena, origin, dir, maxDist = 100) {
  */
 export function raycastFighter(origin, dir, target, maxDist = 100) {
   const height = target.currentHeight;
-  const r = PHYSICS.PLAYER_RADIUS * 1.05; // Generous FPS hitreg feel
+  const r = PHYSICS.PLAYER_RADIUS * 1.02;
   const headCenter = {
     x: target.pos.x,
     y: target.pos.y + height - 0.19,
     z: target.pos.z,
   };
-  const headR = PHYSICS.HEAD_RADIUS * 1.12;
+  // Matches the visual 0.34x0.34x0.36 helmet silhouette cleanly (standing, crouching, sliding)
+  const headR = 0.235;
 
-  // 1. Test Head Sphere first (rewards precision!)
+  // 1. Test Head Sphere first
   const hx = origin.x - headCenter.x;
   const hy = origin.y - headCenter.y;
   const hz = origin.z - headCenter.z;
@@ -402,8 +403,8 @@ export function raycastFighter(origin, dir, target, maxDist = 100) {
     if (t > 0.1 && t < maxDist) headT = t;
   }
 
-  // 2. Test Body Cylinder (from pos.y to pos.y + height - 0.25)
-  const bodyTop = target.pos.y + height - 0.12;
+  // 2. Test Body Cylinder strictly below neck/head (never blocks front-on headshots)
+  const bodyTop = target.pos.y + Math.max(0.45, height - 0.35);
   const bodyBot = target.pos.y + 0.05;
   const ox = origin.x - target.pos.x;
   const oz = origin.z - target.pos.z;
@@ -424,7 +425,7 @@ export function raycastFighter(origin, dir, target, maxDist = 100) {
     }
   }
 
-  if (headT < Infinity && headT <= bodyT + 0.15) {
+  if (headT < Infinity && headT <= bodyT + 0.35) {
     return {
       dist: headT,
       isHead: true,

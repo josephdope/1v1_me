@@ -245,7 +245,7 @@ export class HUDController {
       this._cache.chGap = gapKey;
       this.el.crosshair.style.setProperty('--gap', gapKey);
     }
-    const chOp = player.adsBlend > 0.75 ? '0.45' : '0.95';
+    const chOp = player.adsBlend > 0.75 ? '0.88' : '0.95';
     if (this._cache.chOp !== chOp) {
       this._cache.chOp = chOp;
       this.el.crosshair.style.opacity = chOp;

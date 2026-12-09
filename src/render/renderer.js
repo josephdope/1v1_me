@@ -269,14 +269,15 @@ export class ArenaRenderer {
     padR.position.set(0.36, 0.52, 0);
     this.botUpper.add(padL, padR);
 
+    // Head + Glowing Visor (attached directly to botGroup so its 3D center
+    // matches the exact headshot hitbox y = currentHeight - 0.19 in all stances)
     this.botHead = new THREE.Group();
-    this.botHead.position.y = 0.84;
+    this.botHead.position.y = 1.61;
     const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.36), armorMat);
     helmet.castShadow = true;
     const visor = new THREE.Mesh(new THREE.BoxGeometry(0.30, 0.11, 0.08), this.botVisorMat);
     visor.position.set(0, 0.02, -0.17);
     this.botHead.add(helmet, visor);
-    this.botUpper.add(this.botHead);
 
     const gunMat = new THREE.MeshLambertMaterial({ color: 0x111827 });
     this.botGun = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.62), gunMat);
@@ -292,7 +293,7 @@ export class ArenaRenderer {
     this.botMuzzleFlashMesh.visible = false;
     this.botUpper.add(this.botMuzzleFlashMesh);
 
-    this.botGroup.add(this.botLegL, this.botLegR, this.botUpper);
+    this.botGroup.add(this.botLegL, this.botLegR, this.botUpper, this.botHead);
     this.scene.add(this.botGroup);
   }
 
@@ -320,11 +321,6 @@ export class ArenaRenderer {
     opticFrameL.position.set(-0.032, 0.096, 0.04);
     const opticFrameR = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.055, 0.06), bodyMat);
     opticFrameR.position.set(0.032, 0.096, 0.04);
-    const opticDot = new THREE.Mesh(
-      new THREE.SphereGeometry(0.0045, 6, 6),
-      new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
-    );
-    opticDot.position.set(0, 0.096, 0.04);
 
     // Lightweight emissive muzzle flash mesh (replaces PointLight!)
     this.vmFlashMesh = new THREE.Mesh(
@@ -334,7 +330,7 @@ export class ArenaRenderer {
     this.vmFlashMesh.position.set(0, 0.02, -0.49);
     this.vmFlashMesh.visible = false;
 
-    this.vmRoot.add(this.vmReceiver, this.vmBarrel, mag, rail, opticFrameL, opticFrameR, opticDot, this.vmFlashMesh);
+    this.vmRoot.add(this.vmReceiver, this.vmBarrel, mag, rail, opticFrameL, opticFrameR, this.vmFlashMesh);
   }
 
   /**
@@ -518,8 +514,15 @@ export class ArenaRenderer {
       this.botGroup.rotation.y = bot.yaw;
 
       const crouchScale = bot.currentHeight / 1.8;
-      this.botUpper.position.y = 0.72 * crouchScale;
-      this.botUpper.rotation.x = bot.sliding ? 0.35 : (bot.crouching ? 0.12 : 0);
+      // Align torso & legs strictly below the neck, and lock head to exact hitbox height
+      this.botLegL.scale.y = crouchScale;
+      this.botLegR.scale.y = crouchScale;
+      this.botLegL.position.y = 0.36 * crouchScale;
+      this.botLegR.position.y = 0.36 * crouchScale;
+      this.botUpper.scale.y = Math.max(0.65, crouchScale);
+      this.botUpper.position.y = Math.max(0.28, bot.currentHeight - 0.36 - 0.64 * this.botUpper.scale.y);
+      this.botUpper.rotation.x = bot.sliding ? 0.28 : (bot.crouching ? 0.08 : 0);
+      this.botHead.position.y = bot.currentHeight - 0.19;
       this.botHead.rotation.x = bot.pitch * 0.6;
 
       const botSpeed = Math.hypot(bot.vel.x, bot.vel.z);
