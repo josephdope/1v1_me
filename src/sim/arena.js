@@ -305,19 +305,73 @@ export function resolveArenaCollisions(arena, pos, vel, radius, height) {
     wallNormal = { x: 0, y: 0, z: -1 };
   }
 
-  // 2. Ramps (walkable slopes + side walls)
+  // 2. Ramps (solid wedges: walkable sloped top + solid vertical side & back walls)
   for (let i = 0; i < arena.ramps.length; i++) {
     const ramp = arena.ramps[i];
-    const sample = sampleRamp(ramp, pos.x, pos.z, radius * 0.35);
-    if (sample) {
-      if (pos.y <= sample.y + 0.14 && pos.y >= sample.y - 0.65 && vel.y <= 1.5) {
-        pos.y = sample.y;
+    if (pos.y >= ramp.height + 0.16) continue;
+
+    // Closest point on ramp XZ footprint to player cylinder center
+    const closestX = Math.max(ramp.minX, Math.min(ramp.maxX, pos.x));
+    const closestZ = Math.max(ramp.minZ, Math.min(ramp.maxZ, pos.z));
+    const dx = pos.x - closestX;
+    const dz = pos.z - closestZ;
+    const distSq = dx * dx + dz * dz;
+
+    if (distSq >= radius * radius) continue;
+
+    const sample = sampleRamp(ramp, closestX, closestZ, 0);
+    if (!sample) continue;
+    const surfY = sample.y;
+
+    // Player is cleanly above the slope surface at this contact point
+    if (pos.y > surfY + 0.16) continue;
+
+    const centerInside =
+      pos.x >= ramp.minX && pos.x <= ramp.maxX &&
+      pos.z >= ramp.minZ && pos.z <= ramp.maxZ;
+
+    // Determine whether player should walk/land on the slope OR collide with the solid side/back wall
+    const topDelta = surfY - pos.y;
+    const canStepOnTop =
+      (centerInside && pos.y >= surfY - 0.85) ||
+      topDelta <= PHYSICS.STEP_HEIGHT + 0.08;
+
+    if (canStepOnTop) {
+      if (vel.y <= 1.6 || pos.y < surfY - 0.02) {
+        pos.y = surfY;
         if (vel.y < 0) vel.y = 0;
         grounded = true;
         groundNormal.x = sample.nx;
         groundNormal.y = sample.ny;
         groundNormal.z = sample.nz;
       }
+      continue;
+    }
+
+    // Solid vertical side wall or back wall push-out
+    if (distSq > 1e-8) {
+      const dist = Math.sqrt(distSq);
+      const nx = dx / dist;
+      const nz = dz / dist;
+      const pen = radius - dist;
+      pos.x += nx * pen;
+      pos.z += nz * pen;
+      const vn = vel.x * nx + vel.z * nz;
+      if (vn < 0) {
+        vel.x -= vn * nx;
+        vel.z -= vn * nz;
+      }
+      if (surfY >= 1.2) {
+        wallNormal = { x: nx, y: 0, z: nz };
+      }
+    } else {
+      // Safety net: if center somehow ended up deep inside wedge, pop cleanly onto top surface
+      pos.y = surfY;
+      if (vel.y < 0) vel.y = 0;
+      grounded = true;
+      groundNormal.x = sample.nx;
+      groundNormal.y = sample.ny;
+      groundNormal.z = sample.nz;
     }
   }
 
@@ -472,6 +526,83 @@ function intersectRayAABB(ox, oy, oz, dx, dy, dz, b) {
 }
 
 /**
+ * Exact ray vs solid ramp wedge intersection (AABB clipped by the sloped top plane).
+ */
+function intersectRayRamp(ox, oy, oz, dx, dy, dz, r) {
+  let tmin = -Infinity;
+  let tmax = Infinity;
+
+  if (Math.abs(dx) > 1e-8) {
+    let tx1 = (r.minX - ox) / dx;
+    let tx2 = (r.maxX - ox) / dx;
+    if (tx1 > tx2) { const tmp = tx1; tx1 = tx2; tx2 = tmp; }
+    tmin = Math.max(tmin, tx1);
+    tmax = Math.min(tmax, tx2);
+  } else if (ox < r.minX || ox > r.maxX) {
+    return Infinity;
+  }
+
+  if (Math.abs(dy) > 1e-8) {
+    let ty1 = (0 - oy) / dy;
+    let ty2 = (r.height - oy) / dy;
+    if (ty1 > ty2) { const tmp = ty1; ty1 = ty2; ty2 = tmp; }
+    tmin = Math.max(tmin, ty1);
+    tmax = Math.min(tmax, ty2);
+  } else if (oy < 0 || oy > r.height) {
+    return Infinity;
+  }
+
+  if (Math.abs(dz) > 1e-8) {
+    let tz1 = (r.minZ - oz) / dz;
+    let tz2 = (r.maxZ - oz) / dz;
+    if (tz1 > tz2) { const tmp = tz1; tz1 = tz2; tz2 = tmp; }
+    tmin = Math.max(tmin, tz1);
+    tmax = Math.min(tmax, tz2);
+  } else if (oz < r.minZ || oz > r.maxZ) {
+    return Infinity;
+  }
+
+  if (tmax < 0 || tmin > tmax) return Infinity;
+
+  // Clip against the sloped plane: y - surfY(x, z) <= 0
+  let f0, fSlope;
+  if (r.axis === 'z') {
+    const len = r.maxZ - r.minZ;
+    const k = r.height / len;
+    if (r.highEnd === 'min') {
+      // surfY = (maxZ - z) * k
+      f0 = oy - (r.maxZ - oz) * k;
+      fSlope = dy + dz * k;
+    } else {
+      // surfY = (z - minZ) * k
+      f0 = oy - (oz - r.minZ) * k;
+      fSlope = dy - dz * k;
+    }
+  } else {
+    const len = r.maxX - r.minX;
+    const k = r.height / len;
+    if (r.highEnd === 'min') {
+      f0 = oy - (r.maxX - ox) * k;
+      fSlope = dy + dx * k;
+    } else {
+      f0 = oy - (ox - r.minX) * k;
+      fSlope = dy - dx * k;
+    }
+  }
+
+  if (Math.abs(fSlope) <= 1e-8) {
+    if (f0 > 0) return Infinity;
+  } else {
+    const tPlane = -f0 / fSlope;
+    if (fSlope > 0) tmax = Math.min(tmax, tPlane);
+    else tmin = Math.max(tmin, tPlane);
+  }
+
+  if (tmax < 0 || tmin > tmax) return Infinity;
+  return tmin >= 0 ? tmin : tmax;
+}
+
+/**
  * Raycast against arena geometry (floor, walls, boxes, ramps).
  * Returns { dist, point } or null if no hit within maxDist.
  */
@@ -513,26 +644,12 @@ export function raycastArena(arena, origin, dir, maxDist = 100) {
     }
   }
 
-  // Ramps (approximate with tight AABB + surface height march refinement)
+  // Ramps (exact analytical ray vs solid wedge intersection)
   for (let i = 0; i < arena.ramps.length; i++) {
-    const r = arena.ramps[i];
-    const box = { minX: r.minX, maxX: r.maxX, minY: 0, maxY: r.height, minZ: r.minZ, maxZ: r.maxZ };
-    const tEnter = intersectRayAABB(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, box);
-    if (tEnter < bestT) {
-      // Sample along segment inside ramp AABB
-      for (let s = 0; s <= 12; s++) {
-        const t = tEnter + s * 0.45;
-        if (t >= bestT) break;
-        const px = origin.x + dir.x * t;
-        const py = origin.y + dir.y * t;
-        const pz = origin.z + dir.z * t;
-        const samp = sampleRamp(r, px, pz, 0.02);
-        if (samp && py <= samp.y) {
-          bestT = t;
-          hit = true;
-          break;
-        }
-      }
+    const t = intersectRayRamp(origin.x, origin.y, origin.z, dir.x, dir.y, dir.z, arena.ramps[i]);
+    if (t < bestT) {
+      bestT = t;
+      hit = true;
     }
   }
 
