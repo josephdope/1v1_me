@@ -4,23 +4,25 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209o" />
+  <link rel="stylesheet" href="./styles.css?v=20261209p" />
   <script type="importmap">
   {
     "imports": {
-      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209o",
-      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209o",
-      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209o",
-      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209o",
-      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209o",
-      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209o",
-      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209o",
-      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209o",
-      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209o",
-      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209o",
-      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209o",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209o",
-      "./src/main.js": "./src/main.js?v=20261209o"
+      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209p",
+      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209p",
+      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209p",
+      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209p",
+      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209p",
+      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209p",
+      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209p",
+      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209p",
+      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209p",
+      "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209p",
+      "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209p",
+      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209p",
+      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209p",
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209p",
+      "./src/main.js": "./src/main.js?v=20261209p"
     }
   }
   </script>
@@ -420,7 +422,11 @@
           <div class="eyebrow">RANKED BY 1v1 WIN PROBABILITY · DNA POWER + DUEL ELO</div>
           <h2>ECHO BOT <span style="color: var(--cyan);">LEADERBOARD</span></h2>
         </div>
-        <button id="btn-close-leaderboard" class="btn secondary">Close</button>
+        <div class="perf-badges">
+          <span id="lb-cloud-status" class="lb-cloud-pill">Local Mode</span>
+          <button id="btn-refresh-lb" type="button" class="btn secondary compact">↻ Sync Global</button>
+          <button id="btn-close-leaderboard" class="btn secondary compact">Close</button>
+        </div>
       </div>
       <p class="subtitle" style="margin-top: 0; margin-bottom: 12px;">
         Search for any Echo Bot below to <strong>Fight 1v1</strong> yourself or <strong>Watch 1v1</strong> (your bot vs. theirs), or import a friend's Bot Code!
@@ -519,7 +525,7 @@
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209o"></script>
-  <script type="module" src="./src/main.js?v=20261209o"></script>
+  <script src="./vendor/peerjs.min.js?v=20261209p"></script>
+  <script type="module" src="./src/main.js?v=20261209p"></script>
 </body>
 </html>

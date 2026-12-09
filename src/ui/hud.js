@@ -67,6 +67,8 @@ export class HUDController {
       inputBotCode: document.getElementById('input-bot-code'),
       btnImportBotCode: document.getElementById('btn-import-bot-code'),
       lbFeedback: document.getElementById('lb-feedback'),
+      lbCloudStatus: document.getElementById('lb-cloud-status'),
+      btnRefreshLb: document.getElementById('btn-refresh-lb'),
       btnOpenLeaderboard: document.getElementById('btn-open-leaderboard'),
       btnRoLeaderboard: document.getElementById('btn-ro-leaderboard'),
       btnCloseLeaderboard: document.getElementById('btn-close-leaderboard'),
@@ -726,6 +728,12 @@ export class HUDController {
     }
   }
 
+  setLeaderboardCloudStatus(text, tone = '') {
+    if (!this.el.lbCloudStatus) return;
+    this.el.lbCloudStatus.textContent = text;
+    this.el.lbCloudStatus.className = tone ? `lb-cloud-pill ${tone}` : 'lb-cloud-pill';
+  }
+
   setLeaderboardFeedback(text, isError = false) {
     if (!this.el.lbFeedback) return;
     if (!text) {
@@ -782,8 +790,18 @@ export class HUDController {
       pill.className = `src-pill ${entry.source}`;
       pill.textContent = entry.source === 'you'
         ? (isActive ? 'ACTIVE' : 'YOURS')
-        : (entry.source === 'friend' ? 'FRIEND' : 'RIVAL');
+        : entry.source === 'friend'
+          ? 'FRIEND'
+          : entry.source === 'global'
+            ? 'GLOBAL'
+            : 'RIVAL';
       tdName.appendChild(pill);
+      if (entry.owner && entry.source !== 'rival') {
+        const sub = document.createElement('span');
+        sub.className = 'lb-owner';
+        sub.textContent = `by ${entry.owner}`;
+        tdName.appendChild(sub);
+      }
 
       const tdSync = document.createElement('td');
       tdSync.textContent = `${entry.syncPct}%`;

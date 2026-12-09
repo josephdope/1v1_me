@@ -213,7 +213,7 @@ export class BotLeaderboard {
     const byId = new Map();
     for (const r of createBenchmarkRivals()) byId.set(r.id, r);
     for (const e of saved) {
-      if (e && e.id && e.profile) {
+      if (e && e.id && e.id !== 'local_user' && e.profile) {
         e.profile.preferredWeapon = normalizeWeaponId(e.profile.preferredWeapon);
         byId.set(e.id, e);
       }
@@ -301,6 +301,52 @@ export class BotLeaderboard {
   getRankOf(id) {
     const found = this.getRankedList().find((e) => e.id === id);
     return found ? found.rank : null;
+  }
+
+  mergeCloudBots(cloudEntries, localBotIds = new Set()) {
+    if (!Array.isArray(cloudEntries)) return;
+    const localSet = localBotIds instanceof Set ? localBotIds : new Set(localBotIds);
+    for (const remote of cloudEntries) {
+      if (!remote || !remote.id || !remote.profile) continue;
+      if (remote.id.startsWith('rival_')) continue;
+      const isMine = localSet.has(remote.id);
+      const existing = this.entries.find((e) => e.id === remote.id);
+      if (existing) {
+        if (isMine) {
+          // Keep our local bot DNA authoritative, but adopt higher global duel stats if another player's bot dueled ours!
+          const remoteTotal = (remote.duelWins || 0) + (remote.duelLosses || 0);
+          const localTotal = (existing.duelWins || 0) + (existing.duelLosses || 0);
+          if (remoteTotal > localTotal) {
+            existing.duelWins = remote.duelWins;
+            existing.duelLosses = remote.duelLosses;
+            existing.elo = remote.elo;
+          }
+          existing.source = 'you';
+        } else {
+          existing.name = remote.name || existing.name;
+          existing.owner = remote.owner || existing.owner;
+          existing.profile = { ...createBaselineProfile(), ...remote.profile };
+          existing.elo = remote.elo || existing.elo;
+          existing.duelWins = remote.duelWins ?? existing.duelWins;
+          existing.duelLosses = remote.duelLosses ?? existing.duelLosses;
+          existing.updatedAt = remote.updatedAt || Date.now();
+          if (existing.source !== 'friend') existing.source = 'global';
+        }
+      } else {
+        this.entries.push({
+          id: remote.id,
+          name: remote.name || 'ECHO-BOT',
+          owner: remote.owner || 'Player',
+          source: isMine ? 'you' : 'global',
+          duelWins: remote.duelWins || 0,
+          duelLosses: remote.duelLosses || 0,
+          elo: remote.elo || 1000,
+          profile: { ...createBaselineProfile(), ...remote.profile },
+          updatedAt: remote.updatedAt || Date.now(),
+        });
+      }
+    }
+    this._save();
   }
 
   resetBotEntry(profile) {

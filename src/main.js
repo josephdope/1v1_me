@@ -6,6 +6,7 @@ import {
   createBaselineProfile,
   getActiveBotId,
   loadRegisteredBots,
+  packProfileForSync,
   resetProfileStorage,
   saveRegisteredBots,
   setActiveBotId,
@@ -13,6 +14,7 @@ import {
 } from './ai/profile.js';
 import { AdaptiveBotBrain } from './ai/bot.js';
 import { BotLeaderboard, decodeBotCode, encodeBotCode } from './ai/leaderboard.js';
+import { CloudLeaderboardClient } from './net/cloudLeaderboard.js';
 import { ArenaRenderer } from './render/renderer.js';
 import { SoundEngine } from './audio/sfx.js';
 import { HUDController } from './ui/hud.js';
@@ -37,6 +39,8 @@ class Echo1v1Game {
     setActiveBotId(this.profile.id);
     this.friendProfile = createBaselineProfile('ECHO-FRIEND', 'Friend');
     this.leaderboard = new BotLeaderboard();
+    this.cloudLb = new CloudLeaderboardClient();
+    this._cloudSyncing = false;
     this.roundNumber = this.profile.roundsLearned + 1;
 
     // Player's customizable 2-weapon loadout (saved in localStorage, migrates legacy IDs)
@@ -224,6 +228,7 @@ class Echo1v1Game {
     this.hud.setOnlineModeUI(this.pvp.onlineMode);
     this._showMenuOverlay(false);
     this._checkUrlRoomInvite();
+    this._syncGlobalLeaderboard({ pushLocal: true, silent: true });
     this._loop(performance.now());
   }
 
@@ -236,7 +241,7 @@ class Echo1v1Game {
     });
   }
 
-  _syncLocalBotToLeaderboard() {
+  _syncLocalBotToLeaderboard(pushToCloud = false) {
     for (const botProf of this.registeredBots) {
       this.leaderboard.upsertBot({
         id: botProf.id,
@@ -245,6 +250,46 @@ class Echo1v1Game {
         source: 'you',
         profile: botProf,
       });
+      if (pushToCloud && this.cloudLb?.isConfigured()) {
+        const entry = this.leaderboard.getById(botProf.id);
+        if (entry) this.cloudLb.upsertBotEntry(entry).catch(() => {});
+      }
+    }
+  }
+
+  async _syncGlobalLeaderboard({ pushLocal = false, silent = false } = {}) {
+    if (!this.cloudLb) return;
+    if (!this.cloudLb.isConfigured()) {
+      this.hud.setLeaderboardCloudStatus('Local Mode (Cloud not configured)');
+      return;
+    }
+    if (this._cloudSyncing) return;
+    this._cloudSyncing = true;
+    if (!silent) this.hud.setLeaderboardCloudStatus('Syncing Global...');
+
+    try {
+      this._syncLocalBotToLeaderboard(false);
+      if (pushLocal) {
+        await Promise.all(
+          this.registeredBots.map((b) => {
+            const entry = this.leaderboard.getById(b.id);
+            return entry ? this.cloudLb.upsertBotEntry(entry) : Promise.resolve();
+          })
+        );
+      }
+      const res = await this.cloudLb.fetchBots(200);
+      if (res.ok) {
+        const localIds = new Set(this.registeredBots.map((b) => b.id));
+        this.leaderboard.mergeCloudBots(res.entries, localIds);
+        this.hud.setLeaderboardCloudStatus(`Global Live · ${res.entries.length} bots`, 'live');
+        if (this.hud.el.leaderboardOverlay && !this.hud.el.leaderboardOverlay.classList.contains('hidden')) {
+          this._renderLeaderboardFn?.();
+        }
+      } else if (!silent) {
+        this.hud.setLeaderboardCloudStatus(`Offline (${res.error || 'Sync failed'})`, 'error');
+      }
+    } finally {
+      this._cloudSyncing = false;
     }
   }
 
@@ -274,6 +319,7 @@ class Echo1v1Game {
     this.registeredBots.push(fresh);
     saveRegisteredBots(this.registeredBots);
     this._selectActiveBot(fresh.id);
+    this._syncLocalBotToLeaderboard(true);
     if (this.hud.el.inputNewBotName) this.hud.el.inputNewBotName.value = '';
   }
 
@@ -987,7 +1033,7 @@ class Echo1v1Game {
     const metrics = this.telemetry.summarize();
     recordCareerRound(this.career, metrics, humansWon, 'coop', 'Echo Bots');
     const insights = updateProfileFromRound(this.profile, metrics, humansWon);
-    this._syncLocalBotToLeaderboard();
+    this._syncLocalBotToLeaderboard(true);
     this.roundNumber = this.profile.roundsLearned + 1;
 
     if (this.pvp.role === 'guest') {
@@ -1166,10 +1212,16 @@ class Echo1v1Game {
     if (winnerIdx === 0) this.botDuel.winsA += 1;
     else this.botDuel.winsB += 1;
 
-    // Update Leaderboard Elo & Bot Duel W-L!
+    // Update Leaderboard Elo & Bot Duel W-L (and sync to global leaderboard)!
     const winId = winnerIdx === 0 ? this.botDuel.botAId : this.botDuel.botBId;
     const loseId = winnerIdx === 0 ? this.botDuel.botBId : this.botDuel.botAId;
     this.leaderboard.recordBotDuelResult(winId, loseId);
+    if (this.cloudLb?.isConfigured()) {
+      const wEntry = this.leaderboard.getById(winId);
+      const lEntry = this.leaderboard.getById(loseId);
+      if (wEntry) this.cloudLb.upsertBotEntry(wEntry).catch(() => {});
+      if (lEntry) this.cloudLb.upsertBotEntry(lEntry).catch(() => {});
+    }
 
     const completedRound = this.botDuel.round;
     this.botDuel.round += 1;
@@ -1323,6 +1375,7 @@ class Echo1v1Game {
       if (idx >= 0) this.registeredBots[idx] = resetProf;
       this.profile = resetProf;
       this.leaderboard.resetBotEntry(this.profile);
+      this._syncLocalBotToLeaderboard(true);
       this.botBrain.setProfile(this.profile);
       this.coopBrains[0].setProfile(this.profile);
       this.roundNumber = 1;
@@ -1344,7 +1397,7 @@ class Echo1v1Game {
 
     // Leaderboard modal triggers, live search, and Bot Code share/import
     const renderLb = () => {
-      this._syncLocalBotToLeaderboard();
+      this._syncLocalBotToLeaderboard(false);
       const query = this.hud.el.inputLbSearch?.value || '';
       this._lbFilteredCache = this.hud.showLeaderboard(
         this.leaderboard.getRankedList(),
@@ -1360,13 +1413,18 @@ class Echo1v1Game {
         query
       ) || [];
     };
+    this._renderLeaderboardFn = renderLb;
     const openLb = () => {
       this.hud.setLeaderboardFeedback('');
       renderLb();
+      this._syncGlobalLeaderboard({ pushLocal: true, silent: false });
       this.hud.el.inputLbSearch?.focus();
     };
     this.hud.el.btnOpenLeaderboard?.addEventListener('click', openLb);
     this.hud.el.btnRoLeaderboard?.addEventListener('click', openLb);
+    this.hud.el.btnRefreshLb?.addEventListener('click', () => {
+      this._syncGlobalLeaderboard({ pushLocal: true, silent: false });
+    });
     this.hud.el.btnCloseLeaderboard?.addEventListener('click', () => this.hud.hideLeaderboard());
 
     // Lifetime Career Profile & Coaching Modal
@@ -1461,11 +1519,18 @@ class Echo1v1Game {
     this.hud.el.inputPlayerName?.addEventListener('input', (e) => {
       const clean = sanitizeName(e.target.value);
       this.pvp.myName = clean;
-      this._syncLocalBotToLeaderboard();
+      for (const b of this.registeredBots) {
+        b.trainerName = clean || 'You';
+      }
+      saveRegisteredBots(this.registeredBots);
+      this._syncLocalBotToLeaderboard(false);
       try { localStorage.setItem('echo_1v1_player_name', clean); } catch {}
       if (this.pvp.connected) {
         this.p2p.send({ t: 'hello', ver: PROTO_VER, name: clean });
       }
+    });
+    this.hud.el.inputPlayerName?.addEventListener('change', () => {
+      this._syncLocalBotToLeaderboard(true);
     });
 
     // Room Buttons
@@ -1844,7 +1909,7 @@ class Echo1v1Game {
     recordCareerRound(this.career, metrics, playerWon, 'bot', this.profile.botName || 'ECHO-BOT');
     const completedRound = this.roundNumber;
     const insights = updateProfileFromRound(this.profile, metrics, playerWon);
-    this._syncLocalBotToLeaderboard();
+    this._syncLocalBotToLeaderboard(true);
     this.roundNumber = this.profile.roundsLearned + 1;
 
     const rank = this.leaderboard.getRankOf(this.profile.id);
@@ -2356,34 +2421,6 @@ function packFighterState(f) {
     alive: f.alive ? 1 : 0,
   };
 }
-function packProfileForSync(p) {
-  return {
-    botName: p.botName || 'ECHO-BOT',
-    generation: p.generation,
-    roundsLearned: p.roundsLearned || 0,
-    syncLevel: p.syncLevel ?? 0,
-    reactionTime: p.reactionTime,
-    trackingErrorDeg: p.trackingErrorDeg,
-    flickSpeedDeg: p.flickSpeedDeg,
-    headshotBias: p.headshotBias,
-    adsCloseRate: p.adsCloseRate,
-    adsMidRate: p.adsMidRate,
-    strafeSwitchHz: p.strafeSwitchHz,
-    mirrorBias: p.mirrorBias,
-    crouchFireRate: p.crouchFireRate,
-    slideJumpRate: p.slideJumpRate,
-    wallBounceRate: p.wallBounceRate,
-    combatJumpRate: p.combatJumpRate,
-    preferredRange: p.preferredRange,
-    coverUsage: p.coverUsage,
-    aggressionOnCrack: p.aggressionOnCrack,
-    retreatOnCracked: p.retreatOnCracked,
-    healTendency: p.healTendency,
-    preferredWeapon: p.preferredWeapon,
-    strafeClips: (p.strafeClips || []).slice(-6),
-  };
-}
-
 window.addEventListener('DOMContentLoaded', () => {
   window.__echoGame = new Echo1v1Game();
 });

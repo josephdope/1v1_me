@@ -107,7 +107,21 @@ export function loadRegisteredBots(defaultTrainerName = 'You') {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return parsed.map((b) => hydrateProfile(b));
+        let migratedId = false;
+        const bots = parsed.map((b) => {
+          const h = hydrateProfile(b);
+          // Migrate legacy non-unique 'local_user' ID so players never collide on the global leaderboard
+          if (h.id === 'local_user') {
+            h.id = `bot_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+            migratedId = true;
+          }
+          return h;
+        });
+        if (migratedId) {
+          saveRegisteredBots(bots);
+          if (getActiveBotId() === 'local_user') setActiveBotId(bots[0].id);
+        }
+        return bots;
       }
     }
   } catch {}
@@ -118,20 +132,22 @@ export function loadRegisteredBots(defaultTrainerName = 'You') {
     if (legacyRaw) {
       const leg = JSON.parse(legacyRaw);
       const short = (defaultTrainerName || 'YOU').toUpperCase().slice(0, 10);
+      const freshId = `bot_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
       const migrated = hydrateProfile({
         ...createBaselineProfile(`ECHO-${short}`, defaultTrainerName || 'You'),
         ...leg,
-        id: 'local_user',
+        id: freshId,
       });
       saveRegisteredBots([migrated]);
+      setActiveBotId(freshId);
       return [migrated];
     }
   } catch {}
 
   const short = (defaultTrainerName || 'YOU').toUpperCase().slice(0, 10);
   const starter = createBaselineProfile(`ECHO-${short}`, defaultTrainerName || 'You');
-  starter.id = 'local_user';
   saveRegisteredBots([starter]);
+  setActiveBotId(starter.id);
   return [starter];
 }
 
@@ -328,4 +344,33 @@ function buildInsights(prev, curr, m, prevSyncPct, newSyncPct) {
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
+}
+
+export function packProfileForSync(p) {
+  return {
+    botName: p.botName || 'ECHO-BOT',
+    trainerName: p.trainerName || 'Player',
+    generation: p.generation || 1,
+    roundsLearned: p.roundsLearned || 0,
+    syncLevel: p.syncLevel ?? 0,
+    reactionTime: p.reactionTime,
+    trackingErrorDeg: p.trackingErrorDeg,
+    flickSpeedDeg: p.flickSpeedDeg,
+    headshotBias: p.headshotBias,
+    adsCloseRate: p.adsCloseRate,
+    adsMidRate: p.adsMidRate,
+    strafeSwitchHz: p.strafeSwitchHz,
+    mirrorBias: p.mirrorBias,
+    crouchFireRate: p.crouchFireRate,
+    slideJumpRate: p.slideJumpRate,
+    wallBounceRate: p.wallBounceRate,
+    combatJumpRate: p.combatJumpRate,
+    preferredRange: p.preferredRange,
+    coverUsage: p.coverUsage,
+    aggressionOnCrack: p.aggressionOnCrack,
+    retreatOnCracked: p.retreatOnCracked,
+    healTendency: p.healTendency,
+    preferredWeapon: normalizeWeaponId(p.preferredWeapon),
+    strafeClips: (p.strafeClips || []).slice(-6),
+  };
 }
