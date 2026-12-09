@@ -379,6 +379,12 @@ export class ArenaRenderer {
   }
 
   spawnShotFX(shotInfo, isPlayer) {
+    const ex = shotInfo.hitPoint.x;
+    const ey = shotInfo.hitPoint.y;
+    const ez = shotInfo.hitPoint.z;
+
+    const adsBlend = isPlayer ? (shotInfo.shooter?.adsBlend || 0) : 0;
+
     let sx, sy, sz;
     if (isPlayer) {
       this._muzzleVec.set(0, 0.02, -0.5);
@@ -386,8 +392,20 @@ export class ArenaRenderer {
       sx = this._muzzleVec.x;
       sy = this._muzzleVec.y;
       sz = this._muzzleVec.z;
-      this.vmFlashTimer = 0.02;
-      this.vmFlashMesh.rotation.z = Math.random() * Math.PI;
+      // Only trigger muzzle flash mesh in hipfire — keep ADS sight picture crystal clear
+      if (adsBlend < 0.35) {
+        this.vmFlashTimer = 0.02;
+        this.vmFlashMesh.rotation.z = Math.random() * Math.PI;
+      }
+      // While ADSing, push tracer start further downrange so it doesn't flash across the reticle
+      if (adsBlend > 0.35) {
+        const dx = ex - sx, dy = ey - sy, dz = ez - sz;
+        const dist = Math.hypot(dx, dy, dz) || 1;
+        const offset = Math.min(dist * 0.4, 2.4 * adsBlend);
+        sx += (dx / dist) * offset;
+        sy += (dy / dist) * offset;
+        sz += (dz / dist) * offset;
+      }
     } else {
       sx = shotInfo.origin.x;
       sy = shotInfo.origin.y - 0.14;
@@ -396,10 +414,6 @@ export class ArenaRenderer {
       this.botMuzzleFlashMesh.rotation.z = Math.random() * Math.PI;
     }
 
-    const ex = shotInfo.hitPoint.x;
-    const ey = shotInfo.hitPoint.y;
-    const ez = shotInfo.hitPoint.z;
-
     // Recycle pooled tracer line
     const tr = this.tracerPool[this.tracerCursor];
     this.tracerCursor = (this.tracerCursor + 1) % this.tracerPool.length;
@@ -407,7 +421,8 @@ export class ArenaRenderer {
     tr.positions[3] = ex; tr.positions[4] = ey; tr.positions[5] = ez;
     tr.mesh.geometry.attributes.position.needsUpdate = true;
     tr.mesh.material.color.setHex(shotInfo.weapon.tracerColor);
-    tr.mesh.material.opacity = 0.85;
+    tr.baseOpacity = isPlayer ? (0.78 - adsBlend * 0.45) : 0.78;
+    tr.mesh.material.opacity = tr.baseOpacity;
     tr.mesh.visible = true;
     tr.life = tr.maxLife;
 
@@ -497,13 +512,13 @@ export class ArenaRenderer {
     this.vmRoot.rotation.z += (targetRoll - this.vmRoot.rotation.z) * Math.min(1, dt * 14);
     this.vmRoot.rotation.x = player.recoilKick * 0.13 + (player.recoilPunchPitch || 0) * 1.6 + reloadPitch;
 
-    if (this.vmFlashTimer > 0) {
+    if (this.vmFlashTimer > 0 && player.adsBlend < 0.35) {
       this.vmFlashTimer -= dt;
       this.vmFlashMesh.visible = this.vmFlashTimer > 0;
-      const flashScale = 1 - player.adsBlend * 0.5;
-      this.vmFlashMesh.scale.setScalar(flashScale);
-    } else if (this.vmFlashMesh.visible) {
-      this.vmFlashMesh.visible = false;
+      this.vmFlashMesh.scale.setScalar(1 - player.adsBlend * 0.8);
+    } else {
+      this.vmFlashTimer = 0;
+      if (this.vmFlashMesh.visible) this.vmFlashMesh.visible = false;
     }
 
     // 3. Interpolated Bot 3D Mesh
@@ -555,7 +570,7 @@ export class ArenaRenderer {
       if (t.life <= 0) {
         t.mesh.visible = false;
       } else {
-        t.mesh.material.opacity = (t.life / t.maxLife) * 0.85;
+        t.mesh.material.opacity = (t.life / t.maxLife) * (t.baseOpacity || 0.78);
       }
     }
 
