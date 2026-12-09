@@ -1470,6 +1470,53 @@ class Echo1v1Game {
       onlineHudInfo,
       teammateArg
     );
+
+    // Update 3D-projected overhead health & shield bars (enemies only when visible; teammate always visible)
+    const showBars = this.phase === 'playing' || this.phase === 'countdown';
+    if (!showBars) {
+      this.hud.updateOverheadBars([]);
+    } else {
+      const camOrigin = {
+        x: this.renderer.camera.position.x,
+        y: this.renderer.camera.position.y,
+        z: this.renderer.camera.position.z,
+      };
+      const botNames = isCoop
+        ? this._getOnlineBotNames()
+        : [this.mode === 'pvp' ? (this.pvp.friendName || 'FRIEND').toUpperCase() : 'ECHO BOT'];
+
+      const buildOverhead = (fighter, label, isFriendly) => {
+        if (!fighter || !fighter.alive) return null;
+        const fx = fighter.prevPos.x + (fighter.pos.x - fighter.prevPos.x) * alpha;
+        const fy = fighter.prevPos.y + (fighter.pos.y - fighter.prevPos.y) * alpha;
+        const fz = fighter.prevPos.z + (fighter.pos.z - fighter.prevPos.z) * alpha;
+        const headWorld = { x: fx, y: fy + fighter.currentHeight + (isFriendly ? 0.42 : 0.22), z: fz };
+        const targetCheck = { x: fx, y: fy + fighter.currentHeight - 0.15, z: fz };
+        const los = hasLineOfSight(this.arena, camOrigin, targetCheck);
+        if (!isFriendly && !los) return null;
+
+        const screenPos = this.renderer.projectToScreen(headWorld);
+        if (!screenPos) return null;
+        const dist = Math.hypot(fx - camOrigin.x, fy - camOrigin.y, fz - camOrigin.z) || 1;
+        const scale = Math.max(0.72, Math.min(1.08, 12 / dist));
+        return {
+          visible: true,
+          label,
+          hp: fighter.hp,
+          shield: fighter.shield,
+          screenPos,
+          scale,
+          opacity: isFriendly && !los ? '0.62' : '0.96',
+        };
+      };
+
+      const entries = [
+        buildOverhead(enemies[0], botNames[0] || 'ECHO 1', false),
+        isCoop ? buildOverhead(enemies[1], botNames[1] || 'ECHO 2', false) : null,
+        isCoop ? buildOverhead(teammateArg, (this.pvp.friendName || 'TEAMMATE').toUpperCase(), true) : null,
+      ];
+      this.hud.updateOverheadBars(entries);
+    }
   }
 }
 

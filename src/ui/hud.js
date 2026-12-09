@@ -41,6 +41,7 @@ export class HUDController {
       ammoCurr: document.getElementById('ammo-curr'),
       ammoMax: document.getElementById('ammo-max'),
       damageLayer: document.getElementById('damage-layer'),
+      overheadLayer: document.getElementById('overhead-layer'),
       damageVignette: document.getElementById('damage-vignette'),
       countdown: document.getElementById('countdown-banner'),
       fpsCounter: document.getElementById('fps-counter'),
@@ -99,6 +100,70 @@ export class HUDController {
     this._cache = Object.create(null);
     this._fpsFrames = 0;
     this._fpsTime = 0;
+    this._overheadNodes = [
+      this._createOverheadNode(false),
+      this._createOverheadNode(false),
+      this._createOverheadNode(true),
+    ];
+  }
+
+  _createOverheadNode(isFriendly) {
+    const root = document.createElement('div');
+    root.className = `oh-bar${isFriendly ? ' friendly' : ''} hidden`;
+    const nameEl = document.createElement('div');
+    nameEl.className = 'oh-name';
+    const tracks = document.createElement('div');
+    tracks.className = 'oh-tracks';
+    const shTrack = document.createElement('div');
+    shTrack.className = 'oh-track';
+    const shFill = document.createElement('div');
+    shFill.className = 'oh-fill shield';
+    shTrack.appendChild(shFill);
+    const hpTrack = document.createElement('div');
+    hpTrack.className = 'oh-track';
+    const hpFill = document.createElement('div');
+    hpFill.className = 'oh-fill hp';
+    hpTrack.appendChild(hpFill);
+    tracks.append(shTrack, hpTrack);
+    root.append(nameEl, tracks);
+    this.el.overheadLayer?.appendChild(root);
+    return { root, nameEl, shFill, hpFill, lastName: '', lastSh: '', lastHp: '', hidden: true };
+  }
+
+  updateOverheadBars(entries) {
+    for (let i = 0; i < this._overheadNodes.length; i++) {
+      const node = this._overheadNodes[i];
+      const item = entries[i];
+      if (!item || !item.visible || !item.screenPos) {
+        if (!node.hidden) {
+          node.root.classList.add('hidden');
+          node.hidden = true;
+        }
+        continue;
+      }
+      if (node.hidden) {
+        node.root.classList.remove('hidden');
+        node.hidden = false;
+      }
+      if (node.lastName !== item.label) {
+        node.lastName = item.label;
+        node.nameEl.textContent = item.label;
+      }
+      const shPct = `${Math.max(0, Math.round((item.shield / HEALTH.MAX_SHIELD) * 100))}%`;
+      if (node.lastSh !== shPct) {
+        node.lastSh = shPct;
+        node.shFill.style.width = shPct;
+      }
+      const hpPct = `${Math.max(0, Math.round((item.hp / HEALTH.MAX_HP) * 100))}%`;
+      if (node.lastHp !== hpPct) {
+        node.lastHp = hpPct;
+        node.hpFill.style.width = hpPct;
+      }
+      const x = Math.round(item.screenPos.x - 38);
+      const y = Math.round(item.screenPos.y - 30);
+      node.root.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${item.scale.toFixed(2)})`;
+      node.root.style.opacity = item.opacity;
+    }
   }
 
   _setText(key, el, val) {
