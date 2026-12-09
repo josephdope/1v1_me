@@ -4,23 +4,23 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209h" />
+  <link rel="stylesheet" href="./styles.css?v=20261209i" />
   <script type="importmap">
   {
     "imports": {
-      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209h",
-      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209h",
-      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209h",
-      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209h",
-      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209h",
-      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209h",
-      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209h",
-      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209h",
-      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209h",
-      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209h",
-      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209h",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209h",
-      "./src/main.js": "./src/main.js?v=20261209h"
+      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209i",
+      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209i",
+      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209i",
+      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209i",
+      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209i",
+      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209i",
+      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209i",
+      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209i",
+      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209i",
+      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209i",
+      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209i",
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209i",
+      "./src/main.js": "./src/main.js?v=20261209i"
     }
   }
   </script>
@@ -250,8 +250,25 @@
               <option value="high">High (Full Retina · Shadows)</option>
             </select>
           </label>
-          <div class="dna-mini" id="menu-dna-summary"></div>
-          <button id="btn-reset-dna" class="btn secondary">Reset Bot Memory (Gen 1)</button>
+          <div class="bot-reg-box">
+            <h3>Your Registered Echo Bot</h3>
+            <div class="bot-reg-row">
+              <select id="select-active-bot" aria-label="Select Registered Echo Bot"></select>
+              <button id="btn-reset-dna" class="btn secondary compact">Reset Bot</button>
+            </div>
+            <div class="bot-reg-row" style="margin-top: 7px;">
+              <input id="input-new-bot-name" type="text" placeholder="Register new bot name..." maxlength="16" autocomplete="off" />
+              <button id="btn-register-bot" class="btn secondary compact">+ Register</button>
+            </div>
+            <div class="sync-meter">
+              <div class="sync-meta">
+                <span id="menu-sync-stage">ROOKIE · 0% SYNC</span>
+                <span id="menu-sync-rank">Rank #—</span>
+              </div>
+              <div class="dna-track"><div id="menu-sync-fill" class="dna-fill" style="width:0%"></div></div>
+            </div>
+            <div class="dna-mini" id="menu-dna-summary"></div>
+          </div>
         </div>
       </div>
 
@@ -367,13 +384,14 @@
             <tr>
               <th>#</th>
               <th>Echo Bot</th>
+              <th>Sync</th>
               <th>1v1 Win %</th>
               <th>Power</th>
               <th>Track</th>
               <th>React</th>
               <th>Gun</th>
               <th>Duel W-L</th>
-              <th>Spectate</th>
+              <th>Action</th>
             </tr>
           </thead>
           <tbody id="lb-tbody"></tbody>
@@ -382,7 +400,7 @@
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209h"></script>
-  <script type="module" src="./src/main.js?v=20261209h"></script>
+  <script src="./vendor/peerjs.min.js?v=20261209i"></script>
+  <script type="module" src="./src/main.js?v=20261209i"></script>
 </body>
 </html>

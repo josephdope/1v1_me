@@ -1,4 +1,5 @@
 import { HEALTH, WEAPONS } from '../sim/constants.js';
+import { getSyncStageLabel } from '../ai/profile.js';
 
 /**
  * DOM HUD, Crosshair, Floating Damage Numbers, and Post-Round Adaptation UI.
@@ -68,6 +69,12 @@ export class HUDController {
       btnNextRound: document.getElementById('btn-next-round'),
       btnOpenMenu: document.getElementById('btn-open-menu'),
       btnResetDna: document.getElementById('btn-reset-dna'),
+      selectActiveBot: document.getElementById('select-active-bot'),
+      inputNewBotName: document.getElementById('input-new-bot-name'),
+      btnRegisterBot: document.getElementById('btn-register-bot'),
+      menuSyncStage: document.getElementById('menu-sync-stage'),
+      menuSyncRank: document.getElementById('menu-sync-rank'),
+      menuSyncFill: document.getElementById('menu-sync-fill'),
       sensSlider: document.getElementById('sens-slider'),
       sensVal: document.getElementById('sens-val'),
       gpSensSlider: document.getElementById('gp-sens-slider'),
@@ -362,15 +369,17 @@ export class HUDController {
       this._setText('botGen', this.el.botGenPill, `LIVE 1v1 · ${pvpInfo.roomCode}`);
       this._setText('botIntent', this.el.botIntentPill, pvpInfo.statusText);
     } else {
+      const bName = (profile.botName || 'ECHO BOT').toUpperCase();
+      const syncPct = Math.round((profile.syncLevel || 0) * 100);
+      const stage = getSyncStageLabel(profile.syncLevel || 0);
       this._setText('youLbl', this.el.youScoreLabel, 'YOU');
       this._setText('scoreYou', this.el.scoreYou, String(profile.playerWins));
       this._setText('scoreBot', this.el.scoreBot, String(profile.botWins));
-      this._setText('oppLbl', this.el.oppScoreLabel, 'ECHO');
-      this._setText('oppStripLbl', this.el.oppStripLabel, 'ECHO BOT');
+      this._setText('oppLbl', this.el.oppScoreLabel, bName);
+      this._setText('oppStripLbl', this.el.oppStripLabel, `${bName} · ${syncPct}%`);
       this._setToggle('bot2Hidden', this.el.bot2Strip, 'hidden', true);
-      this._setText('roundTitle', this.el.roundTitle, `ROUND ${roundNumber} · ${arenaName}`);
-      const genLabel = profile.generation === 1 ? 'GEN 1 BASELINE' : `GEN ${profile.generation} ADAPTED`;
-      this._setText('botGen', this.el.botGenPill, `ECHO BOT · ${genLabel}`);
+      this._setText('roundTitle', this.el.roundTitle, `TRAIN R${roundNumber} · ${arenaName}`);
+      this._setText('botGen', this.el.botGenPill, `${bName} · ${syncPct}% ${stage}`);
       this._setText('botIntent', this.el.botIntentPill, `STATE: ${botIntent}`);
     }
 
@@ -474,9 +483,13 @@ export class HUDController {
     }
   }
 
-  showMenu(profile, isPaused = false, pvpInfo = null) {
+  showMenu(profile, isPaused = false, pvpInfo = null, rosterInfo = null) {
     this.el.roundOverlay.classList.add('hidden');
     this.el.menuOverlay.classList.remove('hidden');
+    const bName = (profile.botName || 'ECHO BOT').toUpperCase();
+    const syncPct = Math.round((profile.syncLevel || 0) * 100);
+    const stage = getSyncStageLabel(profile.syncLevel || 0);
+
     if (pvpInfo && pvpInfo.connected) {
       const opp = (pvpInfo.friendName || 'FRIEND').toUpperCase();
       if (pvpInfo.onlineMode === 'bot_duel') {
@@ -488,14 +501,30 @@ export class HUDController {
       }
     } else {
       this.el.btnPlay.textContent = isPaused
-        ? 'RESUME DUEL'
-        : `PLAY ROUND ${profile.roundsLearned + 1} (GEN ${profile.generation} BOT)`;
+        ? 'RESUME TRAINING DUEL'
+        : `TRAIN ${bName} 1v1 (ROUND ${profile.roundsLearned + 1})`;
     }
 
-    const clips = profile.strafeClips.length;
+    if (rosterInfo && this.el.selectActiveBot) {
+      const bots = rosterInfo.bots || [];
+      this.el.selectActiveBot.textContent = '';
+      for (const b of bots) {
+        const opt = document.createElement('option');
+        opt.value = b.id;
+        const pct = Math.round((b.syncLevel || 0) * 100);
+        opt.textContent = `${b.botName} (${pct}% ${getSyncStageLabel(b.syncLevel || 0)} · R${b.roundsLearned})`;
+        if (b.id === profile.id) opt.selected = true;
+        this.el.selectActiveBot.appendChild(opt);
+      }
+      if (this.el.menuSyncStage) this.el.menuSyncStage.textContent = `${stage} · ${syncPct}% SYNCED TO YOU`;
+      if (this.el.menuSyncRank) this.el.menuSyncRank.textContent = rosterInfo.rank ? `Leaderboard #${rosterInfo.rank}` : 'Unranked';
+      if (this.el.menuSyncFill) this.el.menuSyncFill.style.width = `${Math.max(2, syncPct)}%`;
+    }
+
+    const clips = (profile.strafeClips || []).length;
     this.el.menuDnaSummary.innerHTML =
-      `<strong>Bot Memory:</strong> Gen ${profile.generation} (${profile.roundsLearned} round${profile.roundsLearned === 1 ? '' : 's'} learned · ${clips} cloned strafe clip${clips === 1 ? '' : 's'}).<br>` +
-      `<strong>Solo Record:</strong> You ${profile.playerWins} – ${profile.botWins} Echo Bot`;
+      `<strong>Trained:</strong> ${profile.roundsLearned} round${profile.roundsLearned === 1 ? '' : 's'} · ${clips} cloned strafe clip${clips === 1 ? '' : 's'} · ` +
+      `<strong>1v1 Record:</strong> You ${profile.playerWins} – ${profile.botWins} ${bName}`;
   }
 
   hideOverlays() {
@@ -504,14 +533,17 @@ export class HUDController {
     this.el.leaderboardOverlay?.classList.add('hidden');
   }
 
-  showLeaderboard(rankedList, onWatchBot) {
+  showLeaderboard(rankedList, activeBotId, onWatchBot, onSelectTrainBot) {
     if (!this.el.leaderboardOverlay || !this.el.lbTbody) return;
     this.el.leaderboardOverlay.classList.remove('hidden');
     this.el.lbTbody.textContent = '';
 
     for (const entry of rankedList) {
+      const isActive = entry.id === activeBotId;
       const tr = document.createElement('tr');
-      tr.className = entry.source === 'you' ? 'team-humans is-you' : (entry.source === 'friend' ? 'team-humans' : 'team-bots');
+      tr.className = entry.source === 'you'
+        ? `team-humans${isActive ? ' is-you' : ''}`
+        : (entry.source === 'friend' ? 'team-humans' : 'team-bots');
 
       const tdRank = document.createElement('td');
       tdRank.textContent = `#${entry.rank}`;
@@ -521,8 +553,13 @@ export class HUDController {
       tdName.textContent = entry.name;
       const pill = document.createElement('span');
       pill.className = `src-pill ${entry.source}`;
-      pill.textContent = entry.source === 'you' ? `YOU · G${entry.profile.generation}` : (entry.source === 'friend' ? `FRIEND · G${entry.profile.generation}` : `G${entry.profile.generation}`);
+      pill.textContent = entry.source === 'you'
+        ? (isActive ? 'ACTIVE' : 'YOURS')
+        : (entry.source === 'friend' ? 'FRIEND' : 'RIVAL');
       tdName.appendChild(pill);
+
+      const tdSync = document.createElement('td');
+      tdSync.textContent = `${entry.syncPct}%`;
 
       const tdWin = document.createElement('td');
       tdWin.className = 'lb-win-pct';
@@ -544,20 +581,25 @@ export class HUDController {
       tdRec.textContent = `${entry.duelWins || 0}-${entry.duelLosses || 0}`;
 
       const tdAct = document.createElement('td');
-      if (entry.id !== 'local_user') {
+      if (isActive) {
+        tdAct.textContent = 'TRAINING';
+        tdAct.style.fontSize = '10px';
+        tdAct.style.color = '#7dd3fc';
+      } else {
         const btn = document.createElement('button');
         btn.type = 'button';
         btn.className = 'lb-watch-btn';
-        btn.textContent = 'Watch 1v1';
-        btn.addEventListener('click', () => onWatchBot(entry.id));
+        if (entry.source === 'you' && onSelectTrainBot) {
+          btn.textContent = 'Train';
+          btn.addEventListener('click', () => onSelectTrainBot(entry.id));
+        } else {
+          btn.textContent = 'Watch 1v1';
+          btn.addEventListener('click', () => onWatchBot(entry.id));
+        }
         tdAct.appendChild(btn);
-      } else {
-        tdAct.textContent = 'YOUR BOT';
-        tdAct.style.fontSize = '10px';
-        tdAct.style.color = '#7dd3fc';
       }
 
-      tr.append(tdRank, tdName, tdWin, tdPwr, tdTrack, tdReact, tdGun, tdRec, tdAct);
+      tr.append(tdRank, tdName, tdSync, tdWin, tdPwr, tdTrack, tdReact, tdGun, tdRec, tdAct);
       this.el.lbTbody.appendChild(tr);
     }
   }
@@ -625,19 +667,24 @@ export class HUDController {
     this.el.btnOpenMenu.textContent = 'Back to Menu';
   }
 
-  showRoundSummary(roundNumber, playerWon, metrics, profile, insights) {
+  showRoundSummary(roundNumber, playerWon, metrics, profile, insights, rankInfo = null) {
     this.el.menuOverlay.classList.add('hidden');
     this.el.roundOverlay.classList.remove('hidden');
     this.el.roBotColumns.classList.remove('hidden');
     this.el.roCoopScoreboard?.classList.add('hidden');
     this.el.roPvpPanel.classList.add('hidden');
-    this.el.btnNextRound.textContent = 'FIGHT NEXT ROUND (SPACE)';
-    this.el.btnOpenMenu.textContent = 'Settings / Reset DNA';
+    this.el.btnNextRound.textContent = 'TRAIN NEXT ROUND (SPACE)';
+    this.el.btnOpenMenu.textContent = 'Bot Roster / Settings';
 
-    this.el.roSubtitle.textContent = `ROUND ${roundNumber} COMPLETE · ${metrics.duration.toFixed(1)}s`;
-    this.el.roWinner.textContent = playerWon ? 'YOU WON THE DUEL' : 'ECHO BOT ELIMINATED YOU';
+    const bName = (profile.botName || 'ECHO BOT').toUpperCase();
+    const syncPct = Math.round((profile.syncLevel || 0) * 100);
+    const stage = getSyncStageLabel(profile.syncLevel || 0);
+    const rankSuffix = rankInfo?.rank ? ` · RANK #${rankInfo.rank}` : '';
+
+    this.el.roSubtitle.textContent = `1v1 TRAINING · ROUND ${roundNumber} COMPLETE · ${metrics.duration.toFixed(1)}s`;
+    this.el.roWinner.textContent = playerWon ? `YOU BEAT ${bName}` : `${bName} BEAT YOU!`;
     this.el.roWinner.style.color = playerWon ? '#38bdf8' : '#ff5a36';
-    this.el.roGenBadge.textContent = `ECHO BOT EVOLVED → GEN ${profile.generation}`;
+    this.el.roGenBadge.textContent = `${bName} · ${syncPct}% ${stage}${rankSuffix}`;
 
     const accPct = metrics.accuracy !== null ? `${Math.round(metrics.accuracy * 100)}%` : '—';
     const hsPct = metrics.headshotRate !== null ? `${Math.round(metrics.headshotRate * 100)}%` : '—';
@@ -646,7 +693,7 @@ export class HUDController {
       { lbl: 'Accuracy', val: accPct },
       { lbl: 'Headshot %', val: hsPct },
       { lbl: 'Slide-Jumps', val: metrics.slideJumpCount },
-      { lbl: 'Wall-Bounces', val: metrics.wallBounceCount },
+      { lbl: 'Bot Sync', val: `${syncPct}%` },
     ];
     this.el.roStats.innerHTML = stats
       .map((s) => `<div class="stat-chip"><div class="s-val">${s.val}</div><div class="s-lbl">${s.lbl}</div></div>`)
@@ -654,10 +701,10 @@ export class HUDController {
 
     this.el.roInsights.innerHTML = insights.map((line) => `<li>${line}</li>`).join('');
 
-    // Render Bot's Current Learned Player DNA Bars
-    const precisionPct = Math.round(Math.max(5, Math.min(100, (1 - (profile.trackingErrorDeg - 1) / 8) * 100)));
-    const reactionPct = Math.round(Math.max(10, Math.min(100, (1 - (profile.reactionTime - 0.11) / 0.36) * 100)));
-    const strafePct = Math.round(Math.min(100, (profile.strafeSwitchHz / 3.6) * 100));
+    // Render Bot's Current Learned Player DNA Bars (scaled against Rookie -> Pro ranges)
+    const precisionPct = Math.round(Math.max(2, Math.min(100, (1 - (profile.trackingErrorDeg - 1) / 12.5) * 100)));
+    const reactionPct = Math.round(Math.max(4, Math.min(100, (1 - (profile.reactionTime - 0.11) / 0.57) * 100)));
+    const strafePct = Math.round(Math.min(100, (profile.strafeSwitchHz / 3.4) * 100));
     const mirrorLabel = profile.mirrorBias < 0.45
       ? `Anti-Mirror ${Math.round((1 - profile.mirrorBias) * 100)}%`
       : profile.mirrorBias > 0.55
@@ -668,7 +715,7 @@ export class HUDController {
     const aggroPct = Math.round(profile.aggressionOnCrack * 100);
 
     const dnaRows = [
-      { name: 'Tracking Precision', valText: `${precisionPct}%`, pct: precisionPct },
+      { name: 'Tracking Precision', valText: `${precisionPct}% (${profile.trackingErrorDeg.toFixed(1)}°)`, pct: precisionPct },
       { name: 'Reaction Speed', valText: `${Math.round(profile.reactionTime * 1000)}ms`, pct: reactionPct },
       { name: 'Strafe Switch Cadence', valText: `${profile.strafeSwitchHz.toFixed(1)} Hz · ${mirrorLabel}`, pct: strafePct },
       { name: 'Crouch-Strafe Rhythm', valText: `${Math.round(profile.crouchFireRate * 100)}%`, pct: crouchPct },

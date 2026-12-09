@@ -2,7 +2,15 @@ import { FIXED_DT, WEAPONS, normalizeWeaponId } from './sim/constants.js';
 import { createArena, hasLineOfSight, pickNextMapId } from './sim/arena.js';
 import { createEmptyInput, createFighter, getEyePosition, resetFighter, stepFighter, wrapAngle } from './sim/fighter.js';
 import { RoundTelemetry } from './ai/telemetry.js';
-import { createBaselineProfile, loadProfile, resetProfileStorage, updateProfileFromRound } from './ai/profile.js';
+import {
+  createBaselineProfile,
+  getActiveBotId,
+  loadRegisteredBots,
+  resetProfileStorage,
+  saveRegisteredBots,
+  setActiveBotId,
+  updateProfileFromRound,
+} from './ai/profile.js';
 import { AdaptiveBotBrain } from './ai/bot.js';
 import { BotLeaderboard } from './ai/leaderboard.js';
 import { ArenaRenderer } from './render/renderer.js';
@@ -21,8 +29,13 @@ class Echo1v1Game {
   constructor() {
     this.currentMapId = 'firing_range';
     this.arena = createArena(this.currentMapId);
-    this.profile = loadProfile();
-    this.friendProfile = createBaselineProfile();
+    let savedName = '';
+    try { savedName = sanitizeName(localStorage.getItem('echo_1v1_player_name') || ''); } catch {}
+    this.registeredBots = loadRegisteredBots(savedName || 'You');
+    const activeBotId = getActiveBotId();
+    this.profile = this.registeredBots.find((b) => b.id === activeBotId) || this.registeredBots[0];
+    setActiveBotId(this.profile.id);
+    this.friendProfile = createBaselineProfile('ECHO-FRIEND', 'Friend');
     this.leaderboard = new BotLeaderboard();
     this.roundNumber = this.profile.roundsLearned + 1;
 
@@ -64,10 +77,8 @@ class Echo1v1Game {
     if (this.hud.el.loadout1) this.hud.el.loadout1.value = this.loadout[0];
     if (this.hud.el.loadout2) this.hud.el.loadout2.value = this.loadout[1];
 
-    // Mode: 'bot' (solo) | 'pvp' (1v1 vs friend) | 'coop' (2v2 with friend vs Echo Bots)
+    // Mode: 'bot' (solo) | 'pvp' (1v1 vs friend) | 'coop' (2v2 with friend vs Echo Bots) | 'bot_duel'
     this.mode = 'bot';
-    let savedName = '';
-    try { savedName = sanitizeName(localStorage.getItem('echo_1v1_player_name') || ''); } catch {}
     this.pvp = {
       onlineMode: 'pvp', // 'pvp' | 'coop'
       inRoom: false,
@@ -178,30 +189,67 @@ class Echo1v1Game {
 
     this._bindEvents();
     this.hud.setOnlineModeUI(this.pvp.onlineMode);
-    this.hud.showMenu(this.profile, false, this.pvp);
+    this._showMenuOverlay(false);
     this._checkUrlRoomInvite();
     this._loop(performance.now());
   }
 
-  _syncLocalBotToLeaderboard() {
-    const owner = this.pvp?.myName || 'You';
-    const short = (this.pvp?.myName || 'YOU').toUpperCase().slice(0, 10);
-    this.leaderboard.upsertBot({
-      id: 'local_user',
-      name: `ECHO-${short}`,
-      owner,
-      source: 'you',
-      profile: this.profile,
+  _showMenuOverlay(isPaused = false) {
+    this._syncLocalBotToLeaderboard();
+    this.hud.showMenu(this.profile, isPaused, this.pvp, {
+      bots: this.registeredBots,
+      rank: this.leaderboard.getRankOf(this.profile.id),
     });
+  }
+
+  _syncLocalBotToLeaderboard() {
+    for (const botProf of this.registeredBots) {
+      this.leaderboard.upsertBot({
+        id: botProf.id,
+        name: (botProf.botName || 'ECHO-BOT').toUpperCase(),
+        owner: botProf.trainerName || this.pvp?.myName || 'You',
+        source: 'you',
+        profile: botProf,
+      });
+    }
+  }
+
+  _selectActiveBot(botId) {
+    const found = this.registeredBots.find((b) => b.id === botId);
+    if (!found) return;
+    this.profile = found;
+    setActiveBotId(found.id);
+    this.botBrain.setProfile(this.profile);
+    this.coopBrains[0].setProfile(this.profile);
+    this.roundNumber = (this.profile.roundsLearned || 0) + 1;
+    if (this.mode === 'bot') this.hasActiveRound = false;
+    if (this.pvp.connected) {
+      this.p2p.send({ t: 'dna', dna: packProfileForSync(this.profile) });
+    }
+    this._showMenuOverlay(false);
+  }
+
+  _registerNewBot(rawName) {
+    const clean = sanitizeName(rawName).toUpperCase();
+    if (!clean) return;
+    const trainer = this.pvp?.myName || 'You';
+    const fresh = createBaselineProfile(clean, trainer);
+    this.registeredBots.push(fresh);
+    saveRegisteredBots(this.registeredBots);
+    this._selectActiveBot(fresh.id);
+    if (this.hud.el.inputNewBotName) this.hud.el.inputNewBotName.value = '';
   }
 
   _syncFriendBotToLeaderboard(friendName, friendProfile) {
     const clean = (friendName || 'Friend').trim();
     const slug = clean.toLowerCase().replace(/[^a-z0-9]+/g, '_') || 'friend';
     const id = `friend_${slug}`;
+    const displayBotName = friendProfile?.botName
+      ? sanitizeName(friendProfile.botName).toUpperCase()
+      : `ECHO-${clean.toUpperCase().slice(0, 10)}`;
     this.leaderboard.upsertBot({
       id,
-      name: `ECHO-${clean.toUpperCase().slice(0, 10)}`,
+      name: displayBotName || `ECHO-${clean.toUpperCase().slice(0, 10)}`,
       owner: clean,
       source: 'friend',
       profile: friendProfile,
@@ -268,7 +316,7 @@ class Echo1v1Game {
           friendName: this.pvp.friendName,
           onlineMode: this.pvp.onlineMode,
         });
-        this.hud.showMenu(this.profile, false, this.pvp);
+        this._showMenuOverlay(false);
       },
       onPing: (ms) => {
         this.pvp.pingMs = ms;
@@ -341,7 +389,7 @@ class Echo1v1Game {
       const modeLabel = cleanMode === 'coop' ? '2v2 Co-op' : (cleanMode === 'bot_duel' ? 'Bot vs Bot' : '1v1 Duel');
       this.hud.setPvpStatus(`${modeLabel} with ${this.pvp.friendName} · ${this.pvp.roomCode}`, 'connected');
       if (this.phase === 'menu') {
-        this.hud.showMenu(this.profile, false, this.pvp);
+        this._showMenuOverlay(false);
       }
     }
 
@@ -385,7 +433,7 @@ class Echo1v1Game {
       connected: false,
       onlineMode: this.pvp.onlineMode,
     });
-    this.hud.showMenu(this.profile, false, this.pvp);
+    this._showMenuOverlay(false);
 
     try {
       if (window.location.search.includes('room=')) {
@@ -431,7 +479,7 @@ class Echo1v1Game {
         this.p2p.send({ t: 'mode', mode: this.pvp.onlineMode });
       }
       if (this.phase === 'menu') {
-        this.hud.showMenu(this.profile, this.hasActiveRound, this.pvp);
+        this._showMenuOverlay(this.hasActiveRound);
       } else if (this.phase === 'round_over') {
         this.hud.updatePvpReadyStatus(this.pvp.myReady, this.pvp.friendReady, this.pvp.friendName);
       } else if (this.phase === 'waiting_pvp') {
@@ -921,9 +969,9 @@ class Echo1v1Game {
     this.hud.hideLeaderboard();
     this.mode = 'bot_duel';
     this.botDuel.isOnline = false;
-    this.botDuel.botAId = 'local_user';
+    this.botDuel.botAId = this.profile.id;
     this.botDuel.botBId = rival.id;
-    this.botDuel.nameA = `ECHO-${(this.pvp.myName || 'YOU').toUpperCase().slice(0, 10)}`;
+    this.botDuel.nameA = (this.profile.botName || 'ECHO-YOU').toUpperCase();
     this.botDuel.nameB = rival.name;
     this.botDuel.profileA = this.profile;
     this.botDuel.profileB = rival.profile;
@@ -951,8 +999,8 @@ class Echo1v1Game {
     this.botDuel.nameA = names[0];
     this.botDuel.nameB = names[1];
     const friendLbId = this._syncFriendBotToLeaderboard(this.pvp.friendName, this.friendProfile);
-    this.botDuel.botAId = this.pvp.role === 'host' ? 'local_user' : friendLbId;
-    this.botDuel.botBId = this.pvp.role === 'host' ? friendLbId : 'local_user';
+    this.botDuel.botAId = this.pvp.role === 'host' ? this.profile.id : friendLbId;
+    this.botDuel.botBId = this.pvp.role === 'host' ? friendLbId : this.profile.id;
     this.botDuel.profileA = this.profile;
     this.botDuel.profileB = this.friendProfile;
     if (roundNum === 1 && !this.botDuel.stats) this._resetBotDuelStats();
@@ -1052,7 +1100,7 @@ class Echo1v1Game {
         this.phase = 'menu';
         this.keys.clear();
         this.mouseButtons.clear();
-        this.hud.showMenu(this.profile, this.hasActiveRound, this.pvp);
+        this._showMenuOverlay(this.hasActiveRound);
       }
     });
 
@@ -1077,7 +1125,7 @@ class Echo1v1Game {
         if (code === 'KeyC' || code === 'Space') { this.botDuel.camMode = (this.botDuel.camMode + 1) % 3; return; }
         if (code === 'Escape') {
           this.phase = 'menu';
-          this.hud.showMenu(this.profile, this.hasActiveRound, this.pvp);
+          this._showMenuOverlay(this.hasActiveRound);
           return;
         }
       }
@@ -1155,23 +1203,46 @@ class Echo1v1Game {
 
     this.hud.el.btnOpenMenu.addEventListener('click', () => {
       this.phase = 'menu';
-      this.hud.showMenu(this.profile, false, this.pvp);
+      this._showMenuOverlay(false);
     });
 
     this.hud.el.btnResetDna.addEventListener('click', () => {
-      this.profile = resetProfileStorage();
-      this.leaderboard.resetUserBot(this.profile, this.pvp.myName);
+      const resetProf = resetProfileStorage(this.profile);
+      const idx = this.registeredBots.findIndex((b) => b.id === resetProf.id);
+      if (idx >= 0) this.registeredBots[idx] = resetProf;
+      this.profile = resetProf;
+      this.leaderboard.resetBotEntry(this.profile);
       this.botBrain.setProfile(this.profile);
       this.coopBrains[0].setProfile(this.profile);
       this.roundNumber = 1;
       if (this.mode === 'bot') this.hasActiveRound = false;
-      this.hud.showMenu(this.profile, false, this.pvp);
+      this._showMenuOverlay(false);
+    });
+
+    this.hud.el.selectActiveBot?.addEventListener('change', (e) => {
+      this._selectActiveBot(e.target.value);
+    });
+
+    this.hud.el.btnRegisterBot?.addEventListener('click', () => {
+      this._registerNewBot(this.hud.el.inputNewBotName?.value || '');
+    });
+
+    this.hud.el.inputNewBotName?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') this._registerNewBot(this.hud.el.inputNewBotName?.value || '');
     });
 
     // Leaderboard modal triggers
     const openLb = () => {
       this._syncLocalBotToLeaderboard();
-      this.hud.showLeaderboard(this.leaderboard.getRankedList(), (rivalId) => this._startSoloBotDuel(rivalId));
+      this.hud.showLeaderboard(
+        this.leaderboard.getRankedList(),
+        this.profile.id,
+        (rivalId) => this._startSoloBotDuel(rivalId),
+        (myBotId) => {
+          this.hud.hideLeaderboard();
+          this._selectActiveBot(myBotId);
+        }
+      );
     };
     this.hud.el.btnOpenLeaderboard?.addEventListener('click', openLb);
     this.hud.el.btnRoLeaderboard?.addEventListener('click', openLb);
@@ -1183,7 +1254,7 @@ class Echo1v1Game {
     this.hud.el.btnCam2?.addEventListener('click', () => { this.botDuel.camMode = 2; });
     this.hud.el.btnSpecMenu?.addEventListener('click', () => {
       this.phase = 'menu';
-      this.hud.showMenu(this.profile, this.hasActiveRound, this.pvp);
+      this._showMenuOverlay(this.hasActiveRound);
     });
 
     // Online Mode Toggle (1v1 Duel vs 2v2 Co-op vs Bot vs Bot)
@@ -1576,7 +1647,8 @@ class Echo1v1Game {
     this._syncLocalBotToLeaderboard();
     this.roundNumber = this.profile.roundsLearned + 1;
 
-    this.hud.showRoundSummary(completedRound, playerWon, metrics, this.profile, insights);
+    const rank = this.leaderboard.getRankOf(this.profile.id);
+    this.hud.showRoundSummary(completedRound, playerWon, metrics, this.profile, insights, { rank });
   }
 
   _interpRemoteFighter(fighter, tgt, dt) {
@@ -1801,7 +1873,7 @@ class Echo1v1Game {
           document.exitPointerLock?.();
         }
         this.phase = 'menu';
-        this.hud.showMenu(this.profile, this.hasActiveRound, this.pvp);
+        this._showMenuOverlay(this.hasActiveRound);
         return;
       } else if (this.phase === 'menu' && this.hasActiveRound) {
         this.resumeRound();
@@ -1998,7 +2070,9 @@ class Echo1v1Game {
       };
       const botNames = isCoop
         ? this._getOnlineBotNames()
-        : [this.mode === 'pvp' ? (this.pvp.friendName || 'FRIEND').toUpperCase() : 'ECHO BOT'];
+        : [this.mode === 'pvp'
+            ? (this.pvp.friendName || 'FRIEND').toUpperCase()
+            : (this.profile.botName || 'ECHO BOT').toUpperCase()];
 
       const buildOverhead = (fighter, label, isFriendly) => {
         if (!fighter || !fighter.alive) return null;
@@ -2067,7 +2141,10 @@ function packFighterState(f) {
 }
 function packProfileForSync(p) {
   return {
+    botName: p.botName || 'ECHO-BOT',
     generation: p.generation,
+    roundsLearned: p.roundsLearned || 0,
+    syncLevel: p.syncLevel ?? 0,
     reactionTime: p.reactionTime,
     trackingErrorDeg: p.trackingErrorDeg,
     flickSpeedDeg: p.flickSpeedDeg,

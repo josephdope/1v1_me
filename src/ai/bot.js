@@ -49,6 +49,7 @@ export class AdaptiveBotBrain {
     this.clipIndex = 0;
     this.clipAccum = 0;
     this.clipMirror = 1;
+    this.rookieHesitateTimer = 0;
 
     // Debug status string for HUD
     this.currentIntentLabel = 'ENGAGING';
@@ -256,8 +257,10 @@ export class AdaptiveBotBrain {
         input.crouch = true;
       }
     } else {
-      // STRAFE_DUEL: Use cloned player micro-strafe clip OR mirror/anti-mirror procedural strafe!
-      if (!this.activeClip && p.strafeClips.length > 0 && los && Math.random() < 0.68) {
+      // STRAFE_DUEL: Cloned player micro-strafe clips unlock gradually with syncLevel!
+      const sync = p.syncLevel !== undefined ? p.syncLevel : 0.7;
+      const clipProb = sync > 0.2 ? Math.min(0.72, (sync - 0.15) * 0.85) : 0;
+      if (!this.activeClip && p.strafeClips && p.strafeClips.length > 0 && los && Math.random() < clipProb) {
         this.activeClip = p.strafeClips[Math.floor(Math.random() * p.strafeClips.length)];
         this.clipIndex = 0;
         this.clipAccum = 0;
@@ -329,8 +332,10 @@ export class AdaptiveBotBrain {
       desiredZ = steered.z;
 
       // Project world desired vector onto bot's local WASD axes
-      input.moveForward = clamp(desiredX * fwdX + desiredZ * fwdZ, -1, 1);
-      input.moveRight = clamp(desiredX * rightX + desiredZ * rightZ, -1, 1);
+      // Rookies move more hesitantly until they learn your strafe rhythm
+      const syncMove = p.syncLevel !== undefined ? (0.62 + p.syncLevel * 0.38) : 1.0;
+      input.moveForward = clamp((desiredX * fwdX + desiredZ * fwdZ) * syncMove, -1, 1);
+      input.moveRight = clamp((desiredX * rightX + desiredZ * rightZ) * syncMove, -1, 1);
     }
   }
 
@@ -406,12 +411,13 @@ export class AdaptiveBotBrain {
     const desiredYaw = Math.atan2(-tx, -tz) + wobbleYaw;
     const desiredPitch = Math.atan2(ty, tHoriz) + wobblePitch;
 
-    // Spring-damper aim tracking capped at player's learned flick speed
+    // Spring-damper aim tracking scaled by training syncLevel (sluggish when Rookie -> crisp when Mirror)
+    const sync = p.syncLevel !== undefined ? p.syncLevel : 0.7;
     const yawDiff = wrapAngle(desiredYaw - this.aimYaw);
     const pitchDiff = desiredPitch - this.aimPitch;
 
-    const stiffness = los ? 85 : 38;
-    const damping = los ? 15 : 10;
+    const stiffness = los ? (24 + sync * 64) : (16 + sync * 24);
+    const damping = los ? (9 + sync * 7) : (7 + sync * 4);
     this.aimVelYaw += (yawDiff * stiffness - this.aimVelYaw * damping) * dt;
     this.aimVelPitch += (pitchDiff * stiffness - this.aimVelPitch * damping) * dt;
 
@@ -425,14 +431,20 @@ export class AdaptiveBotBrain {
     input.yaw = this.aimYaw;
     input.pitch = this.aimPitch;
 
+    // Rookie bots hesitate between short bursts; trained bots maintain steady pressure
+    if (this.rookieHesitateTimer > 0) {
+      this.rookieHesitateTimer -= dt;
+    } else if (sync < 0.45 && Math.random() < dt * (1.2 - sync * 2.2)) {
+      this.rookieHesitateTimer = 0.25 + (1 - sync) * 0.35;
+    }
+
     // Firing & ADS decision (respecting learned reaction time!)
     const totalAimErrDeg = (Math.hypot(yawDiff, pitchDiff) * 180) / Math.PI;
-    const readyToShoot = los && this.losTime >= p.reactionTime && bot.healingTimer <= 0;
+    const readyToShoot = los && this.losTime >= p.reactionTime && bot.healingTimer <= 0 && this.rookieHesitateTimer <= 0;
 
-    if (readyToShoot && totalAimErrDeg < Math.max(9.5, p.trackingErrorDeg * 2.4)) {
+    if (readyToShoot && totalAimErrDeg < Math.max(9.5, p.trackingErrorDeg * 2.2)) {
       input.fire = true;
       const adsProb = horizDist < 11.5 ? p.adsCloseRate : p.adsMidRate;
-      // Stable per-burst ADS decision based on distance
       input.ads = (adsProb > 0.5) || (horizDist > 13.5 && adsProb > 0.3);
     }
 

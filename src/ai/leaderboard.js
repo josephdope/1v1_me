@@ -16,20 +16,20 @@ const LB_STORAGE_KEY = 'echo_1v1_leaderboard_v1';
 export function computeBotDnaPower(profile) {
   const p = { ...createBaselineProfile(), ...profile };
 
-  // 1. Tracking precision (1.0° = elite 1.0, 8.8° = rookie 0.0) — biggest 1v1 TTK driver
-  const precision = clamp01(1 - (p.trackingErrorDeg - 1.0) / 7.8);
+  // 1. Tracking precision (1.0° = elite 1.0, 13.5° = brand new rookie 0.0)
+  const precision = clamp01(1 - (p.trackingErrorDeg - 1.0) / 12.5);
 
-  // 2. Headshot multiplier bias (0.04..0.52)
-  const headshot = clamp01((p.headshotBias - 0.04) / 0.48);
+  // 2. Headshot multiplier bias (0.02..0.50)
+  const headshot = clamp01((p.headshotBias - 0.02) / 0.48);
 
-  // 3. Reaction speed (0.11s = elite 1.0, 0.46s = slow 0.0)
-  const reaction = clamp01(1 - (p.reactionTime - 0.11) / 0.35);
+  // 3. Reaction speed (0.11s = elite 1.0, 0.68s = brand new rookie 0.0)
+  const reaction = clamp01(1 - (p.reactionTime - 0.11) / 0.57);
 
-  // 4. Flick speed (150..560 deg/s)
-  const flick = clamp01((p.flickSpeedDeg - 150) / 410);
+  // 4. Flick speed (90..560 deg/s)
+  const flick = clamp01((p.flickSpeedDeg - 90) / 470);
 
   // 5. Evasiveness / Movement DNA (strafe cadence + crouch-strafe + slide-jump + wall-bounce + anti-mirror)
-  const strafeCadence = clamp01((p.strafeSwitchHz - 0.5) / 3.0);
+  const strafeCadence = clamp01((p.strafeSwitchHz - 0.38) / 3.1);
   const crouchEvade = clamp01(p.crouchFireRate / 0.65);
   const momentumTech = clamp01(p.slideJumpRate * 0.75 + p.wallBounceRate * 0.25);
   const antiMirrorEdge = clamp01((0.6 - p.mirrorBias) / 0.5);
@@ -48,7 +48,7 @@ export function computeBotDnaPower(profile) {
     movement * 0.17 +
     tactics * 0.12;
 
-  return Math.round(150 + weighted * 820); // ~150..970
+  return Math.round(90 + weighted * 880); // ~90 (brand-new rookie) .. ~970 (pro mirror)
 }
 
 /**
@@ -81,6 +81,8 @@ function createBenchmarkRivals() {
       profile: {
         ...createBaselineProfile(),
         generation: 12,
+        roundsLearned: 11,
+        syncLevel: 0.92,
         reactionTime: 0.15,
         trackingErrorDeg: 1.9,
         flickSpeedDeg: 470,
@@ -109,6 +111,8 @@ function createBenchmarkRivals() {
       profile: {
         ...createBaselineProfile(),
         generation: 8,
+        roundsLearned: 7,
+        syncLevel: 0.76,
         reactionTime: 0.19,
         trackingErrorDeg: 2.6,
         flickSpeedDeg: 380,
@@ -137,6 +141,8 @@ function createBenchmarkRivals() {
       profile: {
         ...createBaselineProfile(),
         generation: 6,
+        roundsLearned: 5,
+        syncLevel: 0.63,
         reactionTime: 0.21,
         trackingErrorDeg: 3.3,
         flickSpeedDeg: 410,
@@ -164,21 +170,23 @@ function createBenchmarkRivals() {
       elo: 925,
       profile: {
         ...createBaselineProfile(),
-        generation: 1,
-        reactionTime: 0.34,
-        trackingErrorDeg: 5.9,
-        flickSpeedDeg: 210,
-        headshotBias: 0.10,
-        strafeSwitchHz: 1.1,
-        mirrorBias: 0.55,
-        crouchFireRate: 0.05,
-        slideJumpRate: 0.12,
+        generation: 2,
+        roundsLearned: 1,
+        syncLevel: 0.18,
+        reactionTime: 0.46,
+        trackingErrorDeg: 9.2,
+        flickSpeedDeg: 145,
+        headshotBias: 0.06,
+        strafeSwitchHz: 0.85,
+        mirrorBias: 0.52,
+        crouchFireRate: 0.02,
+        slideJumpRate: 0.05,
         wallBounceRate: 0.0,
-        preferredRange: 14.0,
-        coverUsage: 0.22,
-        aggressionOnCrack: 0.40,
-        retreatOnCracked: 0.30,
-        healTendency: 0.15,
+        preferredRange: 15.0,
+        coverUsage: 0.16,
+        aggressionOnCrack: 0.30,
+        retreatOnCracked: 0.20,
+        healTendency: 0.10,
         preferredWeapon: 'anvil47',
       },
     },
@@ -275,30 +283,37 @@ export class BotLeaderboard {
     const decorated = this.entries.map((entry) => {
       const m = computeEntryRankMetrics(entry);
       const wName = WEAPONS[normalizeWeaponId(entry.profile.preferredWeapon)]?.shortName || 'VIPER-9';
-      const trackPct = Math.round(clamp01(1 - (entry.profile.trackingErrorDeg - 1.0) / 7.8) * 100);
+      const trackPct = Math.round(clamp01(1 - (entry.profile.trackingErrorDeg - 1.0) / 12.5) * 100);
+      const syncPct = Math.round((entry.profile.syncLevel ?? 0) * 100);
       return {
         ...entry,
         ...m,
         weaponShort: wName,
         trackPct,
-        reactionMs: Math.round((entry.profile.reactionTime || 0.27) * 1000),
+        syncPct,
+        reactionMs: Math.round((entry.profile.reactionTime || 0.68) * 1000),
       };
     });
     decorated.sort((a, b) => b.compositeRating - a.compositeRating || b.duelWins - a.duelWins);
     return decorated.map((item, idx) => ({ ...item, rank: idx + 1 }));
   }
 
-  resetUserBot(profile, playerName) {
-    const existing = this.entries.find((e) => e.id === 'local_user');
+  getRankOf(id) {
+    const found = this.getRankedList().find((e) => e.id === id);
+    return found ? found.rank : null;
+  }
+
+  resetBotEntry(profile) {
+    const existing = this.entries.find((e) => e.id === profile.id);
     if (existing) {
       existing.duelWins = 0;
       existing.duelLosses = 0;
       existing.elo = 1000;
     }
     this.upsertBot({
-      id: 'local_user',
-      name: `ECHO-${(playerName || 'YOU').toUpperCase().slice(0, 10)}`,
-      owner: playerName || 'You',
+      id: profile.id,
+      name: profile.botName || 'ECHO-BOT',
+      owner: profile.trainerName || 'You',
       source: 'you',
       profile,
     });
