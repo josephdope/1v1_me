@@ -15,8 +15,10 @@ export class GamepadManager {
     this._lastActiveTime = -10;
 
     // Configurable tuning
-    this.sensitivity = 1.0;   // 0.3 .. 2.5
-    this.deadzone = 0.08;     // 0.02 .. 0.25
+    this.sensitivity = 1.0;    // 0.2 .. 3.0
+    this.leftDeadzone = 0.08;
+    this.rightDeadzone = 0.05; // 0.00 .. 0.25 (great for Hall-Effect / TMR sticks)
+    this.responseCurve = 1.85; // 1.0 = Linear, 1.85 = Apex Classic
     this.aimAssist = true;
 
     // Previous button states for one-shot press detection
@@ -112,8 +114,8 @@ export class GamepadManager {
       };
     }
 
-    const ls = this._radialDeadzone(gp.axes[0] || 0, gp.axes[1] || 0, this.deadzone);
-    const rs = this._radialDeadzone(gp.axes[2] || 0, gp.axes[3] || 0, this.deadzone);
+    const ls = this._radialDeadzone(gp.axes[0] || 0, gp.axes[1] || 0, this.leftDeadzone);
+    const rs = this._radialDeadzone(gp.axes[2] || 0, gp.axes[3] || 0, this.rightDeadzone);
 
     // Standard Gamepad Mapping (XInput / GameSir / Xbox / PS)
     const aDown = this._btnDown(gp, 0);          // A: Jump / Confirm
@@ -222,9 +224,9 @@ export class GamepadManager {
       }
     }
 
-    // Apply Apex Classic response curve to right stick
+    // Apply configurable response curve (1.0 = Linear, 1.85 = Apex Classic)
     if (state.lookMag > 0.001) {
-      const curvedMag = Math.pow(state.lookMag, 1.85);
+      const curvedMag = Math.pow(state.lookMag, this.responseCurve);
       // Outer-threshold extra yaw boost for snappy 180° turns
       const extraTurn = state.lookMag > 0.90 ? 1 + ((state.lookMag - 0.90) / 0.10) * 0.48 : 1.0;
       const adsMult = 1 - (player?.adsBlend || 0) * 0.45;

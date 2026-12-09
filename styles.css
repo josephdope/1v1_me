@@ -445,6 +445,12 @@ kbd {
   background: rgba(74, 222, 128, 0.14);
 }
 
+.gp-toggles {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
 .checkbox-inline {
   display: flex;
   align-items: center;

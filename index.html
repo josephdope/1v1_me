@@ -134,14 +134,24 @@
           </label>
           <label class="slider-row">
             <span>Controller Sens <strong id="gp-sens-val">1.00</strong></span>
-            <input id="gp-sens-slider" type="range" min="0.3" max="2.5" step="0.05" value="1.0" />
+            <input id="gp-sens-slider" type="range" min="0.2" max="3.0" step="0.05" value="1.0" />
+          </label>
+          <label class="slider-row">
+            <span>Right Stick Deadzone <strong id="gp-dz-val">5%</strong></span>
+            <input id="gp-dz-slider" type="range" min="0" max="25" step="1" value="5" />
           </label>
           <div class="gp-row">
             <span id="gp-status" class="gp-pill">Controller: Press any button</span>
-            <label class="checkbox-inline">
-              <input id="gp-aim-assist" type="checkbox" checked />
-              <span>Aim Assist</span>
-            </label>
+            <div class="gp-toggles">
+              <label class="checkbox-inline" title="Linear (1.0) vs Apex Classic curve">
+                <input id="gp-linear" type="checkbox" />
+                <span>Linear</span>
+              </label>
+              <label class="checkbox-inline">
+                <input id="gp-aim-assist" type="checkbox" checked />
+                <span>Aim Assist</span>
+              </label>
+            </div>
           </div>
           <label class="slider-row">
             <span>Field of View <strong id="fov-val">100°</strong></span>

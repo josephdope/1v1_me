@@ -84,12 +84,24 @@ class Echo1v1Game {
     try {
       const savedGpSens = parseFloat(localStorage.getItem('echo_1v1_gp_sens'));
       if (!Number.isNaN(savedGpSens)) this.gamepad.sensitivity = savedGpSens;
+      const savedDz = parseFloat(localStorage.getItem('echo_1v1_gp_dz'));
+      if (!Number.isNaN(savedDz)) this.gamepad.rightDeadzone = Math.max(0, Math.min(0.25, savedDz));
+      const savedLinear = localStorage.getItem('echo_1v1_gp_linear');
+      if (savedLinear !== null) this.gamepad.responseCurve = savedLinear === '1' ? 1.0 : 1.85;
       const savedAA = localStorage.getItem('echo_1v1_gp_aa');
       if (savedAA !== null) this.gamepad.aimAssist = savedAA === '1';
     } catch {}
     if (this.hud.el.gpSensSlider) {
       this.hud.el.gpSensSlider.value = String(this.gamepad.sensitivity);
       this.hud.el.gpSensVal.textContent = this.gamepad.sensitivity.toFixed(2);
+    }
+    if (this.hud.el.gpDzSlider) {
+      const dzPct = Math.round(this.gamepad.rightDeadzone * 100);
+      this.hud.el.gpDzSlider.value = String(dzPct);
+      this.hud.el.gpDzVal.textContent = `${dzPct}%`;
+    }
+    if (this.hud.el.gpLinear) {
+      this.hud.el.gpLinear.checked = this.gamepad.responseCurve <= 1.05;
     }
     if (this.hud.el.gpAimAssist) {
       this.hud.el.gpAimAssist.checked = this.gamepad.aimAssist;
@@ -551,6 +563,19 @@ class Echo1v1Game {
       this.gamepad.sensitivity = parseFloat(e.target.value);
       this.hud.el.gpSensVal.textContent = this.gamepad.sensitivity.toFixed(2);
       try { localStorage.setItem('echo_1v1_gp_sens', String(this.gamepad.sensitivity)); } catch {}
+    });
+
+    this.hud.el.gpDzSlider?.addEventListener('input', (e) => {
+      const pct = parseInt(e.target.value, 10);
+      this.gamepad.rightDeadzone = pct / 100;
+      this.hud.el.gpDzVal.textContent = `${pct}%`;
+      try { localStorage.setItem('echo_1v1_gp_dz', String(this.gamepad.rightDeadzone)); } catch {}
+    });
+
+    this.hud.el.gpLinear?.addEventListener('change', (e) => {
+      const isLinear = Boolean(e.target.checked);
+      this.gamepad.responseCurve = isLinear ? 1.0 : 1.85;
+      try { localStorage.setItem('echo_1v1_gp_linear', isLinear ? '1' : '0'); } catch {}
     });
 
     this.hud.el.gpAimAssist?.addEventListener('change', (e) => {
