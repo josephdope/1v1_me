@@ -1605,7 +1605,7 @@ class Echo1v1Game {
           this.pendingRecoilYaw += info.recoilYawRad;
           this.pendingRecoilPitch += info.recoilPitchRad;
           this.recoilRecoverPitch = Math.min(0.055, this.recoilRecoverPitch + info.recoilPitchRad * 0.35);
-          this.telemetry.recordShot(info);
+          this.telemetry.recordShot(info, this.player.adsBlend > 0.35);
 
           if (info.hit) {
             this.sfx.playHit(info);

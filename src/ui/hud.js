@@ -1,5 +1,6 @@
 import { HEALTH, WEAPONS } from '../sim/constants.js';
 import { getSyncStageLabel } from '../ai/profile.js';
+import { buildPerformanceAnalysis } from '../ai/telemetry.js';
 
 /**
  * DOM HUD, Crosshair, Floating Damage Numbers, and Post-Round Adaptation UI.
@@ -123,6 +124,16 @@ export class HUDController {
       roCoopTbody: document.getElementById('ro-coop-tbody'),
       roPvpPanel: document.getElementById('ro-pvp-panel'),
       roPvpStatus: document.getElementById('ro-pvp-status'),
+      roPerfPanel: document.getElementById('ro-perf-panel'),
+      roPerfArchetype: document.getElementById('ro-perf-archetype'),
+      roPerfGrade: document.getElementById('ro-perf-grade'),
+      roPerfAimPills: document.getElementById('ro-perf-aim-pills'),
+      roPerfAimList: document.getElementById('ro-perf-aim-list'),
+      roPerfMovePills: document.getElementById('ro-perf-move-pills'),
+      roPerfMoveList: document.getElementById('ro-perf-move-list'),
+      roPerfTacPills: document.getElementById('ro-perf-tac-pills'),
+      roPerfTacList: document.getElementById('ro-perf-tac-list'),
+      roPerfTip: document.getElementById('ro-perf-tip'),
     };
 
     this.hitmarkerTimer = 0;
@@ -665,12 +676,53 @@ export class HUDController {
     return filtered;
   }
 
+  renderPerformanceAnalysis(metrics, playerWon) {
+    if (!this.el.roPerfPanel) return;
+    if (!metrics) {
+      this.el.roPerfPanel.classList.add('hidden');
+      return;
+    }
+    const analysis = buildPerformanceAnalysis(metrics, playerWon);
+    this.el.roPerfPanel.classList.remove('hidden');
+    if (this.el.roPerfArchetype) this.el.roPerfArchetype.textContent = analysis.archetype;
+    if (this.el.roPerfGrade) {
+      this.el.roPerfGrade.textContent = `${analysis.grade} · ${analysis.gradeScore}`;
+      this.el.roPerfGrade.className = `perf-grade grade-${analysis.grade}`;
+    }
+
+    const fillSection = (pillsEl, listEl, section) => {
+      if (pillsEl) {
+        pillsEl.textContent = '';
+        for (const text of section.pills) {
+          const span = document.createElement('span');
+          span.className = 'perf-pill';
+          span.textContent = text;
+          pillsEl.appendChild(span);
+        }
+      }
+      if (listEl) {
+        listEl.textContent = '';
+        for (const text of section.bullets) {
+          const li = document.createElement('li');
+          li.textContent = text;
+          listEl.appendChild(li);
+        }
+      }
+    };
+
+    fillSection(this.el.roPerfAimPills, this.el.roPerfAimList, analysis.aim);
+    fillSection(this.el.roPerfMovePills, this.el.roPerfMoveList, analysis.movement);
+    fillSection(this.el.roPerfTacPills, this.el.roPerfTacList, analysis.tactics);
+    if (this.el.roPerfTip) this.el.roPerfTip.textContent = analysis.focusTip;
+  }
+
   showChallengerRoundSummary(chState, playerWon, metrics, entry) {
     this.el.menuOverlay.classList.add('hidden');
     this.el.roundOverlay.classList.remove('hidden');
     this.el.roBotColumns.classList.remove('hidden');
     this.el.roCoopScoreboard?.classList.add('hidden');
     this.el.roPvpPanel.classList.add('hidden');
+    this.renderPerformanceAnalysis(metrics, playerWon);
 
     this.el.roSubtitle.textContent = `LEADERBOARD 1v1 CHALLENGE · ROUND ${chState.round - 1} · ${metrics.duration.toFixed(1)}s`;
     this.el.roWinner.textContent = playerWon
@@ -730,6 +782,7 @@ export class HUDController {
     this.el.roundOverlay.classList.remove('hidden');
     this.el.roBotColumns.classList.add('hidden');
     this.el.roPvpPanel.classList.remove('hidden');
+    this.el.roPerfPanel?.classList.add('hidden');
 
     const winnerName = winnerIdx === 0 ? duelState.nameA : duelState.nameB;
     this.el.roSubtitle.textContent = `ECHO BOT 1v1 · ROUND ${roundNum} COMPLETE`;
@@ -790,6 +843,7 @@ export class HUDController {
     this.el.roBotColumns.classList.remove('hidden');
     this.el.roCoopScoreboard?.classList.add('hidden');
     this.el.roPvpPanel.classList.add('hidden');
+    this.renderPerformanceAnalysis(metrics, playerWon);
     this.el.btnNextRound.textContent = 'TRAIN NEXT ROUND (SPACE)';
     this.el.btnOpenMenu.textContent = 'Bot Roster / Settings';
 
@@ -857,6 +911,7 @@ export class HUDController {
     this.el.roBotColumns.classList.add('hidden');
     this.el.roCoopScoreboard?.classList.add('hidden');
     this.el.roPvpPanel.classList.remove('hidden');
+    this.renderPerformanceAnalysis(metrics, playerWon);
 
     const myName = (pvpState.myName || 'YOU').toUpperCase();
     const friendName = (pvpState.friendName || 'FRIEND').toUpperCase();

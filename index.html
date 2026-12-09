@@ -4,23 +4,23 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209k" />
+  <link rel="stylesheet" href="./styles.css?v=20261209l" />
   <script type="importmap">
   {
     "imports": {
-      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209k",
-      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209k",
-      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209k",
-      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209k",
-      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209k",
-      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209k",
-      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209k",
-      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209k",
-      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209k",
-      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209k",
-      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209k",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209k",
-      "./src/main.js": "./src/main.js?v=20261209k"
+      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209l",
+      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209l",
+      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209l",
+      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209l",
+      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209l",
+      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209l",
+      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209l",
+      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209l",
+      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209l",
+      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209l",
+      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209l",
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209l",
+      "./src/main.js": "./src/main.js?v=20261209l"
     }
   }
   </script>
@@ -323,6 +323,39 @@
 
       <div class="round-stats-row" id="ro-stats"></div>
 
+      <div class="panel perf-panel hidden" id="ro-perf-panel">
+        <div class="perf-header">
+          <div>
+            <h3>Your Round Performance Analysis</h3>
+          </div>
+          <div class="perf-badges">
+            <span class="perf-archetype" id="ro-perf-archetype">BALANCED DUELIST</span>
+            <span class="perf-grade" id="ro-perf-grade">B</span>
+          </div>
+        </div>
+        <div class="perf-grid">
+          <div class="perf-col">
+            <div class="perf-col-title">Aiming Tendencies</div>
+            <div class="perf-pills" id="ro-perf-aim-pills"></div>
+            <ul class="perf-list" id="ro-perf-aim-list"></ul>
+          </div>
+          <div class="perf-col">
+            <div class="perf-col-title">Movement Tendencies</div>
+            <div class="perf-pills" id="ro-perf-move-pills"></div>
+            <ul class="perf-list" id="ro-perf-move-list"></ul>
+          </div>
+          <div class="perf-col">
+            <div class="perf-col-title">Tactics &amp; Positioning</div>
+            <div class="perf-pills" id="ro-perf-tac-pills"></div>
+            <ul class="perf-list" id="ro-perf-tac-list"></ul>
+          </div>
+        </div>
+        <div class="perf-tip">
+          <span class="perf-tip-tag">NEXT-ROUND FOCUS</span>
+          <span id="ro-perf-tip"></span>
+        </div>
+      </div>
+
       <div class="panel hidden" id="ro-coop-scoreboard" style="margin-bottom: 14px;">
         <h3>2v2 Co-op Match Scoreboard (All Players &amp; Echo Bots)</h3>
         <table class="coop-table">
@@ -411,7 +444,7 @@
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209k"></script>
-  <script type="module" src="./src/main.js?v=20261209k"></script>
+  <script src="./vendor/peerjs.min.js?v=20261209l"></script>
+  <script type="module" src="./src/main.js?v=20261209l"></script>
 </body>
 </html>
