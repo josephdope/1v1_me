@@ -15,7 +15,8 @@ export class GamepadManager {
     this._lastActiveTime = -10;
 
     // Configurable tuning
-    this.sensitivity = 1.0;    // 0.2 .. 3.0
+    this.sensitivity = 1.0;    // Non-ADS / Look sensitivity (0.2 .. 3.0)
+    this.adsSensitivity = 0.55; // Independent ADS sensitivity (0.15 .. 3.0)
     this.leftDeadzone = 0.08;
     this.rightDeadzone = 0.05; // 0.00 .. 0.25 (great for Hall-Effect / TMR sticks)
     this.responseCurve = 1.85; // 1.0 = Linear, 1.85 = Apex Classic
@@ -248,13 +249,14 @@ export class GamepadManager {
       const curvedMag = Math.pow(state.lookMag, this.responseCurve);
       // Outer-threshold extra yaw boost for snappy 180° turns
       const extraTurn = state.lookMag > 0.90 ? 1 + ((state.lookMag - 0.90) / 0.10) * 0.48 : 1.0;
-      const adsMult = 1 - (player?.adsBlend || 0) * 0.45;
+      const adsT = player?.adsBlend || 0;
+      const effSens = this.sensitivity * (1 - adsT) + this.adsSensitivity * adsT;
 
       const scaleX = (state.lookX / state.lookMag) * curvedMag;
       const scaleY = (state.lookY / state.lookMag) * curvedMag;
 
-      const baseYawRate = 4.4 * this.sensitivity * adsMult * slowdownMult * extraTurn;
-      const basePitchRate = 3.1 * this.sensitivity * adsMult * slowdownMult;
+      const baseYawRate = 4.4 * effSens * slowdownMult * extraTurn;
+      const basePitchRate = 3.1 * effSens * slowdownMult;
 
       yaw = wrapAngle(yaw - scaleX * baseYawRate * dt);
       pitch = Math.max(-1.46, Math.min(1.46, pitch - scaleY * basePitchRate * dt));

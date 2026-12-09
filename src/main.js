@@ -156,6 +156,21 @@ class Echo1v1Game {
     this.lookYaw = this.arena.spawns.player.yaw;
     this.lookPitch = 0;
     this.sensitivity = 1.0;
+    this.adsSensitivity = 0.65;
+    try {
+      const savedMouseSens = parseFloat(localStorage.getItem('echo_1v1_mouse_sens'));
+      if (!Number.isNaN(savedMouseSens)) this.sensitivity = Math.max(0.2, Math.min(3.0, savedMouseSens));
+      const savedMouseAds = parseFloat(localStorage.getItem('echo_1v1_mouse_ads_sens'));
+      if (!Number.isNaN(savedMouseAds)) this.adsSensitivity = Math.max(0.15, Math.min(3.0, savedMouseAds));
+    } catch {}
+    if (this.hud.el.sensSlider) {
+      this.hud.el.sensSlider.value = String(this.sensitivity);
+      this.hud.el.sensVal.textContent = this.sensitivity.toFixed(2);
+    }
+    if (this.hud.el.adsSensSlider) {
+      this.hud.el.adsSensSlider.value = String(this.adsSensitivity);
+      this.hud.el.adsSensVal.textContent = this.adsSensitivity.toFixed(2);
+    }
 
     // Smooth Apex recoil spring state & player-only aim rotation tracker (for Recoil Smoothing)
     this.pendingRecoilYaw = 0;
@@ -170,7 +185,9 @@ class Echo1v1Game {
     this.usingController = false;
     try {
       const savedGpSens = parseFloat(localStorage.getItem('echo_1v1_gp_sens'));
-      if (!Number.isNaN(savedGpSens)) this.gamepad.sensitivity = savedGpSens;
+      if (!Number.isNaN(savedGpSens)) this.gamepad.sensitivity = Math.max(0.2, Math.min(3.0, savedGpSens));
+      const savedGpAds = parseFloat(localStorage.getItem('echo_1v1_gp_ads_sens'));
+      if (!Number.isNaN(savedGpAds)) this.gamepad.adsSensitivity = Math.max(0.15, Math.min(3.0, savedGpAds));
       const savedDz = parseFloat(localStorage.getItem('echo_1v1_gp_dz'));
       if (!Number.isNaN(savedDz)) this.gamepad.rightDeadzone = Math.max(0, Math.min(0.25, savedDz));
       const savedLinear = localStorage.getItem('echo_1v1_gp_linear');
@@ -181,6 +198,10 @@ class Echo1v1Game {
     if (this.hud.el.gpSensSlider) {
       this.hud.el.gpSensSlider.value = String(this.gamepad.sensitivity);
       this.hud.el.gpSensVal.textContent = this.gamepad.sensitivity.toFixed(2);
+    }
+    if (this.hud.el.gpAdsSensSlider) {
+      this.hud.el.gpAdsSensSlider.value = String(this.gamepad.adsSensitivity);
+      this.hud.el.gpAdsSensVal.textContent = this.gamepad.adsSensitivity.toFixed(2);
     }
     if (this.hud.el.gpDzSlider) {
       const dzPct = Math.round(this.gamepad.rightDeadzone * 100);
@@ -1221,10 +1242,11 @@ class Echo1v1Game {
     window.addEventListener('mousemove', (e) => {
       if (document.pointerLockElement !== this.canvas) return;
       this.usingController = false;
-      const sensScale = 0.0021 * this.sensitivity;
-      const adsScale = 1 - this.player.adsBlend * 0.35;
-      const dyaw = -e.movementX * sensScale * adsScale;
-      const dpitch = -e.movementY * sensScale * adsScale;
+      const adsT = this.player.adsBlend || 0;
+      const effSens = this.sensitivity * (1 - adsT) + this.adsSensitivity * adsT;
+      const sensScale = 0.0021 * effSens;
+      const dyaw = -e.movementX * sensScale;
+      const dpitch = -e.movementY * sensScale;
       this.framePlayerYawDelta += Math.abs(dyaw);
       if (dpitch < 0 && this.recoilRecoverPitch > 0) {
         this.recoilRecoverPitch = Math.max(0, this.recoilRecoverPitch + dpitch);
@@ -1459,12 +1481,25 @@ class Echo1v1Game {
     this.hud.el.sensSlider.addEventListener('input', (e) => {
       this.sensitivity = parseFloat(e.target.value);
       this.hud.el.sensVal.textContent = this.sensitivity.toFixed(2);
+      try { localStorage.setItem('echo_1v1_mouse_sens', String(this.sensitivity)); } catch {}
+    });
+
+    this.hud.el.adsSensSlider?.addEventListener('input', (e) => {
+      this.adsSensitivity = parseFloat(e.target.value);
+      this.hud.el.adsSensVal.textContent = this.adsSensitivity.toFixed(2);
+      try { localStorage.setItem('echo_1v1_mouse_ads_sens', String(this.adsSensitivity)); } catch {}
     });
 
     this.hud.el.gpSensSlider?.addEventListener('input', (e) => {
       this.gamepad.sensitivity = parseFloat(e.target.value);
       this.hud.el.gpSensVal.textContent = this.gamepad.sensitivity.toFixed(2);
       try { localStorage.setItem('echo_1v1_gp_sens', String(this.gamepad.sensitivity)); } catch {}
+    });
+
+    this.hud.el.gpAdsSensSlider?.addEventListener('input', (e) => {
+      this.gamepad.adsSensitivity = parseFloat(e.target.value);
+      this.hud.el.gpAdsSensVal.textContent = this.gamepad.adsSensitivity.toFixed(2);
+      try { localStorage.setItem('echo_1v1_gp_ads_sens', String(this.gamepad.adsSensitivity)); } catch {}
     });
 
     this.hud.el.gpDzSlider?.addEventListener('input', (e) => {

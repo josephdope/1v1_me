@@ -4,23 +4,23 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209m" />
+  <link rel="stylesheet" href="./styles.css?v=20261209n" />
   <script type="importmap">
   {
     "imports": {
-      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209m",
-      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209m",
-      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209m",
-      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209m",
-      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209m",
-      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209m",
-      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209m",
-      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209m",
-      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209m",
-      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209m",
-      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209m",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209m",
-      "./src/main.js": "./src/main.js?v=20261209m"
+      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209n",
+      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209n",
+      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209n",
+      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209n",
+      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209n",
+      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209n",
+      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209n",
+      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209n",
+      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209n",
+      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209n",
+      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209n",
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209n",
+      "./src/main.js": "./src/main.js?v=20261209n"
     }
   }
   </script>
@@ -206,14 +206,26 @@
 
         <div class="settings-box">
           <h3>Tuning &amp; Bot Memory</h3>
-          <label class="slider-row">
-            <span>Mouse Sensitivity <strong id="sens-val">1.0</strong></span>
-            <input id="sens-slider" type="range" min="0.2" max="3.0" step="0.05" value="1.0" />
-          </label>
-          <label class="slider-row">
-            <span>Controller Sens <strong id="gp-sens-val">1.00</strong></span>
-            <input id="gp-sens-slider" type="range" min="0.2" max="3.0" step="0.05" value="1.0" />
-          </label>
+          <div class="slider-pair">
+            <label class="slider-row">
+              <span>Mouse Look <strong id="sens-val">1.00</strong></span>
+              <input id="sens-slider" type="range" min="0.2" max="3.0" step="0.05" value="1.0" />
+            </label>
+            <label class="slider-row">
+              <span>Mouse ADS <strong id="ads-sens-val">0.65</strong></span>
+              <input id="ads-sens-slider" type="range" min="0.15" max="3.0" step="0.05" value="0.65" />
+            </label>
+          </div>
+          <div class="slider-pair">
+            <label class="slider-row">
+              <span>Controller Look <strong id="gp-sens-val">1.00</strong></span>
+              <input id="gp-sens-slider" type="range" min="0.2" max="3.0" step="0.05" value="1.0" />
+            </label>
+            <label class="slider-row">
+              <span>Controller ADS <strong id="gp-ads-sens-val">0.55</strong></span>
+              <input id="gp-ads-sens-slider" type="range" min="0.15" max="3.0" step="0.05" value="0.55" />
+            </label>
+          </div>
           <label class="slider-row">
             <span>Right Stick Deadzone <strong id="gp-dz-val">5%</strong></span>
             <input id="gp-dz-slider" type="range" min="0" max="25" step="1" value="5" />
@@ -444,7 +456,7 @@
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209m"></script>
-  <script type="module" src="./src/main.js?v=20261209m"></script>
+  <script src="./vendor/peerjs.min.js?v=20261209n"></script>
+  <script type="module" src="./src/main.js?v=20261209n"></script>
 </body>
 </html>

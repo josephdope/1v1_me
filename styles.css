@@ -508,6 +508,11 @@ kbd {
   color: #fff;
 }
 
+.slider-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
 .slider-row {
   display: flex;
   flex-direction: column;
@@ -517,7 +522,7 @@ kbd {
   color: #cbd5e1;
 }
 .slider-row span { display: flex; justify-content: space-between; }
-.slider-row input { accent-color: var(--cyan); cursor: pointer; }
+.slider-row input { accent-color: var(--cyan); cursor: pointer; width: 100%; }
 
 .ctrl-note {
   margin-top: 4px;
