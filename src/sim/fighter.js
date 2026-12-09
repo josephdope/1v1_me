@@ -1,4 +1,4 @@
-import { HEALTH, PHYSICS, WEAPONS, WEAPON_LIST } from './constants.js';
+import { HEALTH, PHYSICS, STAR_PELLET_PATTERN, WEAPONS, WEAPON_LIST, normalizeWeaponId } from './constants.js';
 import { raycastArena, raycastFighter, resolveArenaCollisions } from './arena.js';
 
 /**
@@ -24,10 +24,10 @@ export function createEmptyInput() {
   };
 }
 
-export function createFighter(id, spawn, loadout = ['v99', 'm301']) {
+export function createFighter(id, spawn, loadout = ['viper9', 'pulse30']) {
   const safeLoadout = [
-    WEAPONS[loadout[0]] ? loadout[0] : 'v99',
-    WEAPONS[loadout[1]] ? loadout[1] : 'm301',
+    normalizeWeaponId(loadout[0] || 'viper9'),
+    normalizeWeaponId(loadout[1] || 'pulse30'),
   ];
   const ammo = {};
   for (const wid of WEAPON_LIST) {
@@ -71,7 +71,10 @@ export function createFighter(id, spawn, loadout = ['v99', 'm301']) {
     weaponId: safeLoadout[0],
     ammo,
     fireCooldown: 0,
-    burstRemaining: 0, // Remaining shots in an active burst (e.g., Prowler 5-burst)
+    burstRemaining: 0, // Remaining shots in an active burst (e.g., Stalker-5)
+    prevFire: false,
+    semiFireBuffer: 0, // Short input buffer for crisp semi-auto pacing
+    chokeCharge: 0,    // 0..1 precision choke while ADSing shotgun
     reloadTimer: 0,
     shotsInBurst: 0,
     recoilResetTimer: 0,
@@ -87,19 +90,20 @@ export function createFighter(id, spawn, loadout = ['v99', 'm301']) {
 }
 
 export function resetFighter(fighter, spawn, weaponIdOrLoadout = fighter.loadout) {
-  let loadout = fighter.loadout || ['v99', 'm301'];
+  let loadout = fighter.loadout || ['viper9', 'pulse30'];
   let activeSlot = fighter.activeSlot || 0;
   if (Array.isArray(weaponIdOrLoadout)) {
     loadout = [
-      WEAPONS[weaponIdOrLoadout[0]] ? weaponIdOrLoadout[0] : 'v99',
-      WEAPONS[weaponIdOrLoadout[1]] ? weaponIdOrLoadout[1] : 'm301',
+      normalizeWeaponId(weaponIdOrLoadout[0] || 'viper9'),
+      normalizeWeaponId(weaponIdOrLoadout[1] || 'pulse30'),
     ];
     activeSlot = 0;
-  } else if (typeof weaponIdOrLoadout === 'string' && WEAPONS[weaponIdOrLoadout]) {
-    if (loadout[0] === weaponIdOrLoadout) activeSlot = 0;
-    else if (loadout[1] === weaponIdOrLoadout) activeSlot = 1;
+  } else if (typeof weaponIdOrLoadout === 'string') {
+    const wid = normalizeWeaponId(weaponIdOrLoadout);
+    if (loadout[0] === wid) activeSlot = 0;
+    else if (loadout[1] === wid) activeSlot = 1;
     else {
-      loadout = [weaponIdOrLoadout, loadout[1] === weaponIdOrLoadout ? 'v99' : loadout[1]];
+      loadout = [wid, loadout[1] === wid ? 'viper9' : loadout[1]];
       activeSlot = 0;
     }
   }
@@ -200,6 +204,8 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
       fighter.reloadTimer = 0;
       fighter.shotsInBurst = 0;
       fighter.burstRemaining = 0;
+      fighter.chokeCharge = 0;
+      fighter.semiFireBuffer = 0;
       fighter.healingTimer = 0;
     }
   }
@@ -238,9 +244,14 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
     }
   }
 
-  // ADS blend
+  // ADS blend & shotgun precision choke charge
   const wantAds = input.ads && fighter.reloadTimer <= 0 && fighter.healingTimer <= 0 && !fighter.climbing;
   fighter.adsBlend += ((wantAds ? 1 : 0) - fighter.adsBlend) * Math.min(1, dt * 16);
+  if (weapon.chokeDuration > 0 && wantAds && fighter.fireCooldown <= 0.12) {
+    fighter.chokeCharge = Math.min(1, fighter.chokeCharge + dt / weapon.chokeDuration);
+  } else {
+    fighter.chokeCharge = Math.max(0, fighter.chokeCharge - dt * 3.5);
+  }
 
   // --- MOVEMENT PHYSICS ---
   const forwardX = -Math.sin(fighter.yaw);
@@ -389,9 +400,23 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
     }
   }
 
-  const wantFire = input.fire || fighter.burstRemaining > 0;
+  // Semi-auto trigger edge & short input buffer (for Hawk-45 & Shatter-11)
+  const freshTrigger = input.fire && !fighter.prevFire;
+  fighter.prevFire = input.fire;
+  if (fighter.semiFireBuffer > 0) fighter.semiFireBuffer = Math.max(0, fighter.semiFireBuffer - dt);
+  if (freshTrigger) fighter.semiFireBuffer = 0.14;
+
+  const isPlayerControlled = fighter.id === 'player';
+  let wantFire;
+  if (weapon.semiAuto && isPlayerControlled) {
+    wantFire = freshTrigger || fighter.semiFireBuffer > 0;
+  } else {
+    wantFire = input.fire || fighter.burstRemaining > 0;
+  }
+
   const canFire = wantFire && fighter.fireCooldown <= 0 && fighter.reloadTimer <= 0 && !fighter.climbing;
   if (canFire) {
+    fighter.semiFireBuffer = 0;
     if (fighter.ammo[fighter.weaponId] <= 0) {
       fighter.burstRemaining = 0;
       fighter.reloadTimer = weapon.reloadTime;
@@ -411,130 +436,159 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
   }
 }
 
+function applyDamageToTarget(hitTarget, damageAmount) {
+  let hitShield = false;
+  let brokeShield = false;
+  const prevShield = hitTarget.shield;
+  if (hitTarget.isRemote) {
+    if (prevShield > 0) {
+      hitShield = true;
+      const absorbed = Math.min(prevShield, damageAmount);
+      hitTarget.shield = Math.max(0, prevShield - absorbed);
+      const overflow = damageAmount - absorbed;
+      if (overflow > 0) hitTarget.hp = Math.max(1, hitTarget.hp - overflow);
+      if (hitTarget.shield <= 0) {
+        brokeShield = true;
+        hitTarget.shieldBrokenRecently = 3.5;
+      }
+    } else {
+      hitTarget.hp = Math.max(1, hitTarget.hp - damageAmount);
+    }
+  } else {
+    if (hitTarget.shield > 0) {
+      hitShield = true;
+      const absorbed = Math.min(hitTarget.shield, damageAmount);
+      hitTarget.shield -= absorbed;
+      const overflow = damageAmount - absorbed;
+      if (overflow > 0) hitTarget.hp = Math.max(0, hitTarget.hp - overflow);
+      if (prevShield > 0 && hitTarget.shield <= 0) {
+        brokeShield = true;
+        hitTarget.shieldBrokenRecently = 3.5;
+      }
+    } else {
+      hitTarget.hp = Math.max(0, hitTarget.hp - damageAmount);
+    }
+    if (hitTarget.hp <= 0) {
+      hitTarget.alive = false;
+    }
+  }
+  hitTarget.lastHitTime = performance.now() * 0.001;
+  return { hitShield, brokeShield };
+}
+
 function fireShot(fighter, weapon, yawRateDeg, arena, opponent, events) {
   fighter.ammo[fighter.weaponId] -= 1;
   fighter.fireCooldown = 60 / weapon.rpm;
-  fighter.recoilResetTimer = 0.24;
+  fighter.recoilResetTimer = weapon.semiAuto ? 0.42 : 0.24;
   fighter.recoilKick = 1.0;
 
   const eye = getEyePosition(fighter);
   const baseDir = getLookDirection(fighter.yaw, fighter.pitch);
-
-  // Spread based on ADS, crouch, and airborne state
-  let spreadDeg = weapon.hipSpreadDeg + (weapon.adsSpreadDeg - weapon.hipSpreadDeg) * fighter.adsBlend;
-  if (!fighter.grounded) spreadDeg *= 1.55;
-  else if (fighter.crouching && fighter.adsBlend < 0.5) spreadDeg *= 0.72;
-
-  const spreadRad = (spreadDeg * Math.PI) / 180;
-  const rx = (Math.random() - 0.5) * 2 * spreadRad;
-  const ry = (Math.random() - 0.5) * 2 * spreadRad;
-  const shotDir = applyAimOffsets(baseDir, rx, ry);
-
-  // Raycast arena & opponent
-  const wallHit = raycastArena(arena, eye, shotDir, weapon.range);
-  const wallDist = wallHit ? wallHit.dist : weapon.range;
-  const endPoint = wallHit
-    ? wallHit.point
-    : { x: eye.x + shotDir.x * weapon.range, y: eye.y + shotDir.y * weapon.range, z: eye.z + shotDir.z * weapon.range };
-
-  let targetHit = null;
-  let hitTarget = null;
   const targetList = Array.isArray(opponent) ? opponent : (opponent ? [opponent] : []);
-  let bestTargetDist = wallDist;
-  for (let i = 0; i < targetList.length; i++) {
-    const cand = targetList[i];
-    if (!cand || !cand.alive) continue;
-    const hit = raycastFighter(eye, shotDir, cand, bestTargetDist);
-    if (hit && hit.dist < bestTargetDist) {
-      bestTargetDist = hit.dist;
-      targetHit = hit;
-      hitTarget = cand;
-    }
+
+  // Spread based on ADS, precision choke, crouch, and airborne state
+  let spreadDeg = weapon.hipSpreadDeg + (weapon.adsSpreadDeg - weapon.hipSpreadDeg) * fighter.adsBlend;
+  if (weapon.chokeDuration > 0 && fighter.chokeCharge > 0) {
+    spreadDeg = spreadDeg + (weapon.chokeMinSpreadDeg - spreadDeg) * fighter.chokeCharge;
   }
+  if (!fighter.grounded) spreadDeg *= 1.45;
+  else if (fighter.crouching && fighter.adsBlend < 0.5) spreadDeg *= 0.78;
+  const spreadRad = (spreadDeg * Math.PI) / 180;
+
+  // Firing discharges shotgun choke
+  fighter.chokeCharge = 0;
 
   // Deterministic Apex recoil pattern + authentic Apex Recoil Smoothing!
-  // Tracking smoothly (>14 deg/s player-driven aim rotation) strongly flattens horizontal
-  // kick and softens vertical climb—just like Apex Legends!
   const patIdx = Math.min(weapon.pattern.length - 1, fighter.shotsInBurst);
   const [patYaw, patPitch] = weapon.pattern[patIdx];
   const smoothRatio = Math.min(1, Math.max(0, (yawRateDeg - 14) / 42));
   const horizMult = (1 - smoothRatio * (weapon.recoilHorizSmooth ?? 0.85)) * weapon.recoilScale;
   const vertMult = (1 - smoothRatio * (weapon.recoilVertSmooth ?? 0.62)) * weapon.recoilScale;
 
-  // Subtle organic micro-jitter (reduced by recoil smoothing)
   const jitter = (weapon.recoilJitterDeg ?? 0.1) * (1 - smoothRatio * 0.65);
   const yawDeg = patYaw * horizMult + (Math.random() - 0.5) * 2 * jitter;
   const pitchDeg = patPitch * vertMult + (Math.random() - 0.5) * jitter;
 
-  // Visual camera punch for tactile Apex gun feel
   const punch = (weapon.cameraPunch ?? 1.0) * (1 - smoothRatio * 0.35);
-  fighter.recoilPunchPitch = Math.min(0.032, fighter.recoilPunchPitch + 0.0085 * punch);
-  fighter.recoilPunchRoll = Math.max(-0.02, Math.min(0.02, fighter.recoilPunchRoll + (patYaw >= 0 ? 1 : -1) * 0.0045 * punch));
+  fighter.recoilPunchPitch = Math.min(0.055, fighter.recoilPunchPitch + 0.0085 * punch);
+  fighter.recoilPunchRoll = Math.max(-0.025, Math.min(0.025, fighter.recoilPunchRoll + (patYaw >= 0 ? 1 : -1) * 0.0045 * punch));
 
-  // Return recoil delta for smooth spring-applied camera climb
   const recoilYawRad = (yawDeg * Math.PI) / 180;
   const recoilPitchRad = (pitchDeg * Math.PI) / 180;
   fighter.shotsInBurst += 1;
 
-  let damageDealt = 0;
-  let hitShield = false;
-  let brokeShield = false;
-  let isHeadshot = false;
-  let hitPoint = endPoint;
+  // Trace 1 ray (standard) or 11 star-pattern rays (Shatter-11 shotgun)
+  const pelletCount = weapon.pellets || 1;
+  const pelletPoints = [];
+  let totalDamage = 0;
+  let anyHit = false;
+  let anyHeadshot = false;
+  let anyHitShield = false;
+  let anyBrokeShield = false;
+  let primaryTarget = null;
+  let primaryHitPoint = null;
 
-  if (targetHit && hitTarget) {
-    hitPoint = targetHit.point;
-    isHeadshot = targetHit.isHead;
-    damageDealt = Math.round(weapon.damage * (isHeadshot ? weapon.headMult : 1));
-    const prevShield = hitTarget.shield;
-    if (hitTarget.isRemote) {
-      // Remote PvP/Co-op opponent: compute local feedback without ending round prematurely;
-      // authoritative client applies exact damage and broadcasts elimination.
-      if (prevShield > 0) {
-        hitShield = true;
-        const absorbed = Math.min(prevShield, damageDealt);
-        hitTarget.shield = Math.max(0, prevShield - absorbed);
-        const overflow = damageDealt - absorbed;
-        if (overflow > 0) hitTarget.hp = Math.max(1, hitTarget.hp - overflow);
-        if (hitTarget.shield <= 0) {
-          brokeShield = true;
-          hitTarget.shieldBrokenRecently = 3.5;
-        }
-      } else {
-        hitTarget.hp = Math.max(1, hitTarget.hp - damageDealt);
-      }
+  for (let p = 0; p < pelletCount; p++) {
+    let rx, ry;
+    if (pelletCount > 1) {
+      const [sx, sy] = STAR_PELLET_PATTERN[p % STAR_PELLET_PATTERN.length];
+      rx = (sx + (Math.random() - 0.5) * 0.14) * spreadRad;
+      ry = (sy + (Math.random() - 0.5) * 0.14) * spreadRad;
     } else {
-      if (hitTarget.shield > 0) {
-        hitShield = true;
-        const absorbed = Math.min(hitTarget.shield, damageDealt);
-        hitTarget.shield -= absorbed;
-        const overflow = damageDealt - absorbed;
-        if (overflow > 0) hitTarget.hp = Math.max(0, hitTarget.hp - overflow);
-        if (prevShield > 0 && hitTarget.shield <= 0) {
-          brokeShield = true;
-          hitTarget.shieldBrokenRecently = 3.5;
-        }
-      } else {
-        hitTarget.hp = Math.max(0, hitTarget.hp - damageDealt);
-      }
-      if (hitTarget.hp <= 0) {
-        hitTarget.alive = false;
+      rx = (Math.random() - 0.5) * 2 * spreadRad;
+      ry = (Math.random() - 0.5) * 2 * spreadRad;
+    }
+    const shotDir = applyAimOffsets(baseDir, rx, ry);
+
+    const wallHit = raycastArena(arena, eye, shotDir, weapon.range);
+    const wallDist = wallHit ? wallHit.dist : weapon.range;
+    let endPt = wallHit
+      ? wallHit.point
+      : { x: eye.x + shotDir.x * weapon.range, y: eye.y + shotDir.y * weapon.range, z: eye.z + shotDir.z * weapon.range };
+
+    let targetHit = null;
+    let hitTarget = null;
+    let bestTargetDist = wallDist;
+    for (let i = 0; i < targetList.length; i++) {
+      const cand = targetList[i];
+      if (!cand || !cand.alive) continue;
+      const hit = raycastFighter(eye, shotDir, cand, bestTargetDist);
+      if (hit && hit.dist < bestTargetDist) {
+        bestTargetDist = hit.dist;
+        targetHit = hit;
+        hitTarget = cand;
       }
     }
-    hitTarget.lastHitTime = performance.now() * 0.001;
+
+    if (targetHit && hitTarget) {
+      endPt = targetHit.point;
+      anyHit = true;
+      if (targetHit.isHead) anyHeadshot = true;
+      const dmg = Math.round(weapon.damage * (targetHit.isHead ? weapon.headMult : 1));
+      totalDamage += dmg;
+      const res = applyDamageToTarget(hitTarget, dmg);
+      if (res.hitShield) anyHitShield = true;
+      if (res.brokeShield) anyBrokeShield = true;
+      if (!primaryTarget) {
+        primaryTarget = hitTarget;
+        primaryHitPoint = targetHit.point;
+      }
+    }
+    pelletPoints.push(endPt);
   }
 
   events.onShot?.({
     shooter: fighter,
-    target: hitTarget || (Array.isArray(opponent) ? opponent[0] : opponent),
+    target: primaryTarget || targetList[0] || null,
     weapon,
     origin: eye,
-    hitPoint,
-    hit: Boolean(targetHit),
-    isHeadshot,
-    damage: damageDealt,
-    hitShield,
-    brokeShield,
+    hitPoint: primaryHitPoint || pelletPoints[0],
+    pelletPoints: pelletCount > 1 ? pelletPoints : null,
+    hit: anyHit,
+    isHeadshot: anyHeadshot,
+    damage: totalDamage,
+    hitShield: anyHitShield,
+    brokeShield: anyBrokeShield,
     recoilYawRad,
     recoilPitchRad,
   });

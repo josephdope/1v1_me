@@ -37,24 +37,26 @@ export class SoundEngine {
     const gainScale = isBot ? 0.16 : 0.28;
 
     const profiles = {
-      v99: { type: 'triangle', startFreq: 225, endFreq: 52, filterFreq: 2500, dur: 0.068 },
-      m301: { type: 'sawtooth', startFreq: 160, endFreq: 46, filterFreq: 1700, dur: 0.075 },
-      flatline: { type: 'sawtooth', startFreq: 118, endFreq: 34, filterFreq: 1250, dur: 0.095 },
-      prowler: { type: 'square', startFreq: 195, endFreq: 58, filterFreq: 2150, dur: 0.055 },
+      viper9: { type: 'triangle', startFreq: 225, endFreq: 52, filterFreq: 2500, dur: 0.068, boost: 1.0 },
+      pulse30: { type: 'sawtooth', startFreq: 160, endFreq: 46, filterFreq: 1700, dur: 0.075, boost: 1.0 },
+      anvil47: { type: 'sawtooth', startFreq: 118, endFreq: 34, filterFreq: 1250, dur: 0.095, boost: 1.15 },
+      stalker5: { type: 'square', startFreq: 195, endFreq: 58, filterFreq: 2150, dur: 0.055, boost: 0.95 },
+      hawk45: { type: 'sawtooth', startFreq: 98, endFreq: 28, filterFreq: 1450, dur: 0.14, boost: 1.38 },
+      shatter11: { type: 'sawtooth', startFreq: 86, endFreq: 24, filterFreq: 920, dur: 0.20, boost: 1.55 },
     };
-    const p = profiles[weaponId] || profiles.v99;
+    const p = profiles[weaponId] || profiles.viper9;
 
     // Punchy low-mid body
     const osc = this.ctx.createOscillator();
     const oscGain = this.ctx.createGain();
     osc.type = p.type;
-    osc.frequency.setValueAtTime(p.startFreq + Math.random() * 16, now);
+    osc.frequency.setValueAtTime(p.startFreq + Math.random() * 14, now);
     osc.frequency.exponentialRampToValueAtTime(p.endFreq, now + p.dur);
-    oscGain.gain.setValueAtTime(weaponId === 'flatline' ? gainScale * 1.15 : gainScale, now);
-    oscGain.gain.exponentialRampToValueAtTime(0.001, now + p.dur + 0.01);
+    oscGain.gain.setValueAtTime(gainScale * p.boost, now);
+    oscGain.gain.exponentialRampToValueAtTime(0.001, now + p.dur + 0.015);
     osc.connect(oscGain).connect(this.ctx.destination);
     osc.start(now);
-    osc.stop(now + p.dur + 0.015);
+    osc.stop(now + p.dur + 0.02);
 
     // Crisp transient crack via filtered noise
     const noise = this.ctx.createBufferSource();
@@ -62,13 +64,28 @@ export class SoundEngine {
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(p.filterFreq, now);
-    filter.Q.value = weaponId === 'prowler' ? 1.25 : 0.9;
+    filter.Q.value = weaponId === 'shatter11' ? 0.55 : (weaponId === 'stalker5' ? 1.25 : 0.9);
     const nGain = this.ctx.createGain();
-    nGain.gain.setValueAtTime(gainScale * 0.9, now);
-    nGain.gain.exponentialRampToValueAtTime(0.001, now + p.dur * 0.8);
+    nGain.gain.setValueAtTime(gainScale * p.boost * 0.9, now);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + p.dur * 0.9);
     noise.connect(filter).connect(nGain).connect(this.ctx.destination);
     noise.start(now);
-    noise.stop(now + p.dur * 0.85);
+    noise.stop(now + p.dur * 0.95);
+
+    // Iconic mechanical lever-rack click after Shatter-11 shotgun blast
+    if (weaponId === 'shatter11' && !isBot) {
+      const rack = this.ctx.createOscillator();
+      const rg = this.ctx.createGain();
+      rack.type = 'triangle';
+      rack.frequency.setValueAtTime(520, now + 0.28);
+      rack.frequency.setValueAtTime(760, now + 0.35);
+      rg.gain.setValueAtTime(0.001, now + 0.27);
+      rg.gain.linearRampToValueAtTime(0.09, now + 0.29);
+      rg.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+      rack.connect(rg).connect(this.ctx.destination);
+      rack.start(now + 0.27);
+      rack.stop(now + 0.43);
+    }
   }
 
   playHit({ isHeadshot, hitShield, brokeShield }) {

@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209e" />
+  <link rel="stylesheet" href="./styles.css?v=20261209f" />
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
@@ -113,8 +113,8 @@
     <!-- Bottom-Right Weapon & Ammo -->
     <div id="weapon-panel">
       <div class="weapon-slots">
-        <div id="slot-1" class="w-slot active"><span>1</span> V-99</div>
-        <div id="slot-2" class="w-slot"><span>2</span> M-301</div>
+        <div id="slot-1" class="w-slot active"><span>1</span> VIPER-9</div>
+        <div id="slot-2" class="w-slot"><span>2</span> PULSE-30</div>
       </div>
       <div class="ammo-readout">
         <span id="ammo-curr">27</span><span class="ammo-sep">/</span><span id="ammo-max">27</span>
@@ -153,19 +153,23 @@
               <label class="select-row">
                 <span>Primary [1]</span>
                 <select id="loadout-1">
-                  <option value="v99" selected>V-99 SMG (R-99)</option>
-                  <option value="m301">M-301 Carbine (R-301)</option>
-                  <option value="flatline">VK-47 Flatline (Heavy AR)</option>
-                  <option value="prowler">Prowler PDW (5-Burst SMG)</option>
+                  <option value="viper9" selected>Viper-9 (Rapid SMG)</option>
+                  <option value="pulse30">Pulse-30 (Carbine)</option>
+                  <option value="anvil47">Anvil-47 (Heavy AR)</option>
+                  <option value="stalker5">Stalker-5 (5-Burst PDW)</option>
+                  <option value="hawk45">Hawk-45 (Hand Cannon)</option>
+                  <option value="shatter11">Shatter-11 (Choke Shotgun)</option>
                 </select>
               </label>
               <label class="select-row">
                 <span>Secondary [2]</span>
                 <select id="loadout-2">
-                  <option value="v99">V-99 SMG (R-99)</option>
-                  <option value="m301" selected>M-301 Carbine (R-301)</option>
-                  <option value="flatline">VK-47 Flatline (Heavy AR)</option>
-                  <option value="prowler">Prowler PDW (5-Burst SMG)</option>
+                  <option value="viper9">Viper-9 (Rapid SMG)</option>
+                  <option value="pulse30" selected>Pulse-30 (Carbine)</option>
+                  <option value="anvil47">Anvil-47 (Heavy AR)</option>
+                  <option value="stalker5">Stalker-5 (5-Burst PDW)</option>
+                  <option value="hawk45">Hawk-45 (Hand Cannon)</option>
+                  <option value="shatter11">Shatter-11 (Choke Shotgun)</option>
                 </select>
               </label>
             </div>
@@ -313,7 +317,7 @@
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209e"></script>
-  <script type="module" src="./src/main.js?v=20261209e"></script>
+  <script src="./vendor/peerjs.min.js?v=20261209f"></script>
+  <script type="module" src="./src/main.js?v=20261209f"></script>
 </body>
 </html>

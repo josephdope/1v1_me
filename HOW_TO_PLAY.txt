@@ -31,7 +31,7 @@ CONTROLS & MOVEMENT TECH
   W + Space         Hold against a wall in midair to Wall-Climb
   Left Click        Fire
   Right Click       Aim Down Sights (ADS)
-  1 / 2 or Scroll   Switch weapons (V-99 SMG / M-301 Carbine)
+  1 / 2 or Scroll   Switch loadout weapons (Viper-9, Pulse-30, Anvil-47, Stalker-5, Hawk-45, Shatter-11)
   R                 Reload
   Q or 4            Use Shield Cell (+25 Shield)
   ESC               Pause / Mouse Sensitivity / FOV / Reset Bot Memory

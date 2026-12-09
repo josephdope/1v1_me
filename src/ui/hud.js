@@ -355,9 +355,9 @@ export class HUDController {
     this._setText('pHpNum', this.el.playerHpNum, String(Math.ceil(player.hp)));
 
     // Weapon & Ammo (reflects player's chosen 2-gun loadout)
-    const w = WEAPONS[player.weaponId] || WEAPONS.v99;
-    const w1 = WEAPONS[player.loadout?.[0]] || WEAPONS.v99;
-    const w2 = WEAPONS[player.loadout?.[1]] || WEAPONS.m301;
+    const w = WEAPONS[player.weaponId] || WEAPONS.viper9;
+    const w1 = WEAPONS[player.loadout?.[0]] || WEAPONS.viper9;
+    const w2 = WEAPONS[player.loadout?.[1]] || WEAPONS.pulse30;
     this._setToggle('slot1Act', this.el.slot1, 'active', player.activeSlot === 0);
     this._setToggle('slot2Act', this.el.slot2, 'active', player.activeSlot === 1);
     const s1Key = `1 ${w1.shortName}`;
@@ -373,8 +373,14 @@ export class HUDController {
     this._setText('ammoCurr', this.el.ammoCurr, String(player.ammo[player.weaponId]));
     this._setText('ammoMax', this.el.ammoMax, String(w.magSize));
 
-    // Dynamic Crosshair Spread
-    let gap = 10 - player.adsBlend * 6.5 + player.recoilKick * 5;
+    // Dynamic Crosshair Spread (reflects shotgun width + ADS Precision Choke!)
+    let gap;
+    if (w.pellets > 1) {
+      const baseShotgunGap = 24 - player.adsBlend * 3;
+      gap = baseShotgunGap - (player.chokeCharge || 0) * 14 + player.recoilKick * 8;
+    } else {
+      gap = 10 - player.adsBlend * 6.5 + player.recoilKick * 5;
+    }
     if (!player.grounded) gap += 7;
     const gapKey = `${Math.max(3, Math.round(gap * 2) / 2)}px`;
     if (this._cache.chGap !== gapKey) {

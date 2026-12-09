@@ -1,3 +1,5 @@
+import { WEAPONS, normalizeWeaponId } from '../sim/constants.js';
+
 /**
  * Persistent "Player DNA" Style Profile.
  * Starts from a neutral Generation 1 baseline and adapts after every round
@@ -35,7 +37,7 @@ export function createBaselineProfile() {
     aggressionOnCrack: 0.55,  // 0..1 push urge when opponent shield breaks
     retreatOnCracked: 0.45,   // 0..1 disengage urge when own shield breaks
     healTendency: 0.28,       // 0..0.9
-    preferredWeapon: 'v99',
+    preferredWeapon: 'viper9',
 
     // Recorded micro-strafe clips from actual player duels
     strafeClips: [],
@@ -52,7 +54,9 @@ export function loadProfile() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return createBaselineProfile();
     const parsed = JSON.parse(raw);
-    return { ...createBaselineProfile(), ...parsed };
+    const merged = { ...createBaselineProfile(), ...parsed };
+    merged.preferredWeapon = normalizeWeaponId(merged.preferredWeapon);
+    return merged;
   } catch {
     return createBaselineProfile();
   }
@@ -131,7 +135,7 @@ export function updateProfileFromRound(profile, metrics, playerWon) {
     blend('healTendency', 0.15, 0.08, 0.9, alpha * 0.45);
   }
   if (metrics.preferredWeapon) {
-    profile.preferredWeapon = metrics.preferredWeapon;
+    profile.preferredWeapon = normalizeWeaponId(metrics.preferredWeapon);
   }
 
   // Store recorded player micro-strafe clips (FIFO bank of up to 16)
@@ -195,8 +199,8 @@ function buildInsights(prev, curr, m) {
   } else if (m.healsAttempted > 0) {
     notes.push(`Noticed mid-fight shield cell recovery — bot will disengage to heal when cracked.`);
   } else {
-    const wNames = { v99: 'V-99 SMG', m301: 'M-301 Carbine', flatline: 'VK-47 Flatline', prowler: 'Prowler PDW' };
-    notes.push(`Calibrated spacing to your ${rangeLabel} & ${wNames[curr.preferredWeapon] || 'V-99 SMG'} preference.`);
+    const wLabel = WEAPONS[normalizeWeaponId(curr.preferredWeapon)]?.name || 'Viper-9 SMG';
+    notes.push(`Calibrated spacing to your ${rangeLabel} & ${wLabel} preference.`);
   }
 
   return notes.slice(0, 4);

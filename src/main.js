@@ -1,4 +1,4 @@
-import { FIXED_DT, WEAPONS } from './sim/constants.js';
+import { FIXED_DT, WEAPONS, normalizeWeaponId } from './sim/constants.js';
 import { createArena, hasLineOfSight, pickNextMapId } from './sim/arena.js';
 import { createEmptyInput, createFighter, getEyePosition, resetFighter, stepFighter, wrapAngle } from './sim/fighter.js';
 import { RoundTelemetry } from './ai/telemetry.js';
@@ -24,12 +24,12 @@ class Echo1v1Game {
     this.friendProfile = createBaselineProfile();
     this.roundNumber = this.profile.roundsLearned + 1;
 
-    // Player's customizable 2-weapon loadout (saved in localStorage)
-    this.loadout = ['v99', 'm301'];
+    // Player's customizable 2-weapon loadout (saved in localStorage, migrates legacy IDs)
+    this.loadout = ['viper9', 'pulse30'];
     try {
       const saved = JSON.parse(localStorage.getItem('echo_1v1_loadout') || 'null');
-      if (Array.isArray(saved) && WEAPONS[saved[0]] && WEAPONS[saved[1]]) {
-        this.loadout = [saved[0], saved[1]];
+      if (Array.isArray(saved) && saved.length >= 2) {
+        this.loadout = [normalizeWeaponId(saved[0]), normalizeWeaponId(saved[1])];
       }
     } catch {}
 
@@ -430,7 +430,7 @@ class Echo1v1Game {
       const targetFighter = this.mode === 'coop' ? this.teammate : this.bot;
       targetFighter.crouching = Boolean(msg.c);
       targetFighter.sliding = Boolean(msg.sl);
-      targetFighter.weaponId = msg.w || 'v99';
+      targetFighter.weaponId = normalizeWeaponId(msg.w);
       targetFighter.hp = msg.hp;
       targetFighter.shield = msg.sh;
       targetFighter.alive = Boolean(msg.alive);
@@ -452,7 +452,7 @@ class Echo1v1Game {
         const b = this.coopBots[i];
         b.crouching = Boolean(bs.c);
         b.sliding = Boolean(bs.sl);
-        b.weaponId = bs.w || 'v99';
+        b.weaponId = normalizeWeaponId(bs.w);
         b.hp = bs.hp;
         b.shield = bs.sh;
         b.alive = Boolean(bs.alive);
@@ -462,12 +462,13 @@ class Echo1v1Game {
 
     if (msg.t === 'bshot' && this.mode === 'coop' && this.pvp.role === 'guest') {
       // Host-authoritative Echo Bot shot VFX + Guest damage application
-      const weapon = WEAPONS[msg.w] || WEAPONS.v99;
+      const weapon = WEAPONS[normalizeWeaponId(msg.w)] || WEAPONS.viper9;
       this.sfx.playShot(weapon.id, true);
       this.renderer.spawnShotFX({
         weapon,
         origin: { x: msg.ox, y: msg.oy, z: msg.oz },
         hitPoint: { x: msg.hx, y: msg.hy, z: msg.hz },
+        pelletPoints: msg.pts || null,
         hit: Boolean(msg.hit),
         isHeadshot: Boolean(msg.hs),
         hitShield: Boolean(msg.sh),
@@ -484,12 +485,13 @@ class Echo1v1Game {
     }
 
     if (msg.t === 'shot') {
-      const weapon = WEAPONS[msg.w] || WEAPONS.v99;
+      const weapon = WEAPONS[normalizeWeaponId(msg.w)] || WEAPONS.viper9;
       this.sfx.playShot(weapon.id, true);
       this.renderer.spawnShotFX({
         weapon,
         origin: { x: msg.ox, y: msg.oy, z: msg.oz },
         hitPoint: { x: msg.hx, y: msg.hy, z: msg.hz },
+        pelletPoints: msg.pts || null,
         hit: Boolean(msg.hit),
         isHeadshot: Boolean(msg.hs),
         hitShield: Boolean(msg.sh),
@@ -509,7 +511,7 @@ class Echo1v1Game {
         if (msg.hit && (msg.hitBot === 0 || msg.hitBot === 1) && this.phase === 'playing' && !this.pvp.roundEnded) {
           const targetBot = this.coopBots[msg.hitBot];
           if (targetBot && targetBot.alive) {
-            const dmg = Math.max(0, Math.min(60, Number(msg.dmg) || 0));
+            const dmg = Math.max(0, Math.min(140, Number(msg.dmg) || 0));
             const prevShield = targetBot.shield;
             if (prevShield > 0) {
               const absorbed = Math.min(prevShield, dmg);
@@ -576,7 +578,7 @@ class Echo1v1Game {
   }
 
   _applyIncomingDamageToLocalPlayer(rawDmg, endPvpOnDeath) {
-    const dmg = Math.max(0, Math.min(60, Number(rawDmg) || 0));
+    const dmg = Math.max(0, Math.min(140, Number(rawDmg) || 0));
     const prevShield = this.player.shield;
     let hitShield = false;
     let brokeShield = false;
@@ -679,7 +681,7 @@ class Echo1v1Game {
     const oppSpawn = mySide === 'south' ? this.arena.spawns.bot : this.arena.spawns.player;
 
     resetFighter(this.player, mySpawn, this.loadout);
-    resetFighter(this.bot, oppSpawn, 'v99');
+    resetFighter(this.bot, oppSpawn, 'viper9');
     this.bot.isRemote = true;
     this.telemetry.reset();
 
@@ -707,11 +709,11 @@ class Echo1v1Game {
     const tmSpawn = this.pvp.role === 'host' ? humanSpawns[1] : humanSpawns[0];
 
     resetFighter(this.player, mySpawn, this.loadout);
-    resetFighter(this.teammate, tmSpawn, 'v99');
+    resetFighter(this.teammate, tmSpawn, 'viper9');
     this.teammate.isRemote = true;
 
-    resetFighter(this.coopBots[0], botSpawns[0], this.profile.preferredWeapon || 'v99');
-    resetFighter(this.coopBots[1], botSpawns[1], this.friendProfile.preferredWeapon || 'v99');
+    resetFighter(this.coopBots[0], botSpawns[0], normalizeWeaponId(this.profile.preferredWeapon));
+    resetFighter(this.coopBots[1], botSpawns[1], normalizeWeaponId(this.friendProfile.preferredWeapon));
     const botsAreRemote = this.pvp.role === 'guest';
     this.coopBots[0].isRemote = botsAreRemote;
     this.coopBots[1].isRemote = botsAreRemote;
@@ -1094,7 +1096,7 @@ class Echo1v1Game {
     // Randomly cycle to a fresh arena map every round
     this._switchMap(pickNextMapId(this.currentMapId));
     resetFighter(this.player, this.arena.spawns.player, this.loadout);
-    resetFighter(this.bot, this.arena.spawns.bot, this.profile.preferredWeapon || 'v99');
+    resetFighter(this.bot, this.arena.spawns.bot, normalizeWeaponId(this.profile.preferredWeapon));
     this.bot.isRemote = false;
     this.botBrain.setProfile(this.profile);
     this.botBrain.reset();
@@ -1194,11 +1196,15 @@ class Echo1v1Game {
             const hitBot = this.mode === 'coop' && info.hit
               ? (info.target?.id === 'bot1' ? 1 : 0)
               : -1;
+            const pts = info.pelletPoints
+              ? info.pelletPoints.map((pt) => ({ x: r2(pt.x), y: r2(pt.y), z: r2(pt.z) }))
+              : undefined;
             this.p2p.send({
               t: 'shot',
               w: info.weapon.id,
               ox: r3(info.origin.x), oy: r3(info.origin.y), oz: r3(info.origin.z),
               hx: r3(info.hitPoint.x), hy: r3(info.hitPoint.y), hz: r3(info.hitPoint.z),
+              pts,
               hit: info.hit ? 1 : 0,
               hitBot,
               dmg: info.damage,
@@ -1233,12 +1239,16 @@ class Echo1v1Game {
                 if (hitGuest) this.pvp.lastBotHitGuest = botRigIdx;
               }
             }
+            const pts = info.pelletPoints
+              ? info.pelletPoints.map((pt) => ({ x: r2(pt.x), y: r2(pt.y), z: r2(pt.z) }))
+              : undefined;
             this.p2p.send({
               t: 'bshot',
               i: botRigIdx,
               w: info.weapon.id,
               ox: r3(info.origin.x), oy: r3(info.origin.y), oz: r3(info.origin.z),
               hx: r3(info.hitPoint.x), hy: r3(info.hitPoint.y), hz: r3(info.hitPoint.z),
+              pts,
               hit: info.hit ? 1 : 0,
               hitGuest: hitGuest ? 1 : 0,
               dmg: info.damage,

@@ -429,10 +429,10 @@ export class ArenaRenderer {
    * Zero GPU allocations / GC pauses during high-RPM gunfights!
    */
   _buildFxPools() {
-    // 1. Tracer pool (20 reusable line segments)
+    // 1. Tracer pool (36 reusable line segments — easily supports 11-pellet shotgun blasts!)
     this.tracerPool = [];
     this.tracerCursor = 0;
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 36; i++) {
       const positions = new Float32Array(6);
       const geom = new THREE.BufferGeometry();
       geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -510,17 +510,28 @@ export class ArenaRenderer {
       }
     }
 
-    // Recycle pooled tracer line
-    const tr = this.tracerPool[this.tracerCursor];
-    this.tracerCursor = (this.tracerCursor + 1) % this.tracerPool.length;
-    tr.positions[0] = sx; tr.positions[1] = sy; tr.positions[2] = sz;
-    tr.positions[3] = ex; tr.positions[4] = ey; tr.positions[5] = ez;
-    tr.mesh.geometry.attributes.position.needsUpdate = true;
-    tr.mesh.material.color.setHex(shotInfo.weapon.tracerColor);
-    tr.baseOpacity = isPlayer ? (0.78 - adsBlend * 0.45) : 0.78;
-    tr.mesh.material.opacity = tr.baseOpacity;
-    tr.mesh.visible = true;
-    tr.life = tr.maxLife;
+    // Recycle pooled tracer line(s) — supports 11-pellet star shotgun blasts!
+    const targets = (shotInfo.pelletPoints && shotInfo.pelletPoints.length > 0)
+      ? shotInfo.pelletPoints
+      : [{ x: ex, y: ey, z: ez }];
+    const isMulti = targets.length > 1;
+    const baseOp = isPlayer
+      ? ((isMulti ? 0.56 : 0.78) - adsBlend * (isMulti ? 0.25 : 0.45))
+      : (isMulti ? 0.58 : 0.78);
+
+    for (let k = 0; k < targets.length; k++) {
+      const pt = targets[k];
+      const tr = this.tracerPool[this.tracerCursor];
+      this.tracerCursor = (this.tracerCursor + 1) % this.tracerPool.length;
+      tr.positions[0] = sx; tr.positions[1] = sy; tr.positions[2] = sz;
+      tr.positions[3] = pt.x; tr.positions[4] = pt.y; tr.positions[5] = pt.z;
+      tr.mesh.geometry.attributes.position.needsUpdate = true;
+      tr.mesh.material.color.setHex(shotInfo.weapon.tracerColor);
+      tr.baseOpacity = baseOp;
+      tr.mesh.material.opacity = baseOp;
+      tr.mesh.visible = true;
+      tr.life = tr.maxLife;
+    }
 
     // Recycle pooled impact sparks
     const count = shotInfo.brokeShield ? 14 : shotInfo.hit ? 5 : 2;
@@ -652,12 +663,24 @@ export class ArenaRenderer {
       const bScale = weapon.barrelScale || 1.0;
       this.vmBarrel.scale.y = bScale;
       this.vmBarrel.position.z = -0.22 - bScale * 0.11;
-      this.vmReceiver.scale.set(
-        player.weaponId === 'flatline' ? 1.2 : (player.weaponId === 'prowler' ? 1.12 : 1.0),
-        player.weaponId === 'prowler' ? 1.15 : 1.0,
-        player.weaponId === 'prowler' ? 0.85 : 1.0
-      );
-      this.vmAccentMat.color.setHex(weapon.accentColor || 0xff8c38);
+      const st = weapon.modelStyle || 'smg';
+      if (st === 'revolver') {
+        this.vmReceiver.scale.set(0.72, 1.18, 0.56);
+      } else if (st === 'shotgun') {
+        this.vmReceiver.scale.set(1.38, 1.08, 1.08);
+      } else if (st === 'heavy_ar') {
+        this.vmReceiver.scale.set(1.2, 1.04, 1.02);
+      } else if (st === 'pdw') {
+        this.vmReceiver.scale.set(1.12, 1.15, 0.85);
+      } else {
+        this.vmReceiver.scale.set(1.0, 1.0, 1.0);
+      }
+      // Shotgun rail brightens to electric white-cyan as Precision Choke charges!
+      if (st === 'shotgun' && player.chokeCharge > 0.15) {
+        this.vmAccentMat.color.setHex(player.chokeCharge > 0.85 ? 0xe0f2fe : 0x38bdf8);
+      } else {
+        this.vmAccentMat.color.setHex(weapon.accentColor || 0xff8c38);
+      }
 
       if (player.grounded && speed > 0.8 && !player.sliding) {
         this.bobPhase += dt * (speed * 1.45);

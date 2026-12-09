@@ -1,4 +1,4 @@
-// Shared simulation constants tuned for Apex Legends / Source-engine feel
+// Shared simulation constants tuned for Apex-style movement & gunplay
 
 export const FIXED_DT = 1 / 60;
 
@@ -48,22 +48,52 @@ export const ARENA = {
   WALL_H: 7.0,
 };
 
+// Iconic 11-pellet 5-point star spread (normalized offsets in [-1..1])
+export const STAR_PELLET_PATTERN = [
+  [0.0, 0.0],          // Center
+  [0.0, 0.44],         // Inner star
+  [0.42, 0.14],
+  [0.26, -0.36],
+  [-0.26, -0.36],
+  [-0.42, 0.14],
+  [0.0, 0.96],         // Outer star
+  [0.91, 0.30],
+  [0.56, -0.78],
+  [-0.56, -0.78],
+  [-0.91, 0.30],
+];
+
+// Map legacy internal weapon IDs seamlessly so saved loadouts & profiles never break
+const LEGACY_WEAPON_MAP = {
+  v99: 'viper9',
+  m301: 'pulse30',
+  flatline: 'anvil47',
+  prowler: 'stalker5',
+};
+
+export function normalizeWeaponId(id) {
+  const mapped = LEGACY_WEAPON_MAP[id] || id;
+  return WEAPONS[mapped] ? mapped : 'viper9';
+}
+
 export const WEAPONS = {
-  v99: {
-    id: 'v99',
-    name: 'V-99 SMG',
-    shortName: 'V-99',
-    classLabel: 'SMG',
+  viper9: {
+    id: 'viper9',
+    name: 'Viper-9 SMG',
+    shortName: 'VIPER-9',
+    classLabel: 'RAPID SMG',
     damage: 12,
     headMult: 1.5,
     rpm: 960,
-    burstSize: 0, // Full-auto
+    semiAuto: false,
+    pellets: 1,
+    burstSize: 0,
     burstDelay: 0,
     magSize: 27,
     reloadTime: 1.75,
     hipSpreadDeg: 2.35,
     adsSpreadDeg: 0.28,
-    adsMoveMult: 0.86, // Fast SMG strafe
+    adsMoveMult: 0.86,
     adsFovMult: 0.86,
     recoilScale: 1.28,
     recoilHorizSmooth: 0.80,
@@ -72,9 +102,9 @@ export const WEAPONS = {
     cameraPunch: 1.15,
     tracerColor: 0xffb347,
     accentColor: 0xff8c38,
+    modelStyle: 'smg',
     barrelScale: 0.9,
     range: 60,
-    // R-99 inspired: fast climb UP-RIGHT -> sharp whip LEFT -> snap RIGHT -> top sway
     pattern: [
       [-0.18, 1.15], [-0.26, 1.24], [-0.32, 1.28], [-0.22, 1.18], [-0.14, 1.08],
       [-0.10, 0.96], [0.18, 0.88], [0.58, 0.82], [0.76, 0.74], [0.68, 0.68],
@@ -84,14 +114,16 @@ export const WEAPONS = {
       [0.18, 0.28], [0.46, 0.28],
     ],
   },
-  m301: {
-    id: 'm301',
-    name: 'M-301 Carbine',
-    shortName: 'M-301',
-    classLabel: 'AR',
+  pulse30: {
+    id: 'pulse30',
+    name: 'Pulse-30 Carbine',
+    shortName: 'PULSE-30',
+    classLabel: 'CARBINE',
     damage: 14,
     headMult: 1.65,
     rpm: 720,
+    semiAuto: false,
+    pellets: 1,
     burstSize: 0,
     burstDelay: 0,
     magSize: 28,
@@ -107,9 +139,9 @@ export const WEAPONS = {
     cameraPunch: 1.25,
     tracerColor: 0x7ce8ff,
     accentColor: 0x38bdf8,
+    modelStyle: 'carbine',
     barrelScale: 1.55,
     range: 85,
-    // R-301 inspired: inverted-question-mark / smooth S-curve
     pattern: [
       [-0.14, 0.96], [-0.24, 1.06], [-0.30, 1.08], [-0.34, 1.02], [-0.26, 0.94],
       [-0.12, 0.86], [0.22, 0.78], [0.48, 0.72], [0.62, 0.66], [0.58, 0.60],
@@ -119,19 +151,21 @@ export const WEAPONS = {
       [0.08, 0.20], [-0.14, 0.20], [-0.26, 0.20],
     ],
   },
-  flatline: {
-    id: 'flatline',
-    name: 'VK-47 Flatline',
-    shortName: 'FLATLINE',
+  anvil47: {
+    id: 'anvil47',
+    name: 'Anvil-47 Heavy',
+    shortName: 'ANVIL-47',
     classLabel: 'HEAVY AR',
     damage: 19,
     headMult: 1.75,
     rpm: 600,
+    semiAuto: false,
+    pellets: 1,
     burstSize: 0,
     burstDelay: 0,
     magSize: 25,
     reloadTime: 2.2,
-    hipSpreadDeg: 2.05, // Signature tight Flatline hipfire
+    hipSpreadDeg: 2.05,
     adsSpreadDeg: 0.22,
     adsMoveMult: 0.58,
     adsFovMult: 0.74,
@@ -142,9 +176,9 @@ export const WEAPONS = {
     cameraPunch: 1.45,
     tracerColor: 0xff6b6b,
     accentColor: 0xe63946,
+    modelStyle: 'heavy_ar',
     barrelScale: 1.32,
     range: 80,
-    // Flatline inspired: punchy climb UP-LEFT -> strong whip RIGHT -> hard kick LEFT -> stabilize
     pattern: [
       [0.26, 1.18], [0.48, 1.24], [0.62, 1.16], [0.54, 1.05], [0.30, 0.94],
       [-0.38, 0.86], [-0.78, 0.76], [-0.94, 0.66], [-0.88, 0.58], [-0.62, 0.50],
@@ -153,19 +187,21 @@ export const WEAPONS = {
       [-0.42, 0.22], [0.24, 0.22], [0.64, 0.20], [0.52, 0.20], [0.14, 0.20],
     ],
   },
-  prowler: {
-    id: 'prowler',
-    name: 'Prowler PDW',
-    shortName: 'PROWLER',
+  stalker5: {
+    id: 'stalker5',
+    name: 'Stalker-5 PDW',
+    shortName: 'STALKER-5',
     classLabel: '5-BURST SMG',
     damage: 15,
     headMult: 1.5,
-    rpm: 1180,     // Blistering fire rate inside each 5-round burst
-    burstSize: 5,  // Classic Apex 5-round burst!
+    rpm: 1180,
+    semiAuto: false,
+    pellets: 1,
+    burstSize: 5,
     burstDelay: 0.22,
     magSize: 35,
     reloadTime: 1.95,
-    hipSpreadDeg: 1.65, // Iconic razor-tight Prowler hipfire
+    hipSpreadDeg: 1.65,
     adsSpreadDeg: 0.24,
     adsMoveMult: 0.86,
     adsFovMult: 0.85,
@@ -176,15 +212,81 @@ export const WEAPONS = {
     cameraPunch: 1.05,
     tracerColor: 0xc084fc,
     accentColor: 0xa855f7,
+    modelStyle: 'pdw',
     barrelScale: 0.78,
     range: 55,
-    // Prowler inspired: snappy straight-up vertical burst kicks with light alternating drift
     pattern: [
       [-0.08, 1.02], [-0.12, 1.12], [0.06, 1.14], [0.16, 1.04], [0.12, 0.90],
       [0.08, 0.98], [0.18, 1.06], [-0.04, 1.08], [-0.18, 0.96], [-0.14, 0.84],
       [-0.10, 0.92], [-0.18, 0.98], [0.05, 0.96], [0.20, 0.88], [0.14, 0.78],
     ],
   },
+  hawk45: {
+    id: 'hawk45',
+    name: 'Hawk-45 Revolver',
+    shortName: 'HAWK-45',
+    classLabel: 'HAND CANNON',
+    damage: 45,
+    headMult: 2.0, // 90 headshot!
+    rpm: 156,      // ~0.385s between shots
+    semiAuto: true,
+    pellets: 1,
+    burstSize: 0,
+    burstDelay: 0,
+    magSize: 6,
+    reloadTime: 2.1,
+    hipSpreadDeg: 1.55,
+    adsSpreadDeg: 0.08, // Pinpoint ADS hand cannon
+    adsMoveMult: 0.96,  // Near-100% strafe speed while ADS!
+    adsFovMult: 0.84,
+    recoilScale: 1.0,
+    recoilHorizSmooth: 0.45,
+    recoilVertSmooth: 0.30,
+    recoilJitterDeg: 0.22,
+    cameraPunch: 2.35,
+    tracerColor: 0xfde047,
+    accentColor: 0xfacc15,
+    modelStyle: 'revolver',
+    barrelScale: 0.68,
+    range: 95,
+    pattern: [
+      [0.0, 2.75], [-0.28, 2.85], [0.30, 2.85], [-0.22, 2.90], [0.24, 2.90], [0.0, 2.95],
+    ],
+  },
+  shatter11: {
+    id: 'shatter11',
+    name: 'Shatter-11 Shotgun',
+    shortName: 'SHATTER-11',
+    classLabel: 'LEVER SHOTGUN',
+    damage: 9,          // 9 × 11 pellets = 99 max body!
+    headMult: 1.25,     // up to ~121 headshot pump
+    rpm: 58,            // ~1.03s lever-action cycle
+    semiAuto: true,
+    pellets: 11,
+    chokeDuration: 1.1, // Precision choke tightens star spread while ADS!
+    chokeMinSpreadDeg: 1.35,
+    burstSize: 0,
+    burstDelay: 0,
+    magSize: 5,
+    reloadTime: 2.45,
+    hipSpreadDeg: 4.4,
+    adsSpreadDeg: 3.9,
+    adsMoveMult: 0.85,
+    adsFovMult: 0.88,
+    recoilScale: 1.0,
+    recoilHorizSmooth: 0.25,
+    recoilVertSmooth: 0.20,
+    recoilJitterDeg: 0.35,
+    cameraPunch: 3.1,
+    tracerColor: 0x38bdf8,
+    accentColor: 0x0ea5e9,
+    modelStyle: 'shotgun',
+    barrelScale: 1.15,
+    range: 42,
+    pattern: [
+      [0.0, 3.8], [-0.35, 3.9], [0.35, 3.9], [-0.25, 4.0], [0.25, 4.0],
+    ],
+  },
 };
 
-export const WEAPON_LIST = ['v99', 'm301', 'flatline', 'prowler'];
+export const WEAPON_LIST = ['viper9', 'pulse30', 'anvil47', 'stalker5', 'hawk45', 'shatter11'];

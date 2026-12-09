@@ -17,7 +17,7 @@ Once GitHub Pages is enabled on `main`, play directly at:
 - `Shift + Space` — **Slide-Jump** momentum burst while moving forward
 - `Space` — Jump / airborne near walls → **Wall-Bounce** (hold `W + Space` to **Wall-Climb**)
 - `LMB` / `RMB` — Fire / ADS
-- `1` / `2` or Scroll — Switch **V-99 SMG** / **M-301 Carbine**
+- `1` / `2` or Scroll — Switch Loadout (**Viper-9**, **Pulse-30**, **Anvil-47**, **Stalker-5**, **Hawk-45**, **Shatter-11**)
 - `R` — Reload · `Q` or `4` — Shield Cell (`+25` Shield) · `ESC` — Settings & Bot DNA
 
 ## Duel a Friend (Live 1v1 Multiplayer)
