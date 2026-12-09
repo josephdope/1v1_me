@@ -31,6 +31,7 @@ export class HUDController {
       damageLayer: document.getElementById('damage-layer'),
       damageVignette: document.getElementById('damage-vignette'),
       countdown: document.getElementById('countdown-banner'),
+      fpsCounter: document.getElementById('fps-counter'),
 
       // Overlays
       menuOverlay: document.getElementById('menu-overlay'),
@@ -44,6 +45,7 @@ export class HUDController {
       sensVal: document.getElementById('sens-val'),
       fovSlider: document.getElementById('fov-slider'),
       fovVal: document.getElementById('fov-val'),
+      qualitySelect: document.getElementById('quality-select'),
 
       // Round summary fields
       roSubtitle: document.getElementById('ro-subtitle'),
@@ -56,6 +58,38 @@ export class HUDController {
 
     this.hitmarkerTimer = 0;
     this.vignetteTimer = 0;
+    this._cache = Object.create(null);
+    this._fpsFrames = 0;
+    this._fpsTime = 0;
+  }
+
+  _setText(key, el, val) {
+    if (this._cache[key] === val) return;
+    this._cache[key] = val;
+    el.textContent = val;
+  }
+
+  _setWidth(key, el, pctStr) {
+    if (this._cache[key] === pctStr) return;
+    this._cache[key] = pctStr;
+    el.style.width = pctStr;
+  }
+
+  _setToggle(key, el, className, state) {
+    if (this._cache[key] === state) return;
+    this._cache[key] = state;
+    el.classList.toggle(className, state);
+  }
+
+  updateFps(frameDt) {
+    this._fpsFrames += 1;
+    this._fpsTime += frameDt;
+    if (this._fpsTime >= 0.25) {
+      const fps = Math.round(this._fpsFrames / this._fpsTime);
+      this._setText('fps', this.el.fpsCounter, `${fps} FPS`);
+      this._fpsFrames = 0;
+      this._fpsTime = 0;
+    }
   }
 
   triggerHitmarker({ isHeadshot, hitShield }) {
@@ -93,61 +127,68 @@ export class HUDController {
       if (this.vignetteTimer <= 0) this.el.damageVignette.classList.remove('hit-shield', 'hit-hp');
     }
 
-    // Scoreboard & Generation
-    this.el.scoreYou.textContent = String(profile.playerWins);
-    this.el.scoreBot.textContent = String(profile.botWins);
-    this.el.roundTitle.textContent = `ROUND ${roundNumber}`;
+    // Scoreboard & Generation (dirty-checked to avoid unnecessary DOM layout writes)
+    this._setText('scoreYou', this.el.scoreYou, String(profile.playerWins));
+    this._setText('scoreBot', this.el.scoreBot, String(profile.botWins));
+    this._setText('roundTitle', this.el.roundTitle, `ROUND ${roundNumber}`);
     const genLabel = profile.generation === 1 ? 'GEN 1 BASELINE' : `GEN ${profile.generation} ADAPTED`;
-    this.el.botGenPill.textContent = `ECHO BOT · ${genLabel}`;
-    this.el.botIntentPill.textContent = `STATE: ${botIntent}`;
+    this._setText('botGen', this.el.botGenPill, `ECHO BOT · ${genLabel}`);
+    this._setText('botIntent', this.el.botIntentPill, `STATE: ${botIntent}`);
 
     // Bot HP strip
-    this.el.botShieldBar.style.width = `${Math.max(0, (bot.shield / HEALTH.MAX_SHIELD) * 100)}%`;
-    this.el.botHpBar.style.width = `${Math.max(0, (bot.hp / HEALTH.MAX_HP) * 100)}%`;
+    this._setWidth('botShield', this.el.botShieldBar, `${Math.max(0, Math.round((bot.shield / HEALTH.MAX_SHIELD) * 100))}%`);
+    this._setWidth('botHp', this.el.botHpBar, `${Math.max(0, Math.round((bot.hp / HEALTH.MAX_HP) * 100))}%`);
 
     // Player Vitals
-    this.el.playerShieldBar.style.width = `${Math.max(0, (player.shield / HEALTH.MAX_SHIELD) * 100)}%`;
-    this.el.playerHpBar.style.width = `${Math.max(0, (player.hp / HEALTH.MAX_HP) * 100)}%`;
-    this.el.playerShieldNum.textContent = String(Math.ceil(player.shield));
-    this.el.playerHpNum.textContent = String(Math.ceil(player.hp));
+    this._setWidth('pShield', this.el.playerShieldBar, `${Math.max(0, Math.round((player.shield / HEALTH.MAX_SHIELD) * 100))}%`);
+    this._setWidth('pHp', this.el.playerHpBar, `${Math.max(0, Math.round((player.hp / HEALTH.MAX_HP) * 100))}%`);
+    this._setText('pShieldNum', this.el.playerShieldNum, String(Math.ceil(player.shield)));
+    this._setText('pHpNum', this.el.playerHpNum, String(Math.ceil(player.hp)));
 
     // Weapon & Ammo
     const w = WEAPONS[player.weaponId];
-    this.el.slotV99.classList.toggle('active', player.weaponId === 'v99');
-    this.el.slotM301.classList.toggle('active', player.weaponId === 'm301');
-    this.el.ammoCurr.textContent = String(player.ammo[player.weaponId]);
-    this.el.ammoMax.textContent = String(w.magSize);
+    this._setToggle('slotV99', this.el.slotV99, 'active', player.weaponId === 'v99');
+    this._setToggle('slotM301', this.el.slotM301, 'active', player.weaponId === 'm301');
+    this._setText('ammoCurr', this.el.ammoCurr, String(player.ammo[player.weaponId]));
+    this._setText('ammoMax', this.el.ammoMax, String(w.magSize));
 
     // Dynamic Crosshair Spread
     let gap = 10 - player.adsBlend * 6.5 + player.recoilKick * 5;
     if (!player.grounded) gap += 7;
-    this.el.crosshair.style.setProperty('--gap', `${Math.max(3, gap).toFixed(1)}px`);
-    this.el.crosshair.style.opacity = player.adsBlend > 0.75 ? '0.45' : '0.95';
+    const gapKey = `${Math.max(3, Math.round(gap * 2) / 2)}px`;
+    if (this._cache.chGap !== gapKey) {
+      this._cache.chGap = gapKey;
+      this.el.crosshair.style.setProperty('--gap', gapKey);
+    }
+    const chOp = player.adsBlend > 0.75 ? '0.45' : '0.95';
+    if (this._cache.chOp !== chOp) {
+      this._cache.chOp = chOp;
+      this.el.crosshair.style.opacity = chOp;
+    }
 
     // Action progress (Reload / Shield Cell)
     if (player.healingTimer > 0) {
-      this.el.actionProgress.classList.remove('hidden');
-      this.el.actionLabel.textContent = 'SHIELD CELL (+25)';
+      this._setToggle('actHidden', this.el.actionProgress, 'hidden', false);
+      this._setText('actLabel', this.el.actionLabel, 'SHIELD CELL (+25)');
       const frac = 1 - player.healingTimer / HEALTH.CELL_DURATION;
-      this.el.actionFill.style.width = `${Math.min(100, frac * 100)}%`;
+      this._setWidth('actFill', this.el.actionFill, `${Math.min(100, Math.round(frac * 100))}%`);
     } else if (player.reloadTimer > 0) {
-      this.el.actionProgress.classList.remove('hidden');
-      this.el.actionLabel.textContent = 'RELOADING';
+      this._setToggle('actHidden', this.el.actionProgress, 'hidden', false);
+      this._setText('actLabel', this.el.actionLabel, 'RELOADING');
       const frac = 1 - player.reloadTimer / w.reloadTime;
-      this.el.actionFill.style.width = `${Math.min(100, frac * 100)}%`;
+      this._setWidth('actFill', this.el.actionFill, `${Math.min(100, Math.round(frac * 100))}%`);
     } else {
-      this.el.actionProgress.classList.add('hidden');
+      this._setToggle('actHidden', this.el.actionProgress, 'hidden', true);
     }
 
     // Speedometer & Movement Tech badge
     const speed = Math.hypot(player.vel.x, player.vel.z);
-    this.el.speedVal.textContent = speed.toFixed(1);
-    if (player.lastMoveTagTimer > 0 && player.lastMoveTag) {
-      this.el.moveTag.textContent = player.lastMoveTag;
-      this.el.moveTag.classList.remove('hidden');
-    } else {
-      this.el.moveTag.classList.add('hidden');
+    this._setText('speed', this.el.speedVal, speed.toFixed(1));
+    const showTag = player.lastMoveTagTimer > 0 && Boolean(player.lastMoveTag);
+    if (showTag) {
+      this._setText('moveTagTxt', this.el.moveTag, player.lastMoveTag);
     }
+    this._setToggle('moveTagHidden', this.el.moveTag, 'hidden', !showTag);
   }
 
   setCountdown(text) {

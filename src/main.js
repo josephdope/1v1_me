@@ -23,9 +23,14 @@ class Echo1v1Game {
     this.telemetry = new RoundTelemetry();
 
     this.canvas = document.getElementById('game-canvas');
-    this.renderer = new ArenaRenderer(this.canvas, this.arena);
+    let savedQuality = 'balanced';
+    try { savedQuality = localStorage.getItem('echo_1v1_quality') || 'balanced'; } catch {}
+    this.renderer = new ArenaRenderer(this.canvas, this.arena, savedQuality);
     this.sfx = new SoundEngine();
     this.hud = new HUDController();
+    if (this.hud.el.qualitySelect) {
+      this.hud.el.qualitySelect.value = this.renderer.quality;
+    }
 
     // Game phase: 'menu' | 'countdown' | 'playing' | 'round_over'
     this.phase = 'menu';
@@ -148,6 +153,12 @@ class Echo1v1Game {
       const fov = parseInt(e.target.value, 10);
       this.hud.el.fovVal.textContent = `${fov}°`;
       this.renderer.setBaseFov(fov);
+    });
+
+    this.hud.el.qualitySelect?.addEventListener('change', (e) => {
+      const preset = e.target.value;
+      this.renderer.setQuality(preset);
+      try { localStorage.setItem('echo_1v1_quality', preset); } catch {}
     });
   }
 
@@ -331,7 +342,17 @@ class Echo1v1Game {
       }
     }
 
-    this.renderer.render(this.player, this.bot, this.botBrain.currentIntentLabel, frameDt);
+    const alpha = this.phase === 'playing' ? Math.min(1, this.accum / FIXED_DT) : 1;
+    this.renderer.render(
+      this.player,
+      this.bot,
+      this.botBrain.currentIntentLabel,
+      frameDt,
+      alpha,
+      this.lookYaw,
+      this.lookPitch
+    );
+    this.hud.updateFps(frameDt);
     this.hud.update(this.player, this.bot, this.profile, this.roundNumber, this.botBrain.currentIntentLabel, frameDt);
   }
 }

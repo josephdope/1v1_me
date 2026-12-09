@@ -1,21 +1,28 @@
 import * as THREE from '../../vendor/three.module.min.js';
-import { getEyePosition } from '../sim/fighter.js';
 import { WEAPONS } from '../sim/constants.js';
 
+const QUALITY_PRESETS = {
+  performance: { maxDpr: 1.0, shadows: false },
+  balanced: { maxDpr: 1.25, shadows: true },
+  high: { maxDpr: 2.0, shadows: true },
+};
+
 /**
- * Three.js 3D Renderer for the 1v1 Arena, Stylized Bot Combatant,
- * First-Person Weapon Viewmodel, Tracers, and Impact Particles.
+ * High-FPS Three.js 3D Renderer for the 1v1 Arena, Stylized Bot Combatant,
+ * First-Person Weapon Viewmodel, and Zero-Allocation Pooled FX.
  */
 export class ArenaRenderer {
-  constructor(canvas, arena) {
+  constructor(canvas, arena, initialQuality = 'balanced') {
     this.arena = arena;
-    this.baseFov = 100; // Classic Apex 100-110 FOV feel
+    this.baseFov = 100;
+    this.quality = QUALITY_PRESETS[initialQuality] ? initialQuality : 'balanced';
 
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
-    this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      antialias: true,
+      powerPreference: 'high-performance',
+    });
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.1;
 
@@ -31,18 +38,44 @@ export class ArenaRenderer {
     this._buildArenaMeshes(arena);
     this._buildBotMesh();
     this._buildViewModel();
+    this._buildFxPools();
 
-    this.tracers = [];
-    this.particles = [];
+    // Scratch vectors to avoid per-shot allocations
+    this._muzzleVec = new THREE.Vector3();
+    this._projVec = new THREE.Vector3();
+
+    this.vmFlashTimer = 0;
+    this.botFlashTimer = 0;
     this.bobPhase = 0;
 
+    this.setQuality(this.quality);
     window.addEventListener('resize', () => this.resize());
+  }
+
+  setQuality(presetName) {
+    const cfg = QUALITY_PRESETS[presetName] || QUALITY_PRESETS.balanced;
+    this.quality = presetName in QUALITY_PRESETS ? presetName : 'balanced';
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, cfg.maxDpr));
+    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
+
+    const prevShadows = this.renderer.shadowMap.enabled;
+    this.renderer.shadowMap.enabled = cfg.shadows;
+    this.sunLight.castShadow = cfg.shadows;
+    if (prevShadows !== cfg.shadows) {
+      // Force materials to update shadow shader define cleanly
+      this.scene.traverse((obj) => {
+        if (obj.material) {
+          if (Array.isArray(obj.material)) obj.material.forEach((m) => { m.needsUpdate = true; });
+          else obj.material.needsUpdate = true;
+        }
+      });
+    }
   }
 
   resize() {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
-    this.renderer.setSize(window.innerWidth, window.innerHeight);
+    this.renderer.setSize(window.innerWidth, window.innerHeight, false);
   }
 
   setBaseFov(fov) {
@@ -50,24 +83,25 @@ export class ArenaRenderer {
   }
 
   _setupLighting() {
-    const hemi = new THREE.HemisphereLight(0xbbe0ff, 0x263244, 0.95);
+    const hemi = new THREE.HemisphereLight(0xbbe0ff, 0x263244, 0.98);
     this.scene.add(hemi);
 
-    const sun = new THREE.DirectionalLight(0xfff4e0, 1.35);
+    const sun = new THREE.DirectionalLight(0xfff4e0, 1.3);
     sun.position.set(16, 28, 14);
     sun.castShadow = true;
-    sun.shadow.mapSize.width = 2048;
-    sun.shadow.mapSize.height = 2048;
+    sun.shadow.mapSize.width = 1024;
+    sun.shadow.mapSize.height = 1024;
     sun.shadow.camera.near = 2;
-    sun.shadow.camera.far = 75;
-    sun.shadow.camera.left = -24;
-    sun.shadow.camera.right = 24;
-    sun.shadow.camera.top = 24;
-    sun.shadow.camera.bottom = -24;
-    sun.shadow.bias = -0.0008;
+    sun.shadow.camera.far = 72;
+    sun.shadow.camera.left = -22;
+    sun.shadow.camera.right = 22;
+    sun.shadow.camera.top = 22;
+    sun.shadow.camera.bottom = -22;
+    sun.shadow.bias = -0.001;
+    this.sunLight = sun;
     this.scene.add(sun);
 
-    const rim = new THREE.DirectionalLight(0x46b3ff, 0.45);
+    const rim = new THREE.DirectionalLight(0x46b3ff, 0.42);
     rim.position.set(-18, 12, -16);
     this.scene.add(rim);
   }
@@ -102,14 +136,14 @@ export class ArenaRenderer {
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.repeat.set(repeat, repeat);
-    tex.anisotropy = 8;
+    tex.anisotropy = 4;
     return tex;
   }
 
   _buildArenaMeshes(arena) {
-    // Floor
+    // Lightweight MeshLambertMaterial for fast static arena shading
     const floorTex = this._makeGridTexture('#1c2433', '#2d3b52', null, 18);
-    const floorMat = new THREE.MeshStandardMaterial({ map: floorTex, roughness: 0.78, metalness: 0.1 });
+    const floorMat = new THREE.MeshLambertMaterial({ map: floorTex });
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(arena.halfW * 2, arena.halfD * 2), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
@@ -124,7 +158,7 @@ export class ArenaRenderer {
 
     // Outer perimeter walls
     const wallTex = this._makeGridTexture('#182130', '#2a3952', '#ff5a36', 6);
-    const wallMat = new THREE.MeshStandardMaterial({ map: wallTex, roughness: 0.65, metalness: 0.2 });
+    const wallMat = new THREE.MeshLambertMaterial({ map: wallTex });
     const walls = [
       { w: arena.halfW * 2, h: arena.wallH, d: 0.6, x: 0, y: arena.wallH / 2, z: -arena.halfD - 0.3 },
       { w: arena.halfW * 2, h: arena.wallH, d: 0.6, x: 0, y: arena.wallH / 2, z: arena.halfD + 0.3 },
@@ -138,13 +172,13 @@ export class ArenaRenderer {
       this.scene.add(m);
     }
 
-    // Style-coded cover materials
+    // Style-coded cover materials (Lambert for high FPS)
     const mats = {
-      pillar: new THREE.MeshStandardMaterial({ map: this._makeGridTexture('#2a3548', '#425573', '#38bdf8', 1), roughness: 0.5, metalness: 0.25 }),
-      cover: new THREE.MeshStandardMaterial({ map: this._makeGridTexture('#2e3848', '#46546b', '#f59e0b', 1), roughness: 0.65, metalness: 0.18 }),
-      crate: new THREE.MeshStandardMaterial({ map: this._makeGridTexture('#364152', '#52627a', '#ff5a36', 1), roughness: 0.6, metalness: 0.15 }),
-      bounce: new THREE.MeshStandardMaterial({ map: this._makeGridTexture('#1f3247', '#38bdf8', '#38bdf8', 2), roughness: 0.4, metalness: 0.35 }),
-      deck: new THREE.MeshStandardMaterial({ map: this._makeGridTexture('#252f40', '#3d4f6b', '#fbbf24', 2), roughness: 0.7, metalness: 0.15 }),
+      pillar: new THREE.MeshLambertMaterial({ map: this._makeGridTexture('#2a3548', '#425573', '#38bdf8', 1) }),
+      cover: new THREE.MeshLambertMaterial({ map: this._makeGridTexture('#2e3848', '#46546b', '#f59e0b', 1) }),
+      crate: new THREE.MeshLambertMaterial({ map: this._makeGridTexture('#364152', '#52627a', '#ff5a36', 1) }),
+      bounce: new THREE.MeshLambertMaterial({ map: this._makeGridTexture('#1f3247', '#38bdf8', '#38bdf8', 2) }),
+      deck: new THREE.MeshLambertMaterial({ map: this._makeGridTexture('#252f40', '#3d4f6b', '#fbbf24', 2) }),
     };
 
     for (const b of arena.boxes) {
@@ -158,14 +192,11 @@ export class ArenaRenderer {
       this.scene.add(mesh);
     }
 
-    // Ramps (exact wedge ExtrudeGeometry matching physics slopes)
+    // Ramps
     const rampTex = this._makeGridTexture('#2b3648', '#4b5f7d', '#fbbf24', 2);
-    const rampMat = new THREE.MeshStandardMaterial({ map: rampTex, roughness: 0.55, metalness: 0.2 });
+    const rampMat = new THREE.MeshLambertMaterial({ map: rampTex });
 
     for (const r of arena.ramps) {
-      const width = r.maxX - r.minX;
-      const depth = r.maxZ - r.minZ;
-      // Build exact triangle prism geometry
       const geom = new THREE.BufferGeometry();
       const yMinZ = r.highEnd === 'min' ? r.height : 0;
       const yMaxZ = r.highEnd === 'max' ? r.height : 0;
@@ -177,10 +208,8 @@ export class ArenaRenderer {
       const p00b = [x0, 0, z0], p10b = [x1, 0, z0], p01b = [x0, 0, z1], p11b = [x1, 0, z1];
       const p00t = [x0, yMinZ, z0], p10t = [x1, yMinZ, z0], p01t = [x0, yMaxZ, z1], p11t = [x1, yMaxZ, z1];
 
-      // Sloped top surface
       pushTri(p00t, p01t, p11t);
       pushTri(p00t, p11t, p10t);
-      // Side walls
       if (yMinZ > 0) {
         pushTri(p00b, p10b, p10t);
         pushTri(p00b, p10t, p00t);
@@ -189,7 +218,6 @@ export class ArenaRenderer {
         pushTri(p01b, p11t, p11b);
         pushTri(p01b, p01t, p11t);
       }
-      // Left & right triangular faces
       pushTri(p00b, p00t, p01t);
       pushTri(p00b, p01t, p01b);
       pushTri(p10b, p11t, p10t);
@@ -207,22 +235,15 @@ export class ArenaRenderer {
   _buildBotMesh() {
     this.botGroup = new THREE.Group();
 
-    const armorMat = new THREE.MeshStandardMaterial({ color: 0x262e3d, roughness: 0.42, metalness: 0.55 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0xe63946, roughness: 0.35, metalness: 0.3, emissive: 0x550810, emissiveIntensity: 0.45 });
-    this.botShieldMat = new THREE.MeshStandardMaterial({
+    const armorMat = new THREE.MeshLambertMaterial({ color: 0x262e3d });
+    const trimMat = new THREE.MeshLambertMaterial({ color: 0xe63946, emissive: 0x44060c });
+    this.botShieldMat = new THREE.MeshLambertMaterial({
       color: 0x60a5fa,
       emissive: 0x3b82f6,
       emissiveIntensity: 0.9,
-      roughness: 0.2,
     });
-    this.botVisorMat = new THREE.MeshStandardMaterial({
-      color: 0x38bdf8,
-      emissive: 0x0ea5e9,
-      emissiveIntensity: 1.4,
-      roughness: 0.15,
-    });
+    this.botVisorMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
 
-    // Legs
     this.botLegL = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.72, 0.24), armorMat);
     this.botLegL.position.set(-0.16, 0.36, 0);
     this.botLegL.castShadow = true;
@@ -230,7 +251,6 @@ export class ArenaRenderer {
     this.botLegR.position.set(0.16, 0.36, 0);
     this.botLegR.castShadow = true;
 
-    // Upper body pivot (drops smoothly when bot crouches/slides)
     this.botUpper = new THREE.Group();
     this.botUpper.position.y = 0.72;
 
@@ -239,19 +259,16 @@ export class ArenaRenderer {
     torso.castShadow = true;
     this.botUpper.add(torso);
 
-    // Chest shield bar indicator (glows blue/purple while shielded!)
     const shieldCore = new THREE.Mesh(new THREE.BoxGeometry(0.42, 0.16, 0.37), this.botShieldMat);
     shieldCore.position.set(0, 0.42, 0);
     this.botUpper.add(shieldCore);
 
-    // Shoulder pads
     const padL = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.36), trimMat);
     padL.position.set(-0.36, 0.52, 0);
     const padR = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.36), trimMat);
     padR.position.set(0.36, 0.52, 0);
     this.botUpper.add(padL, padR);
 
-    // Head + Glowing Visor
     this.botHead = new THREE.Group();
     this.botHead.position.y = 0.84;
     const helmet = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.34, 0.36), armorMat);
@@ -261,15 +278,19 @@ export class ArenaRenderer {
     this.botHead.add(helmet, visor);
     this.botUpper.add(this.botHead);
 
-    // Bot weapon barrel
-    const gunMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.3, metalness: 0.7 });
+    const gunMat = new THREE.MeshLambertMaterial({ color: 0x111827 });
     this.botGun = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.12, 0.62), gunMat);
     this.botGun.position.set(0.30, 0.36, -0.38);
     this.botUpper.add(this.botGun);
 
-    this.botMuzzleFlash = new THREE.PointLight(0xffaa33, 0, 5);
-    this.botMuzzleFlash.position.set(0.30, 0.38, -0.78);
-    this.botUpper.add(this.botMuzzleFlash);
+    // Lightweight emissive flash mesh (replaces expensive dynamic PointLight!)
+    this.botMuzzleFlashMesh = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.14, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffc857 })
+    );
+    this.botMuzzleFlashMesh.position.set(0.30, 0.36, -0.74);
+    this.botMuzzleFlashMesh.visible = false;
+    this.botUpper.add(this.botMuzzleFlashMesh);
 
     this.botGroup.add(this.botLegL, this.botLegR, this.botUpper);
     this.scene.add(this.botGroup);
@@ -279,28 +300,19 @@ export class ArenaRenderer {
     this.vmRoot = new THREE.Group();
     this.camera.add(this.vmRoot);
 
-    const bodyMat = new THREE.MeshStandardMaterial({ color: 0x1e2532, roughness: 0.38, metalness: 0.65 });
-    const gripMat = new THREE.MeshStandardMaterial({ color: 0x111622, roughness: 0.75, metalness: 0.2 });
-    this.vmAccentMat = new THREE.MeshStandardMaterial({
-      color: 0xff8c38,
-      emissive: 0xff6b1a,
-      emissiveIntensity: 0.6,
-      roughness: 0.3,
-    });
+    const bodyMat = new THREE.MeshLambertMaterial({ color: 0x222a38 });
+    const gripMat = new THREE.MeshLambertMaterial({ color: 0x111622 });
+    this.vmAccentMat = new THREE.MeshBasicMaterial({ color: 0xff8c38 });
 
-    // Receiver
     this.vmReceiver = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.115, 0.44), bodyMat);
-    // Barrel
-    this.vmBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.28, 10), gripMat);
+    this.vmBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.28, 8), gripMat);
     this.vmBarrel.rotation.x = Math.PI / 2;
     this.vmBarrel.position.set(0, 0.02, -0.32);
 
-    // Magazine
     const mag = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.16, 0.075), gripMat);
     mag.position.set(0, -0.11, -0.04);
     mag.rotation.x = 0.18;
 
-    // Accent rail + Holo-sight frame
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.022, 0.30), this.vmAccentMat);
     rail.position.set(0, 0.064, -0.02);
 
@@ -309,104 +321,165 @@ export class ArenaRenderer {
     const opticFrameR = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.055, 0.06), bodyMat);
     opticFrameR.position.set(0.032, 0.096, 0.04);
     const opticDot = new THREE.Mesh(
-      new THREE.SphereGeometry(0.0045, 8, 8),
+      new THREE.SphereGeometry(0.0045, 6, 6),
       new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
     );
     opticDot.position.set(0, 0.096, 0.04);
 
-    this.vmMuzzleLight = new THREE.PointLight(0xffb84d, 0, 3.5);
-    this.vmMuzzleLight.position.set(0, 0.03, -0.52);
+    // Lightweight emissive muzzle flash mesh (replaces PointLight!)
+    this.vmFlashMesh = new THREE.Mesh(
+      new THREE.OctahedronGeometry(0.055, 0),
+      new THREE.MeshBasicMaterial({ color: 0xffcf6b })
+    );
+    this.vmFlashMesh.position.set(0, 0.02, -0.49);
+    this.vmFlashMesh.visible = false;
 
-    this.vmRoot.add(this.vmReceiver, this.vmBarrel, mag, rail, opticFrameL, opticFrameR, opticDot, this.vmMuzzleLight);
+    this.vmRoot.add(this.vmReceiver, this.vmBarrel, mag, rail, opticFrameL, opticFrameR, opticDot, this.vmFlashMesh);
+  }
+
+  /**
+   * Pre-allocate tracer lines & impact particle meshes once at startup.
+   * Zero GPU allocations / GC pauses during high-RPM gunfights!
+   */
+  _buildFxPools() {
+    // 1. Tracer pool (20 reusable line segments)
+    this.tracerPool = [];
+    this.tracerCursor = 0;
+    for (let i = 0; i < 20; i++) {
+      const positions = new Float32Array(6);
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      const mat = new THREE.LineBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.85 });
+      const mesh = new THREE.Line(geom, mat);
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.tracerPool.push({ mesh, positions, life: 0, maxLife: 0.065 });
+    }
+
+    // 2. Particle pool (80 reusable impact sparks sharing 1 geometry & 5 materials)
+    const sharedBoxGeom = new THREE.BoxGeometry(0.055, 0.055, 0.055);
+    this.particleMats = {
+      crack: new THREE.MeshBasicMaterial({ color: 0x60a5fa }),
+      head: new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
+      shield: new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
+      hp: new THREE.MeshBasicMaterial({ color: 0xf43f5e }),
+      wall: new THREE.MeshBasicMaterial({ color: 0xcbd5e1 }),
+    };
+
+    this.particlePool = [];
+    this.particleCursor = 0;
+    for (let i = 0; i < 80; i++) {
+      const mesh = new THREE.Mesh(sharedBoxGeom, this.particleMats.wall);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.particlePool.push({
+        mesh,
+        vx: 0, vy: 0, vz: 0,
+        life: 0,
+        maxLife: 0.2,
+      });
+    }
   }
 
   spawnShotFX(shotInfo, isPlayer) {
-    const start = isPlayer
-      ? this._getPlayerMuzzleWorld()
-      : new THREE.Vector3(shotInfo.origin.x, shotInfo.origin.y - 0.14, shotInfo.origin.z);
-    const end = new THREE.Vector3(shotInfo.hitPoint.x, shotInfo.hitPoint.y, shotInfo.hitPoint.z);
-
-    // Tracer beam
-    const geom = new THREE.BufferGeometry().setFromPoints([start, end]);
-    const mat = new THREE.LineBasicMaterial({
-      color: shotInfo.weapon.tracerColor,
-      transparent: true,
-      opacity: 0.85,
-    });
-    const line = new THREE.Line(geom, mat);
-    this.scene.add(line);
-    this.tracers.push({ mesh: line, life: 0.065, maxLife: 0.065 });
-
+    let sx, sy, sz;
     if (isPlayer) {
-      this.vmMuzzleLight.intensity = 2.6;
+      this._muzzleVec.set(0, 0.02, -0.5);
+      this.vmRoot.localToWorld(this._muzzleVec);
+      sx = this._muzzleVec.x;
+      sy = this._muzzleVec.y;
+      sz = this._muzzleVec.z;
+      this.vmFlashTimer = 0.032;
+      this.vmFlashMesh.rotation.z = Math.random() * Math.PI;
     } else {
-      this.botMuzzleFlash.intensity = 3.2;
+      sx = shotInfo.origin.x;
+      sy = shotInfo.origin.y - 0.14;
+      sz = shotInfo.origin.z;
+      this.botFlashTimer = 0.035;
+      this.botMuzzleFlashMesh.rotation.z = Math.random() * Math.PI;
     }
 
-    // Impact sparks / shield burst
-    const count = shotInfo.brokeShield ? 18 : shotInfo.hit ? 6 : 3;
-    const color = shotInfo.brokeShield
-      ? 0x60a5fa
+    const ex = shotInfo.hitPoint.x;
+    const ey = shotInfo.hitPoint.y;
+    const ez = shotInfo.hitPoint.z;
+
+    // Recycle pooled tracer line
+    const tr = this.tracerPool[this.tracerCursor];
+    this.tracerCursor = (this.tracerCursor + 1) % this.tracerPool.length;
+    tr.positions[0] = sx; tr.positions[1] = sy; tr.positions[2] = sz;
+    tr.positions[3] = ex; tr.positions[4] = ey; tr.positions[5] = ez;
+    tr.mesh.geometry.attributes.position.needsUpdate = true;
+    tr.mesh.material.color.setHex(shotInfo.weapon.tracerColor);
+    tr.mesh.material.opacity = 0.85;
+    tr.mesh.visible = true;
+    tr.life = tr.maxLife;
+
+    // Recycle pooled impact sparks
+    const count = shotInfo.brokeShield ? 14 : shotInfo.hit ? 5 : 2;
+    const matKey = shotInfo.brokeShield
+      ? 'crack'
       : shotInfo.isHeadshot
-        ? 0xfacc15
+        ? 'head'
         : shotInfo.hit
-          ? (shotInfo.hitShield ? 0x38bdf8 : 0xf43f5e)
-          : 0xcbd5e1;
+          ? (shotInfo.hitShield ? 'shield' : 'hp')
+          : 'wall';
+    const mat = this.particleMats[matKey];
+    const speed = shotInfo.brokeShield ? 5.5 : 3.2;
+    const maxLife = shotInfo.brokeShield ? 0.38 : 0.19;
 
     for (let i = 0; i < count; i++) {
-      const pMesh = new THREE.Mesh(
-        new THREE.BoxGeometry(0.055, 0.055, 0.055),
-        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 1 })
-      );
-      pMesh.position.copy(end);
-      const speed = shotInfo.brokeShield ? 5.5 : 3.2;
-      const vel = new THREE.Vector3(
-        (Math.random() - 0.5) * speed,
-        Math.random() * speed * 0.9,
-        (Math.random() - 0.5) * speed
-      );
-      this.scene.add(pMesh);
-      this.particles.push({ mesh: pMesh, vel, life: shotInfo.brokeShield ? 0.42 : 0.2, maxLife: shotInfo.brokeShield ? 0.42 : 0.2 });
+      const p = this.particlePool[this.particleCursor];
+      this.particleCursor = (this.particleCursor + 1) % this.particlePool.length;
+      p.mesh.material = mat;
+      p.mesh.position.set(ex, ey, ez);
+      p.mesh.scale.setScalar(1);
+      p.mesh.visible = true;
+      p.vx = (Math.random() - 0.5) * speed;
+      p.vy = Math.random() * speed * 0.9;
+      p.vz = (Math.random() - 0.5) * speed;
+      p.life = maxLife;
+      p.maxLife = maxLife;
     }
-  }
-
-  _getPlayerMuzzleWorld() {
-    const local = new THREE.Vector3(0, 0.02, -0.5);
-    this.vmRoot.localToWorld(local);
-    return local;
   }
 
   projectToScreen(worldPos) {
-    const v = new THREE.Vector3(worldPos.x, worldPos.y, worldPos.z);
-    v.project(this.camera);
-    if (v.z > 1) return null;
+    this._projVec.set(worldPos.x, worldPos.y, worldPos.z);
+    this._projVec.project(this.camera);
+    if (this._projVec.z > 1) return null;
     return {
-      x: (v.x * 0.5 + 0.5) * window.innerWidth,
-      y: (-v.y * 0.5 + 0.5) * window.innerHeight,
+      x: (this._projVec.x * 0.5 + 0.5) * window.innerWidth,
+      y: (-this._projVec.y * 0.5 + 0.5) * window.innerHeight,
     };
   }
 
-  render(player, bot, botIntent, dt) {
-    // 1. Update FPS Camera
-    const eye = getEyePosition(player);
-    this.camera.position.set(eye.x, eye.y, eye.z);
-    this.camera.rotation.y = player.yaw;
-    this.camera.rotation.x = player.pitch;
+  render(player, bot, botIntent, dt, alpha = 1, liveYaw = player.yaw, livePitch = player.pitch) {
+    // 1. Interpolated FPS Camera + live per-frame mouse look (silky smooth at 120Hz+)
+    const px = player.prevPos.x + (player.pos.x - player.prevPos.x) * alpha;
+    const py = player.prevPos.y + (player.pos.y - player.prevPos.y) * alpha;
+    const pz = player.prevPos.z + (player.pos.z - player.prevPos.z) * alpha;
+    const eyeH = player.prevEyeHeight + (player.eyeHeight - player.prevEyeHeight) * alpha;
 
-    // Dynamic FOV (Apex speed-boost kick on slide + smooth zoom on ADS)
+    this.camera.position.set(px, py + eyeH, pz);
+    this.camera.rotation.y = liveYaw;
+    this.camera.rotation.x = livePitch;
+
+    // Dynamic FOV (only call updateProjectionMatrix when FOV meaningfully changed)
     const weapon = WEAPONS[player.weaponId];
     const speed = Math.hypot(player.vel.x, player.vel.z);
     const speedFovBoost = Math.max(0, (speed - 6.0) * 1.35);
     const targetFov = (this.baseFov + speedFovBoost) * (1 - player.adsBlend * (1 - weapon.adsFovMult));
+    const prevFov = this.camera.fov;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 16);
-    this.camera.updateProjectionMatrix();
+    if (Math.abs(this.camera.fov - prevFov) > 0.005) {
+      this.camera.updateProjectionMatrix();
+    }
 
     // 2. Update First-Person Viewmodel
     const isCarbine = player.weaponId === 'm301';
     this.vmBarrel.scale.y = isCarbine ? 1.55 : 0.9;
     this.vmBarrel.position.z = isCarbine ? -0.39 : -0.29;
     this.vmAccentMat.color.setHex(isCarbine ? 0x38bdf8 : 0xff8c38);
-    this.vmAccentMat.emissive.setHex(isCarbine ? 0x0284c7 : 0xff5a1f);
 
     if (player.grounded && speed > 0.8 && !player.sliding) {
       this.bobPhase += dt * (speed * 1.45);
@@ -422,17 +495,25 @@ export class ArenaRenderer {
     const z = hipZ + (adsZ - hipZ) * player.adsBlend + player.recoilKick * 0.045;
 
     this.vmRoot.position.set(x, y, z);
-    // Apex-style slide weapon canting!
     const targetRoll = player.sliding ? -0.34 : 0;
     const reloadPitch = player.reloadTimer > 0 ? -0.42 : 0;
     this.vmRoot.rotation.z += (targetRoll - this.vmRoot.rotation.z) * Math.min(1, dt * 12);
     this.vmRoot.rotation.x = player.recoilKick * 0.09 + reloadPitch;
-    this.vmMuzzleLight.intensity = Math.max(0, this.vmMuzzleLight.intensity - dt * 36);
 
-    // 3. Update Bot 3D Mesh
+    if (this.vmFlashTimer > 0) {
+      this.vmFlashTimer -= dt;
+      this.vmFlashMesh.visible = this.vmFlashTimer > 0;
+    } else if (this.vmFlashMesh.visible) {
+      this.vmFlashMesh.visible = false;
+    }
+
+    // 3. Interpolated Bot 3D Mesh
     this.botGroup.visible = bot.alive;
     if (bot.alive) {
-      this.botGroup.position.set(bot.pos.x, bot.pos.y, bot.pos.z);
+      const bx = bot.prevPos.x + (bot.pos.x - bot.prevPos.x) * alpha;
+      const by = bot.prevPos.y + (bot.pos.y - bot.prevPos.y) * alpha;
+      const bz = bot.prevPos.z + (bot.pos.z - bot.prevPos.z) * alpha;
+      this.botGroup.position.set(bx, by, bz);
       this.botGroup.rotation.y = bot.yaw;
 
       const crouchScale = bot.currentHeight / 1.8;
@@ -440,51 +521,51 @@ export class ArenaRenderer {
       this.botUpper.rotation.x = bot.sliding ? 0.35 : (bot.crouching ? 0.12 : 0);
       this.botHead.rotation.x = bot.pitch * 0.6;
 
-      // Leg stride animation
       const botSpeed = Math.hypot(bot.vel.x, bot.vel.z);
       const stride = bot.grounded && botSpeed > 0.6 && !bot.sliding ? Math.sin(performance.now() * 0.012) * 0.45 : 0;
       this.botLegL.rotation.x = stride;
       this.botLegR.rotation.x = -stride;
 
-      // Shield glow reflects real-time bot shield!
       const shieldFrac = bot.shield / 100;
       this.botShieldMat.emissiveIntensity = shieldFrac > 0 ? 0.35 + shieldFrac * 1.1 : 0.02;
       this.botShieldMat.color.setHex(shieldFrac > 0 ? 0x60a5fa : 0x334155);
 
-      // Visor color subtly telegraphs aggressive push vs normal
       const isPush = botIntent === 'PUSHING CRACK' || botIntent === 'CLOSING GAP';
       this.botVisorMat.color.setHex(isPush ? 0xff4d4d : 0x38bdf8);
-      this.botVisorMat.emissive.setHex(isPush ? 0xe11d48 : 0x0ea5e9);
 
-      this.botMuzzleFlash.intensity = Math.max(0, this.botMuzzleFlash.intensity - dt * 36);
+      if (this.botFlashTimer > 0) {
+        this.botFlashTimer -= dt;
+        this.botMuzzleFlashMesh.visible = this.botFlashTimer > 0;
+      } else if (this.botMuzzleFlashMesh.visible) {
+        this.botMuzzleFlashMesh.visible = false;
+      }
     }
 
-    // 4. Update Tracers & Particles
-    for (let i = this.tracers.length - 1; i >= 0; i--) {
-      const t = this.tracers[i];
+    // 4. Update Pooled Tracers (in-place, zero allocations)
+    for (let i = 0; i < this.tracerPool.length; i++) {
+      const t = this.tracerPool[i];
+      if (t.life <= 0) continue;
       t.life -= dt;
       if (t.life <= 0) {
-        this.scene.remove(t.mesh);
-        t.mesh.geometry.dispose();
-        t.mesh.material.dispose();
-        this.tracers.splice(i, 1);
+        t.mesh.visible = false;
       } else {
         t.mesh.material.opacity = (t.life / t.maxLife) * 0.85;
       }
     }
 
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
+    // 5. Update Pooled Particles (scale down smoothly instead of cloning transparent materials)
+    for (let i = 0; i < this.particlePool.length; i++) {
+      const p = this.particlePool[i];
+      if (p.life <= 0) continue;
       p.life -= dt;
       if (p.life <= 0) {
-        this.scene.remove(p.mesh);
-        p.mesh.geometry.dispose();
-        p.mesh.material.dispose();
-        this.particles.splice(i, 1);
+        p.mesh.visible = false;
       } else {
-        p.vel.y -= 12 * dt;
-        p.mesh.position.addScaledVector(p.vel, dt);
-        p.mesh.material.opacity = p.life / p.maxLife;
+        p.vy -= 12 * dt;
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y += p.vy * dt;
+        p.mesh.position.z += p.vz * dt;
+        p.mesh.scale.setScalar(Math.max(0.15, p.life / p.maxLife));
       }
     }
 

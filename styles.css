@@ -126,6 +126,21 @@ html, body {
 .bot-gen-pill { font-size: 11px; color: var(--cyan); font-weight: 700; letter-spacing: 0.06em; }
 .bot-intent-pill { font-size: 10px; color: var(--muted); letter-spacing: 0.08em; margin-top: 1px; }
 
+#fps-counter {
+  position: absolute;
+  top: 16px;
+  right: 20px;
+  background: rgba(15, 23, 38, 0.72);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 5px 10px;
+  font-size: 12px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--cyan);
+  letter-spacing: 0.06em;
+}
+
 #bot-hp-strip {
   position: absolute;
   top: 86px;
@@ -385,6 +400,25 @@ kbd {
 }
 .slider-row span { display: flex; justify-content: space-between; }
 .slider-row input { accent-color: var(--cyan); cursor: pointer; }
+
+.select-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: #cbd5e1;
+}
+.select-row select {
+  background: rgba(15, 23, 38, 0.95);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 7px 9px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
 
 .dna-mini {
   font-size: 12px;

@@ -27,6 +27,7 @@ export function createFighter(id, spawn) {
   return {
     id,
     pos: { x: spawn.x, y: spawn.y, z: spawn.z },
+    prevPos: { x: spawn.x, y: spawn.y, z: spawn.z },
     vel: { x: 0, y: 0, z: 0 },
     yaw: spawn.yaw,
     pitch: 0,
@@ -49,6 +50,7 @@ export function createFighter(id, spawn) {
     climbing: false,
     currentHeight: PHYSICS.STAND_HEIGHT,
     eyeHeight: PHYSICS.STAND_EYE_HEIGHT,
+    prevEyeHeight: PHYSICS.STAND_EYE_HEIGHT,
     groundNormal: { x: 0, y: 1, z: 0 },
     wallNormal: null,
     lastMoveTag: '',      // 'SLIDE', 'SLIDE JUMP', 'WALL BOUNCE', 'AIR STRAFE', 'CLIMB'
@@ -135,6 +137,12 @@ function setMoveTag(fighter, tag, duration = 0.85) {
  */
 export function stepFighter(fighter, input, dt, arena, opponent, events) {
   if (!fighter.alive) return;
+
+  // Snapshot previous position & eye height for 120Hz+ render interpolation
+  fighter.prevPos.x = fighter.pos.x;
+  fighter.prevPos.y = fighter.pos.y;
+  fighter.prevPos.z = fighter.pos.z;
+  fighter.prevEyeHeight = fighter.eyeHeight;
 
   // Timers
   if (fighter.slideBoostCooldown > 0) fighter.slideBoostCooldown = Math.max(0, fighter.slideBoostCooldown - dt);

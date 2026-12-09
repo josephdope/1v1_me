@@ -34,6 +34,9 @@
       </div>
     </div>
 
+    <!-- Live FPS Counter -->
+    <div id="fps-counter">-- FPS</div>
+
     <!-- Enemy Mini Status Bar (top-center subtle) -->
     <div id="bot-hp-strip">
       <div class="strip-label">ECHO BOT</div>
@@ -128,6 +131,14 @@
           <label class="slider-row">
             <span>Field of View <strong id="fov-val">100°</strong></span>
             <input id="fov-slider" type="range" min="80" max="115" step="1" value="100" />
+          </label>
+          <label class="select-row">
+            <span>Graphics Preset</span>
+            <select id="quality-select">
+              <option value="performance">Performance (Max FPS · No Shadows)</option>
+              <option value="balanced" selected>Balanced (1.25× Res · Fast Shadows)</option>
+              <option value="high">High (Full Retina · Shadows)</option>
+            </select>
           </label>
           <div class="dna-mini" id="menu-dna-summary"></div>
           <button id="btn-reset-dna" class="btn secondary">Reset Bot Memory (Gen 1)</button>
