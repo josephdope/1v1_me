@@ -47,6 +47,10 @@ export class HUDController {
       btnResetDna: document.getElementById('btn-reset-dna'),
       sensSlider: document.getElementById('sens-slider'),
       sensVal: document.getElementById('sens-val'),
+      gpSensSlider: document.getElementById('gp-sens-slider'),
+      gpSensVal: document.getElementById('gp-sens-val'),
+      gpStatus: document.getElementById('gp-status'),
+      gpAimAssist: document.getElementById('gp-aim-assist'),
       fovSlider: document.getElementById('fov-slider'),
       fovVal: document.getElementById('fov-val'),
       qualitySelect: document.getElementById('quality-select'),
@@ -115,6 +119,20 @@ export class HUDController {
     this._setToggle('pingHidden', this.el.pingCounter, 'hidden', !show);
     if (show) {
       this._setText('ping', this.el.pingCounter, pingMs !== null ? `${pingMs} ms` : 'P2P');
+    }
+  }
+
+  updateGamepadStatus(connected, id) {
+    const key = connected ? `on:${id}` : 'off';
+    if (this._cache.gpStatus === key) return;
+    this._cache.gpStatus = key;
+    if (connected) {
+      const shortId = (id || 'Controller').replace(/\s*\(.*?\)\s*/g, ' ').trim().slice(0, 26);
+      this.el.gpStatus.textContent = `Controller: ${shortId || 'Connected'}`;
+      this.el.gpStatus.classList.add('connected');
+    } else {
+      this.el.gpStatus.textContent = 'Controller: Press any button';
+      this.el.gpStatus.classList.remove('connected');
     }
   }
 

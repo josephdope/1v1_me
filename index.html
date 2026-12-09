@@ -122,6 +122,7 @@
             <li><kbd>Space</kbd> Jump / airborne near wall → <strong>Wall-Bounce</strong></li>
             <li><kbd>LMB</kbd> Fire · <kbd>RMB</kbd> ADS · <kbd>1</kbd>/<kbd>2</kbd> Switch Gun</li>
             <li><kbd>R</kbd> Reload · <kbd>Q</kbd> or <kbd>4</kbd> Shield Cell (+25)</li>
+            <li class="ctrl-note"><strong>Controller (GameSir/Xbox):</strong> <kbd>RT/LT</kbd> Fire/ADS · <kbd>A</kbd> Jump · <kbd>B/R3</kbd> Slide · <kbd>X/Y</kbd> Reload/Swap · <kbd>LB/↑</kbd> Cell · <kbd>Start</kbd> Menu</li>
           </ul>
         </div>
 
@@ -131,6 +132,17 @@
             <span>Mouse Sensitivity <strong id="sens-val">1.0</strong></span>
             <input id="sens-slider" type="range" min="0.2" max="3.0" step="0.05" value="1.0" />
           </label>
+          <label class="slider-row">
+            <span>Controller Sens <strong id="gp-sens-val">1.00</strong></span>
+            <input id="gp-sens-slider" type="range" min="0.3" max="2.5" step="0.05" value="1.0" />
+          </label>
+          <div class="gp-row">
+            <span id="gp-status" class="gp-pill">Controller: Press any button</span>
+            <label class="checkbox-inline">
+              <input id="gp-aim-assist" type="checkbox" checked />
+              <span>Aim Assist</span>
+            </label>
+          </div>
           <label class="slider-row">
             <span>Field of View <strong id="fov-val">100°</strong></span>
             <input id="fov-slider" type="range" min="80" max="115" step="1" value="100" />

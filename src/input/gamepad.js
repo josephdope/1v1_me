@@ -1,0 +1,247 @@
+import { getEyePosition, wrapAngle } from '../sim/fighter.js';
+import { hasLineOfSight } from '../sim/arena.js';
+
+/**
+ * Standard Gamepad API Input Handler (GameSir, Xbox, PlayStation, etc.)
+ * Implements Apex-style response curves, radial deadzones, button edge triggers,
+ * and optional PC-style controller aim assist (slowdown + light rotational assist).
+ */
+export class GamepadManager {
+  constructor() {
+    this.connected = false;
+    this.gamepadIndex = null;
+    this.gamepadId = '';
+    this.activeRecently = false;
+    this._lastActiveTime = -10;
+
+    // Configurable tuning
+    this.sensitivity = 1.0;   // 0.3 .. 2.5
+    this.deadzone = 0.08;     // 0.02 .. 0.25
+    this.aimAssist = true;
+
+    // Previous button states for one-shot press detection
+    this._prevButtons = new Array(20).fill(false);
+
+    window.addEventListener('gamepadconnected', (e) => {
+      if (this.gamepadIndex === null) {
+        this.gamepadIndex = e.gamepad.index;
+        this.gamepadId = e.gamepad.id;
+        this.connected = true;
+      }
+    });
+
+    window.addEventListener('gamepaddisconnected', (e) => {
+      if (this.gamepadIndex === e.gamepad.index) {
+        this.gamepadIndex = null;
+        this.gamepadId = '';
+        this.connected = false;
+        this._prevButtons.fill(false);
+      }
+    });
+  }
+
+  _getGamepad() {
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    if (!pads) return null;
+
+    if (this.gamepadIndex !== null && pads[this.gamepadIndex]) {
+      this.connected = true;
+      this.gamepadId = pads[this.gamepadIndex].id || 'Controller';
+      return pads[this.gamepadIndex];
+    }
+
+    // Auto-discover any connected standard gamepad (or first with >=4 axes)
+    for (let i = 0; i < pads.length; i++) {
+      const p = pads[i];
+      if (!p) continue;
+      if (p.mapping === 'standard' || (p.axes && p.axes.length >= 4 && p.buttons && p.buttons.length >= 10)) {
+        this.gamepadIndex = p.index;
+        this.gamepadId = p.id || 'Controller';
+        this.connected = true;
+        return p;
+      }
+    }
+
+    this.connected = false;
+    return null;
+  }
+
+  _radialDeadzone(x, y, dz) {
+    const mag = Math.hypot(x, y);
+    if (mag <= dz) return { x: 0, y: 0, mag: 0 };
+    const norm = Math.min(1, (mag - dz) / (1 - dz));
+    return {
+      x: (x / mag) * norm,
+      y: (y / mag) * norm,
+      mag: norm,
+    };
+  }
+
+  _btnDown(gp, idx, threshold = 0.28) {
+    const b = gp.buttons[idx];
+    if (!b) return false;
+    return typeof b === 'number' ? b > threshold : (b.pressed || b.value > threshold);
+  }
+
+  /**
+   * Poll gamepad once per render frame. Returns normalized stick values,
+   * held combat buttons, and one-shot pressed events (jump, reload, switch, heal, pause, confirm).
+   */
+  poll() {
+    const gp = this._getGamepad();
+    if (!gp) {
+      return {
+        connected: false,
+        id: '',
+        hasInput: false,
+        moveForward: 0,
+        moveRight: 0,
+        lookX: 0,
+        lookY: 0,
+        lookMag: 0,
+        fire: false,
+        ads: false,
+        jump: false,
+        jumpPressed: false,
+        crouch: false,
+        reloadPressed: false,
+        switchPressed: false,
+        healPressed: false,
+        pausePressed: false,
+        confirmPressed: false,
+      };
+    }
+
+    const ls = this._radialDeadzone(gp.axes[0] || 0, gp.axes[1] || 0, this.deadzone);
+    const rs = this._radialDeadzone(gp.axes[2] || 0, gp.axes[3] || 0, this.deadzone);
+
+    // Standard Gamepad Mapping (XInput / GameSir / Xbox / PS)
+    const aDown = this._btnDown(gp, 0);          // A: Jump / Confirm
+    const bDown = this._btnDown(gp, 1);          // B: Crouch / Slide
+    const xDown = this._btnDown(gp, 2);          // X: Reload
+    const yDown = this._btnDown(gp, 3);          // Y: Switch Weapon
+    const lbDown = this._btnDown(gp, 4);         // LB: Shield Cell
+    const ltDown = this._btnDown(gp, 6, 0.2);    // LT: ADS
+    const rtDown = this._btnDown(gp, 7, 0.2);    // RT: Fire
+    const startDown = this._btnDown(gp, 9);      // Start/Menu: Pause
+    const r3Down = this._btnDown(gp, 11);        // R3: Crouch / Slide (Button Puncher!)
+    const dpadUpDown = this._btnDown(gp, 12);    // D-Pad Up: Shield Cell
+
+    const pressed = (idx, curr) => {
+      const was = this._prevButtons[idx];
+      this._prevButtons[idx] = curr;
+      return curr && !was;
+    };
+
+    const aPressed = pressed(0, aDown);
+    const xPressed = pressed(2, xDown);
+    const yPressed = pressed(3, yDown);
+    const lbPressed = pressed(4, lbDown);
+    const startPressed = pressed(9, startDown);
+    const dpadUpPressed = pressed(12, dpadUpDown);
+
+    const hasInput =
+      ls.mag > 0.01 ||
+      rs.mag > 0.01 ||
+      aDown || bDown || xDown || yDown || lbDown || ltDown || rtDown || startDown || r3Down || dpadUpDown;
+
+    const now = performance.now() * 0.001;
+    if (hasInput) {
+      this._lastActiveTime = now;
+    }
+    this.activeRecently = (now - this._lastActiveTime) < 4.0;
+
+    return {
+      connected: true,
+      id: this.gamepadId,
+      hasInput,
+      moveForward: -ls.y, // Stick up = -1 => forward +1
+      moveRight: ls.x,
+      lookX: rs.x,
+      lookY: rs.y,
+      lookMag: rs.mag,
+      fire: rtDown,
+      ads: ltDown,
+      jump: aDown,
+      jumpPressed: aPressed,
+      crouch: bDown || r3Down,
+      reloadPressed: xPressed,
+      switchPressed: yPressed,
+      healPressed: lbPressed || dpadUpPressed,
+      pausePressed: startPressed,
+      confirmPressed: aPressed,
+    };
+  }
+
+  /**
+   * Apply Right-Stick Apex Classic look curve + optional PC-style Aim Assist
+   * (crosshair slowdown + subtle rotational tracking when moving sticks).
+   */
+  applyLook(state, currentYaw, currentPitch, dt, player, opponent, arena) {
+    let yaw = currentYaw;
+    let pitch = currentPitch;
+
+    // Optional Apex-style Aim Assist (only in active play with LOS)
+    let slowdownMult = 1.0;
+    let assistYawDelta = 0;
+    let assistPitchDelta = 0;
+
+    if (this.aimAssist && opponent && opponent.alive && player && player.alive && arena) {
+      const pEye = getEyePosition(player);
+      const oChest = {
+        x: opponent.pos.x,
+        y: opponent.pos.y + opponent.currentHeight * 0.64,
+        z: opponent.pos.z,
+      };
+      const dx = oChest.x - pEye.x;
+      const dy = oChest.y - pEye.y;
+      const dz = oChest.z - pEye.z;
+      const horiz = Math.hypot(dx, dz) || 0.01;
+
+      if (horiz < 28 && hasLineOfSight(arena, pEye, oChest)) {
+        const targetYaw = Math.atan2(-dx, -dz);
+        const targetPitch = Math.atan2(dy, horiz);
+        const yawErr = wrapAngle(targetYaw - yaw);
+        const pitchErr = targetPitch - pitch;
+        const angErrDeg = (Math.hypot(yawErr, pitchErr) * 180) / Math.PI;
+
+        // 1. Aim slowdown cone (5.8 degrees)
+        if (angErrDeg < 5.8) {
+          const factor = 1 - angErrDeg / 5.8;
+          slowdownMult = 1 - factor * (0.36 + player.adsBlend * 0.14);
+        }
+
+        // 2. Subtle rotational assist (Apex PC ~0.35 strength, requires stick engagement)
+        const stickEngaged = Math.hypot(state.moveForward, state.moveRight) > 0.15 || state.lookMag > 0.05;
+        if (stickEngaged && angErrDeg < 4.6) {
+          const cone = 1 - angErrDeg / 4.6;
+          const pullRate = (3.4 + player.adsBlend * 1.4) * cone * dt;
+          assistYawDelta = yawErr * Math.min(0.28, pullRate);
+          assistPitchDelta = pitchErr * Math.min(0.22, pullRate * 0.75);
+        }
+      }
+    }
+
+    // Apply Apex Classic response curve to right stick
+    if (state.lookMag > 0.001) {
+      const curvedMag = Math.pow(state.lookMag, 1.85);
+      // Outer-threshold extra yaw boost for snappy 180° turns
+      const extraTurn = state.lookMag > 0.90 ? 1 + ((state.lookMag - 0.90) / 0.10) * 0.48 : 1.0;
+      const adsMult = 1 - (player?.adsBlend || 0) * 0.45;
+
+      const scaleX = (state.lookX / state.lookMag) * curvedMag;
+      const scaleY = (state.lookY / state.lookMag) * curvedMag;
+
+      const baseYawRate = 4.4 * this.sensitivity * adsMult * slowdownMult * extraTurn;
+      const basePitchRate = 3.1 * this.sensitivity * adsMult * slowdownMult;
+
+      yaw = wrapAngle(yaw - scaleX * baseYawRate * dt);
+      pitch = Math.max(-1.46, Math.min(1.46, pitch - scaleY * basePitchRate * dt));
+    }
+
+    yaw = wrapAngle(yaw + assistYawDelta);
+    pitch = Math.max(-1.46, Math.min(1.46, pitch + assistPitchDelta));
+
+    return { yaw, pitch };
+  }
+}

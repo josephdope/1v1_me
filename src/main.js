@@ -8,6 +8,7 @@ import { ArenaRenderer } from './render/renderer.js';
 import { SoundEngine } from './audio/sfx.js';
 import { HUDController } from './ui/hud.js';
 import { P2PClient } from './net/p2p.js';
+import { GamepadManager } from './input/gamepad.js';
 
 /**
  * ECHO 1v1 — Main Application, Fixed-Timestep Simulation Loop,
@@ -75,6 +76,24 @@ class Echo1v1Game {
     this.lookYaw = this.arena.spawns.player.yaw;
     this.lookPitch = 0;
     this.sensitivity = 1.0;
+
+    // Gamepad / Controller support (GameSir, Xbox, PlayStation)
+    this.gamepad = new GamepadManager();
+    this.gpState = null;
+    this.usingController = false;
+    try {
+      const savedGpSens = parseFloat(localStorage.getItem('echo_1v1_gp_sens'));
+      if (!Number.isNaN(savedGpSens)) this.gamepad.sensitivity = savedGpSens;
+      const savedAA = localStorage.getItem('echo_1v1_gp_aa');
+      if (savedAA !== null) this.gamepad.aimAssist = savedAA === '1';
+    } catch {}
+    if (this.hud.el.gpSensSlider) {
+      this.hud.el.gpSensSlider.value = String(this.gamepad.sensitivity);
+      this.hud.el.gpSensVal.textContent = this.gamepad.sensitivity.toFixed(2);
+    }
+    if (this.hud.el.gpAimAssist) {
+      this.hud.el.gpAimAssist.checked = this.gamepad.aimAssist;
+    }
 
     this.accum = 0;
     this.lastTime = performance.now();
@@ -413,6 +432,7 @@ class Echo1v1Game {
     // Mouse look & fire/ADS
     window.addEventListener('mousemove', (e) => {
       if (document.pointerLockElement !== this.canvas) return;
+      this.usingController = false;
       const sensScale = 0.0021 * this.sensitivity;
       const adsScale = 1 - this.player.adsBlend * 0.35;
       this.lookYaw = wrapAngle(this.lookYaw - e.movementX * sensScale * adsScale);
@@ -527,6 +547,17 @@ class Echo1v1Game {
       this.hud.el.sensVal.textContent = this.sensitivity.toFixed(2);
     });
 
+    this.hud.el.gpSensSlider?.addEventListener('input', (e) => {
+      this.gamepad.sensitivity = parseFloat(e.target.value);
+      this.hud.el.gpSensVal.textContent = this.gamepad.sensitivity.toFixed(2);
+      try { localStorage.setItem('echo_1v1_gp_sens', String(this.gamepad.sensitivity)); } catch {}
+    });
+
+    this.hud.el.gpAimAssist?.addEventListener('change', (e) => {
+      this.gamepad.aimAssist = Boolean(e.target.checked);
+      try { localStorage.setItem('echo_1v1_gp_aa', this.gamepad.aimAssist ? '1' : '0'); } catch {}
+    });
+
     this.hud.el.fovSlider.addEventListener('input', (e) => {
       const fov = parseInt(e.target.value, 10);
       this.hud.el.fovVal.textContent = `${fov}°`;
@@ -542,7 +573,10 @@ class Echo1v1Game {
 
   _requestLock() {
     if (this.canvas.requestPointerLock) {
-      this.canvas.requestPointerLock();
+      try {
+        const res = this.canvas.requestPointerLock();
+        if (res && typeof res.catch === 'function') res.catch(() => {});
+      } catch {}
     }
   }
 
@@ -578,17 +612,22 @@ class Echo1v1Game {
 
   _sampleHumanInput() {
     const inp = createEmptyInput();
-    inp.moveForward = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
-    inp.moveRight = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
+    const kbForward = (this.keys.has('KeyW') ? 1 : 0) - (this.keys.has('KeyS') ? 1 : 0);
+    const kbRight = (this.keys.has('KeyD') ? 1 : 0) - (this.keys.has('KeyA') ? 1 : 0);
+    const gp = this.gpState;
+    const gpMoving = gp && gp.connected && Math.hypot(gp.moveForward, gp.moveRight) > 0.05;
+
+    inp.moveForward = gpMoving ? gp.moveForward : kbForward;
+    inp.moveRight = gpMoving ? gp.moveRight : kbRight;
     inp.yaw = this.lookYaw;
     inp.pitch = this.lookPitch;
-    inp.jump = this.keys.has('Space');
+    inp.jump = this.keys.has('Space') || Boolean(gp && gp.jump);
     inp.jumpPressed = this.pendingJumpPress;
-    inp.crouch = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight');
-    // Auto-sprint while moving forward so Shift + Space smoothly triggers Slide-Jump
+    inp.crouch = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || Boolean(gp && gp.crouch);
+    // Auto-sprint while moving forward so Shift+Space or (B/R3)+A triggers Slide-Jump
     inp.sprint = inp.moveForward > 0.35;
-    inp.fire = this.mouseButtons.has(0);
-    inp.ads = this.mouseButtons.has(2);
+    inp.fire = this.mouseButtons.has(0) || Boolean(gp && gp.fire);
+    inp.ads = this.mouseButtons.has(2) || Boolean(gp && gp.ads);
     inp.reload = this.pendingReload;
     inp.heal = this.pendingHeal;
     inp.weaponSlot = this.pendingWeaponSlot;
@@ -786,10 +825,85 @@ class Echo1v1Game {
     }
   }
 
+  _pollGamepadFrame(frameDt) {
+    const gp = this.gamepad.poll();
+    this.gpState = gp;
+    this.hud.updateGamepadStatus(gp.connected, gp.id);
+    if (!gp.connected) return;
+
+    if (gp.hasInput) {
+      this.usingController = true;
+      this.sfx.unlock();
+    }
+
+    // Start / Menu button toggles Pause cleanly
+    if (gp.pausePressed) {
+      if (this.phase === 'playing' || this.phase === 'countdown' || this.phase === 'waiting_pvp') {
+        if (this.phase === 'waiting_pvp') {
+          this.pvp.myReady = false;
+          this.p2p.send({ t: 'ready', v: false });
+          this.hud.setCountdown('');
+        }
+        if (document.pointerLockElement === this.canvas) {
+          document.exitPointerLock?.();
+        }
+        this.phase = 'menu';
+        this.hud.showMenu(this.profile, this.hasActiveRound, this.pvp);
+        return;
+      } else if (this.phase === 'menu' && this.hasActiveRound && this.player.alive && this.bot.alive) {
+        this.resumeRound();
+        return;
+      }
+    }
+
+    // A button confirms on Menu or Post-Round screen
+    if (gp.confirmPressed) {
+      if (this.phase === 'menu') {
+        if (this.mode === 'pvp' && this.pvp.connected) {
+          if (this.hasActiveRound && this.player.alive && this.bot.alive) this.resumeRound();
+          else this._readyUpPvp();
+        } else if (this.hasActiveRound && this.player.alive && this.bot.alive) {
+          this.resumeRound();
+        } else {
+          this.startNewRound();
+        }
+        return;
+      }
+      if (this.phase === 'round_over') {
+        if (this.mode === 'pvp') this._readyUpPvp();
+        else this.startNewRound();
+        return;
+      }
+    }
+
+    // Active gameplay / countdown controller look & one-shot button latches
+    if (this.phase === 'playing' || this.phase === 'countdown' || this.phase === 'waiting_pvp') {
+      if (this.usingController) {
+        const res = this.gamepad.applyLook(
+          gp,
+          this.lookYaw,
+          this.lookPitch,
+          frameDt,
+          this.player,
+          this.bot,
+          this.phase === 'playing' ? this.arena : null
+        );
+        this.lookYaw = res.yaw;
+        this.lookPitch = res.pitch;
+      }
+      if (gp.jumpPressed) this.pendingJumpPress = true;
+      if (gp.reloadPressed) this.pendingReload = true;
+      if (gp.healPressed) this.pendingHeal = true;
+      if (gp.switchPressed) this.pendingWeaponSlot = this.player.weaponId === 'v99' ? 2 : 1;
+    }
+  }
+
   _loop(now) {
     requestAnimationFrame((t) => this._loop(t));
     const frameDt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
+
+    this._pollGamepadFrame(frameDt);
 
     if (this.phase === 'playing' || this.phase === 'countdown' || this.phase === 'waiting_pvp') {
       this.accum += frameDt;
