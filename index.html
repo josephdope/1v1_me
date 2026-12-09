@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209d" />
+  <link rel="stylesheet" href="./styles.css?v=20261209e" />
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
@@ -113,8 +113,8 @@
     <!-- Bottom-Right Weapon & Ammo -->
     <div id="weapon-panel">
       <div class="weapon-slots">
-        <div id="slot-v99" class="w-slot active"><span>1</span> V-99 SMG</div>
-        <div id="slot-m301" class="w-slot"><span>2</span> M-301 AR</div>
+        <div id="slot-1" class="w-slot active"><span>1</span> V-99</div>
+        <div id="slot-2" class="w-slot"><span>2</span> M-301</div>
       </div>
       <div class="ammo-readout">
         <span id="ammo-curr">27</span><span class="ammo-sep">/</span><span id="ammo-max">27</span>
@@ -147,6 +147,29 @@
             <li><kbd>R</kbd> Reload · <kbd>Q</kbd> or <kbd>4</kbd> Shield Cell (+25)</li>
             <li class="ctrl-note"><strong>Controller (GameSir/Xbox):</strong> <kbd>RT/LT</kbd> Fire/ADS · <kbd>A</kbd> Jump · <kbd>B/R3</kbd> Slide · <kbd>X/Y</kbd> Reload/Swap · <kbd>LB/↑</kbd> Cell · <kbd>Start</kbd> Menu</li>
           </ul>
+          <div class="loadout-box">
+            <h3>Weapon Loadout</h3>
+            <div class="loadout-grid">
+              <label class="select-row">
+                <span>Primary [1]</span>
+                <select id="loadout-1">
+                  <option value="v99" selected>V-99 SMG (R-99)</option>
+                  <option value="m301">M-301 Carbine (R-301)</option>
+                  <option value="flatline">VK-47 Flatline (Heavy AR)</option>
+                  <option value="prowler">Prowler PDW (5-Burst SMG)</option>
+                </select>
+              </label>
+              <label class="select-row">
+                <span>Secondary [2]</span>
+                <select id="loadout-2">
+                  <option value="v99">V-99 SMG (R-99)</option>
+                  <option value="m301" selected>M-301 Carbine (R-301)</option>
+                  <option value="flatline">VK-47 Flatline (Heavy AR)</option>
+                  <option value="prowler">Prowler PDW (5-Burst SMG)</option>
+                </select>
+              </label>
+            </div>
+          </div>
         </div>
 
         <div class="settings-box">
@@ -290,7 +313,7 @@
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209d"></script>
-  <script type="module" src="./src/main.js?v=20261209d"></script>
+  <script src="./vendor/peerjs.min.js?v=20261209e"></script>
+  <script type="module" src="./src/main.js?v=20261209e"></script>
 </body>
 </html>

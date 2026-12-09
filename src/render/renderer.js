@@ -35,7 +35,9 @@ export class ArenaRenderer {
     this.scene.add(this.camera);
 
     this._setupLighting();
-    this._buildArenaMeshes(arena);
+    this.arenaGroup = new THREE.Group();
+    this.scene.add(this.arenaGroup);
+    this.loadArena(arena);
     this._buildCombatantMeshes();
     this._buildViewModel();
     this._buildFxPools();
@@ -139,24 +141,68 @@ export class ArenaRenderer {
     return tex;
   }
 
+  loadArena(arena) {
+    this.arena = arena;
+    // Dispose old arena geometries, materials, and canvas textures cleanly
+    const disposedMats = new Set();
+    const disposedTex = new Set();
+    this.arenaGroup.traverse((obj) => {
+      if (obj.geometry) obj.geometry.dispose();
+      if (obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          if (m.map && !disposedTex.has(m.map)) {
+            disposedTex.add(m.map);
+            m.map.dispose();
+          }
+          if (!disposedMats.has(m)) {
+            disposedMats.add(m);
+            m.dispose();
+          }
+        }
+      }
+    });
+    while (this.arenaGroup.children.length > 0) {
+      this.arenaGroup.remove(this.arenaGroup.children[0]);
+    }
+
+    const theme = arena.theme;
+    if (theme) {
+      this.scene.background.setHex(theme.sky);
+      this.scene.fog.color.setHex(theme.fog);
+    }
+    this._buildArenaMeshes(arena);
+  }
+
   _buildArenaMeshes(arena) {
+    const th = arena.theme || {
+      floorBase: '#1c2433', floorLine: '#2d3b52',
+      wallBase: '#182130', wallLine: '#2a3952', wallAccent: '#ff5a36',
+      pillar: ['#2a3548', '#425573', '#38bdf8'],
+      cover: ['#2e3848', '#46546b', '#f59e0b'],
+      crate: ['#364152', '#52627a', '#ff5a36'],
+      bounce: ['#1f3247', '#38bdf8', '#38bdf8'],
+      deck: ['#252f40', '#3d4f6b', '#fbbf24'],
+      ramp: ['#2b3648', '#4b5f7d', '#fbbf24'],
+    };
+
     // Lightweight MeshLambertMaterial for fast static arena shading
-    const floorTex = this._makeGridTexture('#1c2433', '#2d3b52', null, 18);
+    const floorTex = this._makeGridTexture(th.floorBase, th.floorLine, null, 18);
     const floorMat = new THREE.MeshLambertMaterial({ map: floorTex });
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(arena.halfW * 2, arena.halfD * 2), floorMat);
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
-    this.scene.add(floor);
+    this.arenaGroup.add(floor);
 
     // Center duel line stripe
-    const lineMat = new THREE.MeshBasicMaterial({ color: 0xff5a36, transparent: true, opacity: 0.4 });
+    const lineMat = new THREE.MeshBasicMaterial({ color: th.wallAccent, transparent: true, opacity: 0.42 });
     const midLine = new THREE.Mesh(new THREE.PlaneGeometry(arena.halfW * 2, 0.14), lineMat);
     midLine.rotation.x = -Math.PI / 2;
     midLine.position.y = 0.01;
-    this.scene.add(midLine);
+    this.arenaGroup.add(midLine);
 
     // Outer perimeter walls
-    const wallTex = this._makeGridTexture('#182130', '#2a3952', '#ff5a36', 6);
+    const wallTex = this._makeGridTexture(th.wallBase, th.wallLine, th.wallAccent, 6);
     const wallMat = new THREE.MeshLambertMaterial({ map: wallTex });
     const walls = [
       { w: arena.halfW * 2, h: arena.wallH, d: 0.6, x: 0, y: arena.wallH / 2, z: -arena.halfD - 0.3 },
@@ -168,16 +214,16 @@ export class ArenaRenderer {
       const m = new THREE.Mesh(new THREE.BoxGeometry(w.w, w.h, w.d), wallMat);
       m.position.set(w.x, w.y, w.z);
       m.receiveShadow = true;
-      this.scene.add(m);
+      this.arenaGroup.add(m);
     }
 
     // Style-coded cover materials (Lambert for high FPS)
     const mats = {
-      pillar: new THREE.MeshLambertMaterial({ map: this._makeGridTexture('#2a3548', '#425573', '#38bdf8', 1) }),
-      cover: new THREE.MeshLambertMaterial({ map: this._makeGridTexture('#2e3848', '#46546b', '#f59e0b', 1) }),
-      crate: new THREE.MeshLambertMaterial({ map: this._makeGridTexture('#364152', '#52627a', '#ff5a36', 1) }),
-      bounce: new THREE.MeshLambertMaterial({ map: this._makeGridTexture('#1f3247', '#38bdf8', '#38bdf8', 2) }),
-      deck: new THREE.MeshLambertMaterial({ map: this._makeGridTexture('#252f40', '#3d4f6b', '#fbbf24', 2) }),
+      pillar: new THREE.MeshLambertMaterial({ map: this._makeGridTexture(...th.pillar, 1) }),
+      cover: new THREE.MeshLambertMaterial({ map: this._makeGridTexture(...th.cover, 1) }),
+      crate: new THREE.MeshLambertMaterial({ map: this._makeGridTexture(...th.crate, 1) }),
+      bounce: new THREE.MeshLambertMaterial({ map: this._makeGridTexture(...th.bounce, 2) }),
+      deck: new THREE.MeshLambertMaterial({ map: this._makeGridTexture(...th.deck, 2) }),
     };
 
     for (const b of arena.boxes) {
@@ -188,11 +234,11 @@ export class ArenaRenderer {
       mesh.position.set((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2, (b.minZ + b.maxZ) / 2);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      this.scene.add(mesh);
+      this.arenaGroup.add(mesh);
     }
 
     // Ramps
-    const rampTex = this._makeGridTexture('#2b3648', '#4b5f7d', '#fbbf24', 2);
+    const rampTex = this._makeGridTexture(...th.ramp, 2);
     const rampMat = new THREE.MeshLambertMaterial({ map: rampTex });
 
     for (const r of arena.ramps) {
@@ -227,7 +273,7 @@ export class ArenaRenderer {
       const mesh = new THREE.Mesh(geom, rampMat);
       mesh.castShadow = true;
       mesh.receiveShadow = true;
-      this.scene.add(mesh);
+      this.arenaGroup.add(mesh);
     }
   }
 
@@ -600,13 +646,18 @@ export class ArenaRenderer {
       this.camera.updateProjectionMatrix();
     }
 
-    // 2. Update First-Person Viewmodel
+    // 2. Update First-Person Viewmodel (adapts shape & accent per weapon!)
     this.vmRoot.visible = player.alive;
     if (player.alive) {
-      const isCarbine = player.weaponId === 'm301';
-      this.vmBarrel.scale.y = isCarbine ? 1.55 : 0.9;
-      this.vmBarrel.position.z = isCarbine ? -0.39 : -0.29;
-      this.vmAccentMat.color.setHex(isCarbine ? 0x38bdf8 : 0xff8c38);
+      const bScale = weapon.barrelScale || 1.0;
+      this.vmBarrel.scale.y = bScale;
+      this.vmBarrel.position.z = -0.22 - bScale * 0.11;
+      this.vmReceiver.scale.set(
+        player.weaponId === 'flatline' ? 1.2 : (player.weaponId === 'prowler' ? 1.12 : 1.0),
+        player.weaponId === 'prowler' ? 1.15 : 1.0,
+        player.weaponId === 'prowler' ? 0.85 : 1.0
+      );
+      this.vmAccentMat.color.setHex(weapon.accentColor || 0xff8c38);
 
       if (player.grounded && speed > 0.8 && !player.sliding) {
         this.bobPhase += dt * (speed * 1.45);

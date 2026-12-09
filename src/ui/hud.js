@@ -36,8 +36,8 @@ export class HUDController {
       playerHpBar: document.getElementById('player-hp-bar'),
       playerShieldNum: document.getElementById('player-shield-num'),
       playerHpNum: document.getElementById('player-hp-num'),
-      slotV99: document.getElementById('slot-v99'),
-      slotM301: document.getElementById('slot-m301'),
+      slot1: document.getElementById('slot-1'),
+      slot2: document.getElementById('slot-2'),
       ammoCurr: document.getElementById('ammo-curr'),
       ammoMax: document.getElementById('ammo-max'),
       damageLayer: document.getElementById('damage-layer'),
@@ -68,6 +68,8 @@ export class HUDController {
       fovVal: document.getElementById('fov-val'),
       crouchModeSelect: document.getElementById('crouch-mode-select'),
       qualitySelect: document.getElementById('quality-select'),
+      loadout1: document.getElementById('loadout-1'),
+      loadout2: document.getElementById('loadout-2'),
 
       // PvP Controls
       pvpStatus: document.getElementById('pvp-status'),
@@ -271,7 +273,7 @@ export class HUDController {
     setTimeout(() => node.remove(), 660);
   }
 
-  update(player, enemiesOrBot, profile, roundNumber, botIntent, dt, pvpInfo = null, teammate = null) {
+  update(player, enemiesOrBot, profile, roundNumber, botIntent, dt, pvpInfo = null, teammate = null, arenaName = 'FIRING RANGE') {
     // Hitmarker & vignette fade
     if (this.hitmarkerTimer > 0) {
       this.hitmarkerTimer -= dt;
@@ -297,7 +299,7 @@ export class HUDController {
       this._setText('oppStripLbl', this.el.oppStripLabel, bot1?.alive ? b1Name : `${b1Name} · DOWN`);
       this._setText('opp2StripLbl', this.el.opp2StripLabel, bot2?.alive ? b2Name : `${b2Name} · DOWN`);
       this._setToggle('bot2Hidden', this.el.bot2Strip, 'hidden', false);
-      this._setText('roundTitle', this.el.roundTitle, `CO-OP ROUND ${pvpInfo.round}`);
+      this._setText('roundTitle', this.el.roundTitle, `CO-OP R${pvpInfo.round} · ${arenaName}`);
       this._setText('botGen', this.el.botGenPill, `2v2 CO-OP · ${pvpInfo.roomCode}`);
       this._setText('botIntent', this.el.botIntentPill, pvpInfo.statusText);
     } else if (pvpInfo && pvpInfo.active) {
@@ -309,7 +311,7 @@ export class HUDController {
       this._setText('oppLbl', this.el.oppScoreLabel, friendLbl);
       this._setText('oppStripLbl', this.el.oppStripLabel, friendLbl);
       this._setToggle('bot2Hidden', this.el.bot2Strip, 'hidden', true);
-      this._setText('roundTitle', this.el.roundTitle, `DUEL ROUND ${pvpInfo.round}`);
+      this._setText('roundTitle', this.el.roundTitle, `DUEL R${pvpInfo.round} · ${arenaName}`);
       this._setText('botGen', this.el.botGenPill, `LIVE 1v1 · ${pvpInfo.roomCode}`);
       this._setText('botIntent', this.el.botIntentPill, pvpInfo.statusText);
     } else {
@@ -319,7 +321,7 @@ export class HUDController {
       this._setText('oppLbl', this.el.oppScoreLabel, 'ECHO');
       this._setText('oppStripLbl', this.el.oppStripLabel, 'ECHO BOT');
       this._setToggle('bot2Hidden', this.el.bot2Strip, 'hidden', true);
-      this._setText('roundTitle', this.el.roundTitle, `ROUND ${roundNumber}`);
+      this._setText('roundTitle', this.el.roundTitle, `ROUND ${roundNumber} · ${arenaName}`);
       const genLabel = profile.generation === 1 ? 'GEN 1 BASELINE' : `GEN ${profile.generation} ADAPTED`;
       this._setText('botGen', this.el.botGenPill, `ECHO BOT · ${genLabel}`);
       this._setText('botIntent', this.el.botIntentPill, `STATE: ${botIntent}`);
@@ -352,10 +354,22 @@ export class HUDController {
     this._setText('pShieldNum', this.el.playerShieldNum, String(Math.ceil(player.shield)));
     this._setText('pHpNum', this.el.playerHpNum, String(Math.ceil(player.hp)));
 
-    // Weapon & Ammo
-    const w = WEAPONS[player.weaponId];
-    this._setToggle('slotV99', this.el.slotV99, 'active', player.weaponId === 'v99');
-    this._setToggle('slotM301', this.el.slotM301, 'active', player.weaponId === 'm301');
+    // Weapon & Ammo (reflects player's chosen 2-gun loadout)
+    const w = WEAPONS[player.weaponId] || WEAPONS.v99;
+    const w1 = WEAPONS[player.loadout?.[0]] || WEAPONS.v99;
+    const w2 = WEAPONS[player.loadout?.[1]] || WEAPONS.m301;
+    this._setToggle('slot1Act', this.el.slot1, 'active', player.activeSlot === 0);
+    this._setToggle('slot2Act', this.el.slot2, 'active', player.activeSlot === 1);
+    const s1Key = `1 ${w1.shortName}`;
+    if (this._cache.slot1Txt !== s1Key) {
+      this._cache.slot1Txt = s1Key;
+      this.el.slot1.innerHTML = `<span>1</span> ${w1.shortName}`;
+    }
+    const s2Key = `2 ${w2.shortName}`;
+    if (this._cache.slot2Txt !== s2Key) {
+      this._cache.slot2Txt = s2Key;
+      this.el.slot2.innerHTML = `<span>2</span> ${w2.shortName}`;
+    }
     this._setText('ammoCurr', this.el.ammoCurr, String(player.ammo[player.weaponId]));
     this._setText('ammoMax', this.el.ammoMax, String(w.magSize));
 

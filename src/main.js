@@ -1,5 +1,5 @@
 import { FIXED_DT, WEAPONS } from './sim/constants.js';
-import { createArena, hasLineOfSight } from './sim/arena.js';
+import { createArena, hasLineOfSight, pickNextMapId } from './sim/arena.js';
 import { createEmptyInput, createFighter, getEyePosition, resetFighter, stepFighter, wrapAngle } from './sim/fighter.js';
 import { RoundTelemetry } from './ai/telemetry.js';
 import { createBaselineProfile, loadProfile, resetProfileStorage, updateProfileFromRound } from './ai/profile.js';
@@ -18,13 +18,23 @@ const PROTO_VER = 3;
  */
 class Echo1v1Game {
   constructor() {
-    this.arena = createArena();
+    this.currentMapId = 'firing_range';
+    this.arena = createArena(this.currentMapId);
     this.profile = loadProfile();
     this.friendProfile = createBaselineProfile();
     this.roundNumber = this.profile.roundsLearned + 1;
 
+    // Player's customizable 2-weapon loadout (saved in localStorage)
+    this.loadout = ['v99', 'm301'];
+    try {
+      const saved = JSON.parse(localStorage.getItem('echo_1v1_loadout') || 'null');
+      if (Array.isArray(saved) && WEAPONS[saved[0]] && WEAPONS[saved[1]]) {
+        this.loadout = [saved[0], saved[1]];
+      }
+    } catch {}
+
     // Fighters
-    this.player = createFighter('player', this.arena.spawns.player);
+    this.player = createFighter('player', this.arena.spawns.player, this.loadout);
     this.bot = createFighter('bot', this.arena.spawns.bot);
     this.teammate = createFighter('teammate', this.arena.spawns.coopSouth[1]);
     this.teammate.isRemote = true;
@@ -49,6 +59,8 @@ class Echo1v1Game {
     if (this.hud.el.qualitySelect) {
       this.hud.el.qualitySelect.value = this.renderer.quality;
     }
+    if (this.hud.el.loadout1) this.hud.el.loadout1.value = this.loadout[0];
+    if (this.hud.el.loadout2) this.hud.el.loadout2.value = this.loadout[1];
 
     // Mode: 'bot' (solo) | 'pvp' (1v1 vs friend) | 'coop' (2v2 with friend vs Echo Bots)
     this.mode = 'bot';
@@ -399,6 +411,7 @@ class Echo1v1Game {
     }
 
     if (msg.t === 'round_start') {
+      if (msg.mapId) this._switchMap(msg.mapId);
       if (msg.mode === 'coop') {
         this.pvp.onlineMode = 'coop';
         this.mode = 'coop';
@@ -611,13 +624,32 @@ class Echo1v1Game {
     }
   }
 
+  _switchMap(mapId) {
+    if (!mapId || mapId === this.currentMapId) return;
+    this.currentMapId = mapId;
+    this.arena = createArena(mapId);
+    this.renderer.loadArena(this.arena);
+  }
+
+  _applyLoadoutChange() {
+    this.player.loadout = [this.loadout[0], this.loadout[1]];
+    this.player.weaponId = this.player.loadout[this.player.activeSlot] || this.loadout[0];
+    this.player.reloadTimer = 0;
+    this.player.burstRemaining = 0;
+    this.player.shotsInBurst = 0;
+    try { localStorage.setItem('echo_1v1_loadout', JSON.stringify(this.loadout)); } catch {}
+  }
+
   _hostStartOnlineRound() {
     const hostSide = (this.pvp.round % 2 === 1) ? 'south' : 'north';
+    const nextMap = pickNextMapId(this.currentMapId);
+    this._switchMap(nextMap);
     this.p2p.send({
       t: 'round_start',
       mode: this.pvp.onlineMode,
       round: this.pvp.round,
       hostSide,
+      mapId: nextMap,
     });
     if (this.pvp.onlineMode === 'coop') {
       this._beginCoopRound(this.pvp.round, hostSide);
@@ -646,7 +678,7 @@ class Echo1v1Game {
     const mySpawn = mySide === 'south' ? this.arena.spawns.player : this.arena.spawns.bot;
     const oppSpawn = mySide === 'south' ? this.arena.spawns.bot : this.arena.spawns.player;
 
-    resetFighter(this.player, mySpawn, this.player.weaponId);
+    resetFighter(this.player, mySpawn, this.loadout);
     resetFighter(this.bot, oppSpawn, 'v99');
     this.bot.isRemote = true;
     this.telemetry.reset();
@@ -674,7 +706,7 @@ class Echo1v1Game {
     const mySpawn = this.pvp.role === 'host' ? humanSpawns[0] : humanSpawns[1];
     const tmSpawn = this.pvp.role === 'host' ? humanSpawns[1] : humanSpawns[0];
 
-    resetFighter(this.player, mySpawn, this.player.weaponId);
+    resetFighter(this.player, mySpawn, this.loadout);
     resetFighter(this.teammate, tmSpawn, 'v99');
     this.teammate.isRemote = true;
 
@@ -882,7 +914,7 @@ class Echo1v1Game {
 
     window.addEventListener('wheel', () => {
       if (document.pointerLockElement !== this.canvas) return;
-      this.pendingWeaponSlot = this.player.weaponId === 'v99' ? 2 : 1;
+      this.pendingWeaponSlot = this.player.activeSlot === 0 ? 2 : 1;
     }, { passive: true });
 
     // Primary Play / Resume button
@@ -1031,6 +1063,20 @@ class Echo1v1Game {
       this.renderer.setQuality(preset);
       try { localStorage.setItem('echo_1v1_quality', preset); } catch {}
     });
+
+    this.hud.el.loadout1?.addEventListener('change', (e) => {
+      if (WEAPONS[e.target.value]) {
+        this.loadout[0] = e.target.value;
+        this._applyLoadoutChange();
+      }
+    });
+
+    this.hud.el.loadout2?.addEventListener('change', (e) => {
+      if (WEAPONS[e.target.value]) {
+        this.loadout[1] = e.target.value;
+        this._applyLoadoutChange();
+      }
+    });
   }
 
   _requestLock() {
@@ -1045,7 +1091,9 @@ class Echo1v1Game {
   startNewRound() {
     this.mode = 'bot';
     this.hasActiveRound = true;
-    resetFighter(this.player, this.arena.spawns.player, this.player.weaponId);
+    // Randomly cycle to a fresh arena map every round
+    this._switchMap(pickNextMapId(this.currentMapId));
+    resetFighter(this.player, this.arena.spawns.player, this.loadout);
     resetFighter(this.bot, this.arena.spawns.bot, this.profile.preferredWeapon || 'v99');
     this.bot.isRemote = false;
     this.botBrain.setProfile(this.profile);
@@ -1489,7 +1537,7 @@ class Echo1v1Game {
       if (gp.crouchPressed) this.pendingCrouchPress = true;
       if (gp.reloadPressed) this.pendingReload = true;
       if (gp.healPressed) this.pendingHeal = true;
-      if (gp.switchPressed) this.pendingWeaponSlot = this.player.weaponId === 'v99' ? 2 : 1;
+      if (gp.switchPressed) this.pendingWeaponSlot = this.player.activeSlot === 0 ? 2 : 1;
     }
   }
 
@@ -1592,7 +1640,8 @@ class Echo1v1Game {
       intents[0],
       frameDt,
       onlineHudInfo,
-      teammateArg
+      teammateArg,
+      this.arena.name
     );
 
     // Update 3D-projected overhead health & shield bars (enemies only when visible; teammate always visible)

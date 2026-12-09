@@ -36,32 +36,39 @@ export class SoundEngine {
     const now = this.ctx.currentTime;
     const gainScale = isBot ? 0.16 : 0.28;
 
+    const profiles = {
+      v99: { type: 'triangle', startFreq: 225, endFreq: 52, filterFreq: 2500, dur: 0.068 },
+      m301: { type: 'sawtooth', startFreq: 160, endFreq: 46, filterFreq: 1700, dur: 0.075 },
+      flatline: { type: 'sawtooth', startFreq: 118, endFreq: 34, filterFreq: 1250, dur: 0.095 },
+      prowler: { type: 'square', startFreq: 195, endFreq: 58, filterFreq: 2150, dur: 0.055 },
+    };
+    const p = profiles[weaponId] || profiles.v99;
+
     // Punchy low-mid body
     const osc = this.ctx.createOscillator();
     const oscGain = this.ctx.createGain();
-    osc.type = weaponId === 'v99' ? 'triangle' : 'sawtooth';
-    const startFreq = weaponId === 'v99' ? 210 : 155;
-    osc.frequency.setValueAtTime(startFreq + Math.random() * 18, now);
-    osc.frequency.exponentialRampToValueAtTime(48, now + 0.065);
-    oscGain.gain.setValueAtTime(gainScale, now);
-    oscGain.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+    osc.type = p.type;
+    osc.frequency.setValueAtTime(p.startFreq + Math.random() * 16, now);
+    osc.frequency.exponentialRampToValueAtTime(p.endFreq, now + p.dur);
+    oscGain.gain.setValueAtTime(weaponId === 'flatline' ? gainScale * 1.15 : gainScale, now);
+    oscGain.gain.exponentialRampToValueAtTime(0.001, now + p.dur + 0.01);
     osc.connect(oscGain).connect(this.ctx.destination);
     osc.start(now);
-    osc.stop(now + 0.08);
+    osc.stop(now + p.dur + 0.015);
 
     // Crisp transient crack via filtered noise
     const noise = this.ctx.createBufferSource();
     noise.buffer = this.noiseBuffer;
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(weaponId === 'v99' ? 2400 : 1650, now);
-    filter.Q.value = 0.9;
+    filter.frequency.setValueAtTime(p.filterFreq, now);
+    filter.Q.value = weaponId === 'prowler' ? 1.25 : 0.9;
     const nGain = this.ctx.createGain();
     nGain.gain.setValueAtTime(gainScale * 0.9, now);
-    nGain.gain.exponentialRampToValueAtTime(0.001, now + 0.055);
+    nGain.gain.exponentialRampToValueAtTime(0.001, now + p.dur * 0.8);
     noise.connect(filter).connect(nGain).connect(this.ctx.destination);
     noise.start(now);
-    noise.stop(now + 0.06);
+    noise.stop(now + p.dur * 0.85);
   }
 
   playHit({ isHeadshot, hitShield, brokeShield }) {

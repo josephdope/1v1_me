@@ -43,8 +43,8 @@ export const HEALTH = {
 };
 
 export const ARENA = {
-  HALF_W: 18, // 36m wide (X)
-  HALF_D: 15, // 30m deep (Z)
+  HALF_W: 18,
+  HALF_D: 15,
   WALL_H: 7.0,
 };
 
@@ -53,28 +53,28 @@ export const WEAPONS = {
     id: 'v99',
     name: 'V-99 SMG',
     shortName: 'V-99',
-    slot: 1,
+    classLabel: 'SMG',
     damage: 12,
     headMult: 1.5,
     rpm: 960,
+    burstSize: 0, // Full-auto
+    burstDelay: 0,
     magSize: 27,
     reloadTime: 1.75,
-    hipSpreadDeg: 2.4,
+    hipSpreadDeg: 2.35,
     adsSpreadDeg: 0.28,
     adsMoveMult: 0.86, // Fast SMG strafe
     adsFovMult: 0.86,
     recoilScale: 1.28,
-    recoilHorizSmooth: 0.80, // Apex recoil smoothing flattens horizontal kick while tracking
-    recoilVertSmooth: 0.52,  // Apex recoil smoothing also reduces vertical climb while tracking
-    recoilJitterDeg: 0.16,   // Tiny organic per-shot randomness
+    recoilHorizSmooth: 0.80,
+    recoilVertSmooth: 0.52,
+    recoilJitterDeg: 0.16,
     cameraPunch: 1.15,
     tracerColor: 0xffb347,
+    accentColor: 0xff8c38,
+    barrelScale: 0.9,
     range: 60,
-    // Authentic R-99 inspired recoil pattern (yaw deg: +left / -right, pitch deg: +up)
-    // Phase 1 (1-7): Fast climb UP & slightly RIGHT
-    // Phase 2 (8-13): Sharp whip LEFT while climbing
-    // Phase 3 (14-20): Snap back RIGHT
-    // Phase 4 (21-27): Fast tight top-of-mag horizontal sway
+    // R-99 inspired: fast climb UP-RIGHT -> sharp whip LEFT -> snap RIGHT -> top sway
     pattern: [
       [-0.18, 1.15], [-0.26, 1.24], [-0.32, 1.28], [-0.22, 1.18], [-0.14, 1.08],
       [-0.10, 0.96], [0.18, 0.88], [0.58, 0.82], [0.76, 0.74], [0.68, 0.68],
@@ -88,15 +88,17 @@ export const WEAPONS = {
     id: 'm301',
     name: 'M-301 Carbine',
     shortName: 'M-301',
-    slot: 2,
+    classLabel: 'AR',
     damage: 14,
     headMult: 1.65,
     rpm: 720,
+    burstSize: 0,
+    burstDelay: 0,
     magSize: 28,
     reloadTime: 2.0,
     hipSpreadDeg: 3.1,
     adsSpreadDeg: 0.16,
-    adsMoveMult: 0.62, // Slower AR ADS strafe
+    adsMoveMult: 0.62,
     adsFovMult: 0.72,
     recoilScale: 1.25,
     recoilHorizSmooth: 0.82,
@@ -104,12 +106,10 @@ export const WEAPONS = {
     recoilJitterDeg: 0.11,
     cameraPunch: 1.25,
     tracerColor: 0x7ce8ff,
+    accentColor: 0x38bdf8,
+    barrelScale: 1.55,
     range: 85,
-    // Authentic R-301 inspired inverted-question-mark / S-curve recoil pattern
-    // Phase 1 (1-6): Steady climb UP & RIGHT
-    // Phase 2 (7-13): Smooth sweep UP & LEFT
-    // Phase 3 (14-21): Classic R-301 horizontal sweep RIGHT
-    // Phase 4 (22-28): Gentle return LEFT near top of mag
+    // R-301 inspired: inverted-question-mark / smooth S-curve
     pattern: [
       [-0.14, 0.96], [-0.24, 1.06], [-0.30, 1.08], [-0.34, 1.02], [-0.26, 0.94],
       [-0.12, 0.86], [0.22, 0.78], [0.48, 0.72], [0.62, 0.66], [0.58, 0.60],
@@ -119,6 +119,72 @@ export const WEAPONS = {
       [0.08, 0.20], [-0.14, 0.20], [-0.26, 0.20],
     ],
   },
+  flatline: {
+    id: 'flatline',
+    name: 'VK-47 Flatline',
+    shortName: 'FLATLINE',
+    classLabel: 'HEAVY AR',
+    damage: 19,
+    headMult: 1.75,
+    rpm: 600,
+    burstSize: 0,
+    burstDelay: 0,
+    magSize: 25,
+    reloadTime: 2.2,
+    hipSpreadDeg: 2.05, // Signature tight Flatline hipfire
+    adsSpreadDeg: 0.22,
+    adsMoveMult: 0.58,
+    adsFovMult: 0.74,
+    recoilScale: 1.32,
+    recoilHorizSmooth: 0.78,
+    recoilVertSmooth: 0.50,
+    recoilJitterDeg: 0.18,
+    cameraPunch: 1.45,
+    tracerColor: 0xff6b6b,
+    accentColor: 0xe63946,
+    barrelScale: 1.32,
+    range: 80,
+    // Flatline inspired: punchy climb UP-LEFT -> strong whip RIGHT -> hard kick LEFT -> stabilize
+    pattern: [
+      [0.26, 1.18], [0.48, 1.24], [0.62, 1.16], [0.54, 1.05], [0.30, 0.94],
+      [-0.38, 0.86], [-0.78, 0.76], [-0.94, 0.66], [-0.88, 0.58], [-0.62, 0.50],
+      [-0.22, 0.44], [0.36, 0.40], [0.76, 0.36], [0.92, 0.34], [0.80, 0.32],
+      [0.52, 0.30], [0.12, 0.28], [-0.46, 0.26], [-0.82, 0.25], [-0.76, 0.24],
+      [-0.42, 0.22], [0.24, 0.22], [0.64, 0.20], [0.52, 0.20], [0.14, 0.20],
+    ],
+  },
+  prowler: {
+    id: 'prowler',
+    name: 'Prowler PDW',
+    shortName: 'PROWLER',
+    classLabel: '5-BURST SMG',
+    damage: 15,
+    headMult: 1.5,
+    rpm: 1180,     // Blistering fire rate inside each 5-round burst
+    burstSize: 5,  // Classic Apex 5-round burst!
+    burstDelay: 0.22,
+    magSize: 35,
+    reloadTime: 1.95,
+    hipSpreadDeg: 1.65, // Iconic razor-tight Prowler hipfire
+    adsSpreadDeg: 0.24,
+    adsMoveMult: 0.86,
+    adsFovMult: 0.85,
+    recoilScale: 1.18,
+    recoilHorizSmooth: 0.80,
+    recoilVertSmooth: 0.55,
+    recoilJitterDeg: 0.12,
+    cameraPunch: 1.05,
+    tracerColor: 0xc084fc,
+    accentColor: 0xa855f7,
+    barrelScale: 0.78,
+    range: 55,
+    // Prowler inspired: snappy straight-up vertical burst kicks with light alternating drift
+    pattern: [
+      [-0.08, 1.02], [-0.12, 1.12], [0.06, 1.14], [0.16, 1.04], [0.12, 0.90],
+      [0.08, 0.98], [0.18, 1.06], [-0.04, 1.08], [-0.18, 0.96], [-0.14, 0.84],
+      [-0.10, 0.92], [-0.18, 0.98], [0.05, 0.96], [0.20, 0.88], [0.14, 0.78],
+    ],
+  },
 };
 
-export const WEAPON_LIST = ['v99', 'm301'];
+export const WEAPON_LIST = ['v99', 'm301', 'flatline', 'prowler'];

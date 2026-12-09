@@ -528,6 +528,22 @@ kbd {
   line-height: 1.45;
 }
 
+.loadout-box {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.loadout-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+
+.loadout-grid .select-row {
+  margin-bottom: 0;
+}
+
 .gp-row {
   display: flex;
   align-items: center;

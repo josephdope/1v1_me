@@ -65,10 +65,9 @@ export class AdaptiveBotBrain {
       return input;
     }
 
-    // Match player's preferred weapon on round start
-    const desiredSlot = p.preferredWeapon === 'm301' ? 2 : 1;
-    if (this.time < 0.15) {
-      input.weaponSlot = desiredSlot;
+    // Bot spawns already equipped with player's preferred weapon via resetFighter; keep Slot 1 active
+    if (this.time < 0.15 && bot.activeSlot !== 0) {
+      input.weaponSlot = 1;
     }
 
     const botEye = getEyePosition(bot);

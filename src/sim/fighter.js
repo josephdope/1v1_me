@@ -1,4 +1,4 @@
-import { HEALTH, PHYSICS, WEAPONS } from './constants.js';
+import { HEALTH, PHYSICS, WEAPONS, WEAPON_LIST } from './constants.js';
 import { raycastArena, raycastFighter, resolveArenaCollisions } from './arena.js';
 
 /**
@@ -24,7 +24,15 @@ export function createEmptyInput() {
   };
 }
 
-export function createFighter(id, spawn) {
+export function createFighter(id, spawn, loadout = ['v99', 'm301']) {
+  const safeLoadout = [
+    WEAPONS[loadout[0]] ? loadout[0] : 'v99',
+    WEAPONS[loadout[1]] ? loadout[1] : 'm301',
+  ];
+  const ammo = {};
+  for (const wid of WEAPON_LIST) {
+    ammo[wid] = WEAPONS[wid].magSize;
+  }
   return {
     id,
     pos: { x: spawn.x, y: spawn.y, z: spawn.z },
@@ -58,12 +66,12 @@ export function createFighter(id, spawn) {
     lastMoveTagTimer: 0,
 
     // Weapon state
-    weaponId: 'v99',
-    ammo: {
-      v99: WEAPONS.v99.magSize,
-      m301: WEAPONS.m301.magSize,
-    },
+    loadout: safeLoadout,
+    activeSlot: 0, // 0 or 1
+    weaponId: safeLoadout[0],
+    ammo,
     fireCooldown: 0,
+    burstRemaining: 0, // Remaining shots in an active burst (e.g., Prowler 5-burst)
     reloadTimer: 0,
     shotsInBurst: 0,
     recoilResetTimer: 0,
@@ -78,9 +86,26 @@ export function createFighter(id, spawn) {
   };
 }
 
-export function resetFighter(fighter, spawn, weaponId = fighter.weaponId) {
-  const fresh = createFighter(fighter.id, spawn);
-  fresh.weaponId = weaponId;
+export function resetFighter(fighter, spawn, weaponIdOrLoadout = fighter.loadout) {
+  let loadout = fighter.loadout || ['v99', 'm301'];
+  let activeSlot = fighter.activeSlot || 0;
+  if (Array.isArray(weaponIdOrLoadout)) {
+    loadout = [
+      WEAPONS[weaponIdOrLoadout[0]] ? weaponIdOrLoadout[0] : 'v99',
+      WEAPONS[weaponIdOrLoadout[1]] ? weaponIdOrLoadout[1] : 'm301',
+    ];
+    activeSlot = 0;
+  } else if (typeof weaponIdOrLoadout === 'string' && WEAPONS[weaponIdOrLoadout]) {
+    if (loadout[0] === weaponIdOrLoadout) activeSlot = 0;
+    else if (loadout[1] === weaponIdOrLoadout) activeSlot = 1;
+    else {
+      loadout = [weaponIdOrLoadout, loadout[1] === weaponIdOrLoadout ? 'v99' : loadout[1]];
+      activeSlot = 0;
+    }
+  }
+  const fresh = createFighter(fighter.id, spawn, loadout);
+  fresh.activeSlot = activeSlot;
+  fresh.weaponId = fresh.loadout[activeSlot];
   Object.assign(fighter, fresh);
 }
 
@@ -165,17 +190,18 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
   fighter.yaw = input.yaw;
   fighter.pitch = Math.max(-1.48, Math.min(1.48, input.pitch));
 
-  // Weapon switching
-  if (input.weaponSlot === 1 && fighter.weaponId !== 'v99') {
-    fighter.weaponId = 'v99';
-    fighter.reloadTimer = 0;
-    fighter.shotsInBurst = 0;
-    fighter.healingTimer = 0;
-  } else if (input.weaponSlot === 2 && fighter.weaponId !== 'm301') {
-    fighter.weaponId = 'm301';
-    fighter.reloadTimer = 0;
-    fighter.shotsInBurst = 0;
-    fighter.healingTimer = 0;
+  // Weapon switching (Slot 1 / Slot 2 from fighter's chosen loadout)
+  if (input.weaponSlot === 1 || input.weaponSlot === 2) {
+    const nextSlot = input.weaponSlot - 1;
+    const nextId = fighter.loadout[nextSlot] || fighter.weaponId;
+    if (fighter.activeSlot !== nextSlot || fighter.weaponId !== nextId) {
+      fighter.activeSlot = nextSlot;
+      fighter.weaponId = nextId;
+      fighter.reloadTimer = 0;
+      fighter.shotsInBurst = 0;
+      fighter.burstRemaining = 0;
+      fighter.healingTimer = 0;
+    }
   }
 
   const weapon = WEAPONS[fighter.weaponId];
@@ -363,13 +389,24 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
     }
   }
 
-  const canFire = input.fire && fighter.fireCooldown <= 0 && fighter.reloadTimer <= 0 && !fighter.climbing;
+  const wantFire = input.fire || fighter.burstRemaining > 0;
+  const canFire = wantFire && fighter.fireCooldown <= 0 && fighter.reloadTimer <= 0 && !fighter.climbing;
   if (canFire) {
     if (fighter.ammo[fighter.weaponId] <= 0) {
+      fighter.burstRemaining = 0;
       fighter.reloadTimer = weapon.reloadTime;
       events.onReloadStart?.(fighter);
     } else {
+      if (weapon.burstSize > 0 && fighter.burstRemaining <= 0) {
+        fighter.burstRemaining = weapon.burstSize;
+      }
       fireShot(fighter, weapon, yawRateDeg, arena, opponent, events);
+      if (weapon.burstSize > 0) {
+        fighter.burstRemaining = Math.max(0, fighter.burstRemaining - 1);
+        if (fighter.burstRemaining === 0) {
+          fighter.fireCooldown = weapon.burstDelay || 0.22;
+        }
+      }
     }
   }
 }

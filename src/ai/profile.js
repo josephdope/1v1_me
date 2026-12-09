@@ -195,7 +195,8 @@ function buildInsights(prev, curr, m) {
   } else if (m.healsAttempted > 0) {
     notes.push(`Noticed mid-fight shield cell recovery — bot will disengage to heal when cracked.`);
   } else {
-    notes.push(`Calibrated spacing to your ${rangeLabel} & ${curr.preferredWeapon === 'v99' ? 'V-99 SMG' : 'M-301 Carbine'} preference.`);
+    const wNames = { v99: 'V-99 SMG', m301: 'M-301 Carbine', flatline: 'VK-47 Flatline', prowler: 'Prowler PDW' };
+    notes.push(`Calibrated spacing to your ${rangeLabel} & ${wNames[curr.preferredWeapon] || 'V-99 SMG'} preference.`);
   }
 
   return notes.slice(0, 4);

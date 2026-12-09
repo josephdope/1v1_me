@@ -61,7 +61,7 @@ export class RoundTelemetry {
     this.pushOnCrackSamples = [];
     this.retreatOnCrackedSamples = [];
     this.healsAttempted = 0;
-    this.weaponTicks = { v99: 0, m301: 0 };
+    this.weaponTicks = { v99: 0, m301: 0, flatline: 0, prowler: 0 };
   }
 
   recordShot(shotInfo) {
@@ -264,7 +264,11 @@ export class RoundTelemetry {
     const wallBounceRate = clamp01(this.wallBounceCount / (roundMinutes * 5));
     const combatJumpRate = clamp01(this.combatJumpCount / (combatSec * 0.65));
 
-    const preferredWeapon = (this.weaponTicks.m301 > this.weaponTicks.v99) ? 'm301' : 'v99';
+    let preferredWeapon = 'v99';
+    let bestWTicks = -1;
+    for (const [wid, cnt] of Object.entries(this.weaponTicks)) {
+      if (cnt > bestWTicks) { bestWTicks = cnt; preferredWeapon = wid; }
+    }
 
     return {
       duration: this.duration,

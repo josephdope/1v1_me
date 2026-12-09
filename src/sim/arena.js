@@ -5,74 +5,238 @@ import { ARENA, PHYSICS } from './constants.js';
  * Used identically by Human Player, Adaptive Bot, Bullet Raycasts, and Three.js Renderer.
  */
 
-export function createArena() {
-  // Solid axis-aligned boxes: { id, minX, maxX, minY, maxY, minZ, maxZ, style }
-  const boxes = [
-    // Center spine low-mid cover & high pillar (classic 1v1 arena core)
-    { id: 'center_pillar', minX: -1.1, maxX: 1.1, minY: 0, maxY: 3.5, minZ: -1.1, maxZ: 1.1, style: 'pillar' },
-    { id: 'center_wing_l', minX: -3.2, maxX: -1.1, minY: 0, maxY: 1.25, minZ: -0.65, maxZ: 0.65, style: 'cover' },
-    { id: 'center_wing_r', minX: 1.1, maxX: 3.2, minY: 0, maxY: 1.25, minZ: -0.65, maxZ: 0.65, style: 'cover' },
+export const MAP_LIST = ['firing_range', 'skull_pit', 'monolith', 'bunker'];
 
-    // Mid-lane head-glitch boxes (symmetric across Z)
-    { id: 'crate_nw', minX: -7.5, maxX: -5.3, minY: 0, maxY: 1.18, minZ: -6.2, maxZ: -4.4, style: 'crate' },
-    { id: 'crate_ne', minX: 5.3, maxX: 7.5, minY: 0, maxY: 1.18, minZ: -6.2, maxZ: -4.4, style: 'crate' },
-    { id: 'crate_sw', minX: -7.5, maxX: -5.3, minY: 0, maxY: 1.18, minZ: 4.4, maxZ: 6.2, style: 'crate' },
-    { id: 'crate_se', minX: 5.3, maxX: 7.5, minY: 0, maxY: 1.18, minZ: 4.4, maxZ: 6.2, style: 'crate' },
+export function pickNextMapId(prevMapId = null) {
+  const pool = MAP_LIST.filter((id) => id !== prevMapId);
+  return pool[Math.floor(Math.random() * pool.length)] || 'firing_range';
+}
 
-    // Tall wall-bounce monoliths on the flanks
-    { id: 'bounce_w', minX: -12.6, maxX: -11.4, minY: 0, maxY: 3.8, minZ: -2.4, maxZ: 2.4, style: 'bounce' },
-    { id: 'bounce_e', minX: 11.4, maxX: 12.6, minY: 0, maxY: 3.8, minZ: -2.4, maxZ: 2.4, style: 'bounce' },
-
-    // Spawn lane protective cover blocks
-    { id: 'spawn_cover_s', minX: -2.0, maxX: 2.0, minY: 0, maxY: 1.22, minZ: 7.4, maxZ: 8.5, style: 'cover' },
-    { id: 'spawn_cover_n', minX: -2.0, maxX: 2.0, minY: 0, maxY: 1.22, minZ: -8.5, maxZ: -7.4, style: 'cover' },
-
-    // Elevated slide-launch decks on West & East back corners
-    { id: 'deck_w', minX: -16.8, maxX: -13.2, minY: 0, maxY: 1.9, minZ: -9.5, maxZ: -5.5, style: 'deck' },
-    { id: 'deck_e', minX: 13.2, maxX: 16.8, minY: 0, maxY: 1.9, minZ: 5.5, maxZ: 9.5, style: 'deck' },
-    { id: 'deck_w2', minX: -16.8, maxX: -13.2, minY: 0, maxY: 1.9, minZ: 5.5, maxZ: 9.5, style: 'deck' },
-    { id: 'deck_e2', minX: 13.2, maxX: 16.8, minY: 0, maxY: 1.9, minZ: -9.5, maxZ: -5.5, style: 'deck' },
-  ];
-
-  // Ramps for downhill sprint-slide momentum!
-  // slopeAxis: 'z' | 'x', highEnd: 'min' | 'max'
-  const ramps = [
-    // Ramps leading down from the 4 elevated decks toward the middle of the arena
-    { id: 'ramp_nw', minX: -16.6, maxX: -13.4, minZ: -5.5, maxZ: -0.5, height: 1.9, axis: 'z', highEnd: 'min' },
-    { id: 'ramp_sw', minX: -16.6, maxX: -13.4, minZ: 0.5, maxZ: 5.5, height: 1.9, axis: 'z', highEnd: 'max' },
-    { id: 'ramp_ne', minX: 13.4, maxX: 16.6, minZ: -5.5, maxZ: -0.5, height: 1.9, axis: 'z', highEnd: 'min' },
-    { id: 'ramp_se', minX: 13.4, maxX: 16.6, minZ: 0.5, maxZ: 5.5, height: 1.9, axis: 'z', highEnd: 'max' },
-  ];
-
-  // Tactical cover spots for bot navigation
-  const coverSpots = [
-    { x: -6.4, z: -7.1 }, { x: 6.4, z: -7.1 },
-    { x: -6.4, z: 7.1 }, { x: 6.4, z: 7.1 },
-    { x: -2.2, z: -1.8 }, { x: 2.2, z: -1.8 },
-    { x: -2.2, z: 1.8 }, { x: 2.2, z: 1.8 },
-    { x: -9.8, z: 0.0 }, { x: 9.8, z: 0.0 },
-    { x: 0.0, z: -9.6 }, { x: 0.0, z: 9.6 },
-    { x: -15.0, z: -7.5 }, { x: 15.0, z: 7.5 },
-    { x: -15.0, z: 7.5 }, { x: 15.0, z: -7.5 },
-  ];
-
-  return {
+const MAP_DEFS = {
+  firing_range: {
+    id: 'firing_range',
+    name: 'FIRING RANGE',
     halfW: ARENA.HALF_W,
     halfD: ARENA.HALF_D,
     wallH: ARENA.WALL_H,
-    boxes,
-    ramps,
-    coverSpots,
+    theme: {
+      sky: 0x0f1624,
+      fog: 0x0f1624,
+      floorBase: '#1c2433', floorLine: '#2d3b52',
+      wallBase: '#182130', wallLine: '#2a3952', wallAccent: '#ff5a36',
+      pillar: ['#2a3548', '#425573', '#38bdf8'],
+      cover: ['#2e3848', '#46546b', '#f59e0b'],
+      crate: ['#364152', '#52627a', '#ff5a36'],
+      bounce: ['#1f3247', '#38bdf8', '#38bdf8'],
+      deck: ['#252f40', '#3d4f6b', '#fbbf24'],
+      ramp: ['#2b3648', '#4b5f7d', '#fbbf24'],
+    },
+    boxes: [
+      { id: 'center_pillar', minX: -1.1, maxX: 1.1, minY: 0, maxY: 3.5, minZ: -1.1, maxZ: 1.1, style: 'pillar' },
+      { id: 'center_wing_l', minX: -3.2, maxX: -1.1, minY: 0, maxY: 1.25, minZ: -0.65, maxZ: 0.65, style: 'cover' },
+      { id: 'center_wing_r', minX: 1.1, maxX: 3.2, minY: 0, maxY: 1.25, minZ: -0.65, maxZ: 0.65, style: 'cover' },
+      { id: 'crate_nw', minX: -7.5, maxX: -5.3, minY: 0, maxY: 1.18, minZ: -6.2, maxZ: -4.4, style: 'crate' },
+      { id: 'crate_ne', minX: 5.3, maxX: 7.5, minY: 0, maxY: 1.18, minZ: -6.2, maxZ: -4.4, style: 'crate' },
+      { id: 'crate_sw', minX: -7.5, maxX: -5.3, minY: 0, maxY: 1.18, minZ: 4.4, maxZ: 6.2, style: 'crate' },
+      { id: 'crate_se', minX: 5.3, maxX: 7.5, minY: 0, maxY: 1.18, minZ: 4.4, maxZ: 6.2, style: 'crate' },
+      { id: 'bounce_w', minX: -12.6, maxX: -11.4, minY: 0, maxY: 3.8, minZ: -2.4, maxZ: 2.4, style: 'bounce' },
+      { id: 'bounce_e', minX: 11.4, maxX: 12.6, minY: 0, maxY: 3.8, minZ: -2.4, maxZ: 2.4, style: 'bounce' },
+      { id: 'spawn_cover_s', minX: -2.0, maxX: 2.0, minY: 0, maxY: 1.22, minZ: 7.4, maxZ: 8.5, style: 'cover' },
+      { id: 'spawn_cover_n', minX: -2.0, maxX: 2.0, minY: 0, maxY: 1.22, minZ: -8.5, maxZ: -7.4, style: 'cover' },
+      { id: 'deck_w', minX: -16.8, maxX: -13.2, minY: 0, maxY: 1.9, minZ: -9.5, maxZ: -5.5, style: 'deck' },
+      { id: 'deck_e', minX: 13.2, maxX: 16.8, minY: 0, maxY: 1.9, minZ: 5.5, maxZ: 9.5, style: 'deck' },
+      { id: 'deck_w2', minX: -16.8, maxX: -13.2, minY: 0, maxY: 1.9, minZ: 5.5, maxZ: 9.5, style: 'deck' },
+      { id: 'deck_e2', minX: 13.2, maxX: 16.8, minY: 0, maxY: 1.9, minZ: -9.5, maxZ: -5.5, style: 'deck' },
+    ],
+    ramps: [
+      { id: 'ramp_nw', minX: -16.6, maxX: -13.4, minZ: -5.5, maxZ: -0.5, height: 1.9, axis: 'z', highEnd: 'min' },
+      { id: 'ramp_sw', minX: -16.6, maxX: -13.4, minZ: 0.5, maxZ: 5.5, height: 1.9, axis: 'z', highEnd: 'max' },
+      { id: 'ramp_ne', minX: 13.4, maxX: 16.6, minZ: -5.5, maxZ: -0.5, height: 1.9, axis: 'z', highEnd: 'min' },
+      { id: 'ramp_se', minX: 13.4, maxX: 16.6, minZ: 0.5, maxZ: 5.5, height: 1.9, axis: 'z', highEnd: 'max' },
+    ],
+    coverSpots: [
+      { x: -6.4, z: -7.1 }, { x: 6.4, z: -7.1 },
+      { x: -6.4, z: 7.1 }, { x: 6.4, z: 7.1 },
+      { x: -2.2, z: -1.8 }, { x: 2.2, z: -1.8 },
+      { x: -2.2, z: 1.8 }, { x: 2.2, z: 1.8 },
+      { x: -9.8, z: 0.0 }, { x: 9.8, z: 0.0 },
+      { x: 0.0, z: -9.6 }, { x: 0.0, z: 9.6 },
+    ],
+  },
+
+  skull_pit: {
+    id: 'skull_pit',
+    name: 'SKULL PIT',
+    halfW: 16,
+    halfD: 14,
+    wallH: 7.0,
+    theme: {
+      sky: 0x1d1410,
+      fog: 0x1d1410,
+      floorBase: '#33251d', floorLine: '#4a362a',
+      wallBase: '#2a1e18', wallLine: '#453126', wallAccent: '#f97316',
+      pillar: ['#4d3528', '#6b4a38', '#f97316'],
+      cover: ['#4a382c', '#634c3c', '#fbbf24'],
+      crate: ['#59392a', '#784d39', '#ef4444'],
+      bounce: ['#3d2b24', '#f97316', '#f97316'],
+      deck: ['#443125', '#614635', '#fb923c'],
+      ramp: ['#4a3529', '#6b4d3b', '#facc15'],
+    },
+    boxes: [
+      // Raised central canyon bridge platform
+      { id: 'mid_bridge', minX: -3.2, maxX: 3.2, minY: 0, maxY: 1.8, minZ: -2.2, maxZ: 2.2, style: 'deck' },
+      // Inner close-quarters canyon pillars
+      { id: 'pit_nw', minX: -8.6, maxX: -6.6, minY: 0, maxY: 3.2, minZ: -6.4, maxZ: -4.4, style: 'bounce' },
+      { id: 'pit_ne', minX: 6.6, maxX: 8.6, minY: 0, maxY: 3.2, minZ: -6.4, maxZ: -4.4, style: 'bounce' },
+      { id: 'pit_sw', minX: -8.6, maxX: -6.6, minY: 0, maxY: 3.2, minZ: 4.4, maxZ: 6.4, style: 'bounce' },
+      { id: 'pit_se', minX: 6.6, maxX: 8.6, minY: 0, maxY: 3.2, minZ: 4.4, maxZ: 6.4, style: 'bounce' },
+      // Flank head-glitch cover bunkers
+      { id: 'bunk_w', minX: -12.8, maxX: -10.8, minY: 0, maxY: 1.2, minZ: -1.8, maxZ: 1.8, style: 'crate' },
+      { id: 'bunk_e', minX: 10.8, maxX: 12.8, minY: 0, maxY: 1.2, minZ: -1.8, maxZ: 1.8, style: 'crate' },
+      // Spawn lane waist-high blocks
+      { id: 'sp_n1', minX: -5.5, maxX: -2.8, minY: 0, maxY: 1.18, minZ: -9.2, maxZ: -8.1, style: 'cover' },
+      { id: 'sp_n2', minX: 2.8, maxX: 5.5, minY: 0, maxY: 1.18, minZ: -9.2, maxZ: -8.1, style: 'cover' },
+      { id: 'sp_s1', minX: -5.5, maxX: -2.8, minY: 0, maxY: 1.18, minZ: 8.1, maxZ: 9.2, style: 'cover' },
+      { id: 'sp_s2', minX: 2.8, maxX: 5.5, minY: 0, maxY: 1.18, minZ: 8.1, maxZ: 9.2, style: 'cover' },
+    ],
+    ramps: [
+      // Twin opposing ramps onto & off the central bridge (insane slide-jump launches!)
+      { id: 'bridge_n', minX: -2.8, maxX: 2.8, minZ: -6.8, maxZ: -2.2, height: 1.8, axis: 'z', highEnd: 'max' },
+      { id: 'bridge_s', minX: -2.8, maxX: 2.8, minZ: 2.2, maxZ: 6.8, height: 1.8, axis: 'z', highEnd: 'min' },
+    ],
+    coverSpots: [
+      { x: 0, z: 0 }, { x: -7.6, z: -7.4 }, { x: 7.6, z: -7.4 },
+      { x: -7.6, z: 7.4 }, { x: 7.6, z: 7.4 },
+      { x: -11.8, z: -3.0 }, { x: -11.8, z: 3.0 },
+      { x: 11.8, z: -3.0 }, { x: 11.8, z: 3.0 },
+      { x: -4.2, z: -10.2 }, { x: 4.2, z: 10.2 },
+    ],
+  },
+
+  monolith: {
+    id: 'monolith',
+    name: 'MONOLITH',
+    halfW: 19,
+    halfD: 15,
+    wallH: 7.5,
+    theme: {
+      sky: 0x0c1926,
+      fog: 0x0c1926,
+      floorBase: '#1d2d3d', floorLine: '#314c66',
+      wallBase: '#162433', wallLine: '#2a435c', wallAccent: '#22d3ee',
+      pillar: ['#2d465e', '#4b7399', '#38bdf8'],
+      cover: ['#2a3f54', '#45688a', '#22d3ee'],
+      crate: ['#334b63', '#527699', '#a855f7'],
+      bounce: ['#1e3b52', '#22d3ee', '#22d3ee'],
+      deck: ['#243a4f', '#3d6182', '#38bdf8'],
+      ramp: ['#284259', '#466f94', '#38bdf8'],
+    },
+    boxes: [
+      // 6 staggered tall wall-bounce monoliths across the arena
+      { id: 'mono_c1', minX: -5.4, maxX: -4.2, minY: 0, maxY: 4.2, minZ: -3.2, maxZ: 1.0, style: 'bounce' },
+      { id: 'mono_c2', minX: 4.2, maxX: 5.4, minY: 0, maxY: 4.2, minZ: -1.0, maxZ: 3.2, style: 'bounce' },
+      { id: 'mono_n', minX: -1.6, maxX: 1.6, minY: 0, maxY: 3.8, minZ: -6.8, maxZ: -5.6, style: 'bounce' },
+      { id: 'mono_s', minX: -1.6, maxX: 1.6, minY: 0, maxY: 3.8, minZ: 5.6, maxZ: 6.8, style: 'bounce' },
+      // Center low diamond head-glitch box
+      { id: 'mid_box', minX: -1.3, maxX: 1.3, minY: 0, maxY: 1.15, minZ: -1.3, maxZ: 1.3, style: 'crate' },
+      // Elevated East & West Olympic flank catwalk decks
+      { id: 'cat_w', minX: -17.5, maxX: -13.8, minY: 0, maxY: 2.1, minZ: -3.5, maxZ: 3.5, style: 'deck' },
+      { id: 'cat_e', minX: 13.8, maxX: 17.5, minY: 0, maxY: 2.1, minZ: -3.5, maxZ: 3.5, style: 'deck' },
+      // Flank crouch cover
+      { id: 'flk_nw', minX: -10.5, maxX: -8.2, minY: 0, maxY: 1.2, minZ: -8.0, maxZ: -6.6, style: 'cover' },
+      { id: 'flk_ne', minX: 8.2, maxX: 10.5, minY: 0, maxY: 1.2, minZ: -8.0, maxZ: -6.6, style: 'cover' },
+      { id: 'flk_sw', minX: -10.5, maxX: -8.2, minY: 0, maxY: 1.2, minZ: 6.6, maxZ: 8.0, style: 'cover' },
+      { id: 'flk_se', minX: 8.2, maxX: 10.5, minY: 0, maxY: 1.2, minZ: 6.6, maxZ: 8.0, style: 'cover' },
+    ],
+    ramps: [
+      // Long downhill launch ramps off both flank catwalks
+      { id: 'cat_wn', minX: -17.3, maxX: -14.0, minZ: -9.0, maxZ: -3.5, height: 2.1, axis: 'z', highEnd: 'max' },
+      { id: 'cat_ws', minX: -17.3, maxX: -14.0, minZ: 3.5, maxZ: 9.0, height: 2.1, axis: 'z', highEnd: 'min' },
+      { id: 'cat_en', minX: 14.0, maxX: 17.3, minZ: -9.0, maxZ: -3.5, height: 2.1, axis: 'z', highEnd: 'max' },
+      { id: 'cat_es', minX: 14.0, maxX: 17.3, minZ: 3.5, maxZ: 9.0, height: 2.1, axis: 'z', highEnd: 'min' },
+    ],
+    coverSpots: [
+      { x: -6.5, z: -1.0 }, { x: 6.5, z: 1.0 },
+      { x: 0, z: -8.0 }, { x: 0, z: 8.0 },
+      { x: -9.4, z: -9.0 }, { x: 9.4, z: -9.0 },
+      { x: -9.4, z: 9.0 }, { x: 9.4, z: 9.0 },
+      { x: -15.6, z: 0 }, { x: 15.6, z: 0 },
+    ],
+  },
+
+  bunker: {
+    id: 'bunker',
+    name: 'BUNKER',
+    halfW: 18,
+    halfD: 15,
+    wallH: 7.0,
+    theme: {
+      sky: 0x101815,
+      fog: 0x101815,
+      floorBase: '#202b26', floorLine: '#32423a',
+      wallBase: '#18211d', wallLine: '#2b3b34', wallAccent: '#f59e0b',
+      pillar: ['#2d3b34', '#475c52', '#f59e0b'],
+      cover: ['#303d36', '#4a5e54', '#fb923c'],
+      crate: ['#38453d', '#54695d', '#facc15'],
+      bounce: ['#243830', '#4ade80', '#4ade80'],
+      deck: ['#283630', '#41574e', '#f59e0b'],
+      ramp: ['#2c3d35', '#496356', '#fbbf24'],
+    },
+    boxes: [
+      // Three-lane bunker dividers forming a tight central breach corridor
+      { id: 'wall_l', minX: -5.2, maxX: -4.0, minY: 0, maxY: 3.2, minZ: -5.8, maxZ: 5.8, style: 'bounce' },
+      { id: 'wall_r', minX: 4.0, maxX: 5.2, minY: 0, maxY: 3.2, minZ: -5.8, maxZ: 5.8, style: 'bounce' },
+      // Center corridor twin peek barriers
+      { id: 'cor_n', minX: -1.8, maxX: 1.8, minY: 0, maxY: 1.18, minZ: -3.2, maxZ: -2.1, style: 'crate' },
+      { id: 'cor_s', minX: -1.8, maxX: 1.8, minY: 0, maxY: 1.18, minZ: 2.1, maxZ: 3.2, style: 'crate' },
+      // Outer flank tactical cover crates
+      { id: 'fl_w1', minX: -11.5, maxX: -8.5, minY: 0, maxY: 1.22, minZ: -2.0, maxZ: 2.0, style: 'cover' },
+      { id: 'fl_e1', minX: 8.5, maxX: 11.5, minY: 0, maxY: 1.22, minZ: -2.0, maxZ: 2.0, style: 'cover' },
+      // Corner elevated sniper/AR boxes
+      { id: 'bdeck_nw', minX: -16.5, maxX: -12.5, minY: 0, maxY: 1.6, minZ: -11.5, maxZ: -7.5, style: 'deck' },
+      { id: 'bdeck_se', minX: 12.5, maxX: 16.5, minY: 0, maxY: 1.6, minZ: 7.5, maxZ: 11.5, style: 'deck' },
+      { id: 'bdeck_ne', minX: 12.5, maxX: 16.5, minY: 0, maxY: 1.6, minZ: -11.5, maxZ: -7.5, style: 'deck' },
+      { id: 'bdeck_sw', minX: -16.5, maxX: -12.5, minY: 0, maxY: 1.6, minZ: 7.5, maxZ: 11.5, style: 'deck' },
+    ],
+    ramps: [
+      { id: 'bramp_nw', minX: -16.2, maxX: -12.8, minZ: -7.5, maxZ: -3.2, height: 1.6, axis: 'z', highEnd: 'min' },
+      { id: 'bramp_sw', minX: -16.2, maxX: -12.8, minZ: 3.2, maxZ: 7.5, height: 1.6, axis: 'z', highEnd: 'max' },
+      { id: 'bramp_ne', minX: 12.8, maxX: 16.2, minZ: -7.5, maxZ: -3.2, height: 1.6, axis: 'z', highEnd: 'min' },
+      { id: 'bramp_se', minX: 12.8, maxX: 16.2, minZ: 3.2, maxZ: 7.5, height: 1.6, axis: 'z', highEnd: 'max' },
+    ],
+    coverSpots: [
+      { x: 0, z: -4.4 }, { x: 0, z: 4.4 },
+      { x: -7.0, z: -4.5 }, { x: 7.0, z: -4.5 },
+      { x: -7.0, z: 4.5 }, { x: 7.0, z: 4.5 },
+      { x: -10.0, z: -3.4 }, { x: 10.0, z: -3.4 },
+      { x: -10.0, z: 3.4 }, { x: 10.0, z: 3.4 },
+    ],
+  },
+};
+
+export function createArena(mapId = 'firing_range') {
+  const def = MAP_DEFS[mapId] || MAP_DEFS.firing_range;
+  const zSpawn = def.halfD - 3.2;
+  return {
+    id: def.id,
+    name: def.name,
+    theme: def.theme,
+    halfW: def.halfW,
+    halfD: def.halfD,
+    wallH: def.wallH,
+    boxes: def.boxes,
+    ramps: def.ramps,
+    coverSpots: def.coverSpots,
     spawns: {
-      player: { x: 0, y: 0, z: 11.8, yaw: 0 },       // Facing -Z
-      bot: { x: 0, y: 0, z: -11.8, yaw: Math.PI },   // Facing +Z
+      player: { x: 0, y: 0, z: zSpawn, yaw: 0 },
+      bot: { x: 0, y: 0, z: -zSpawn, yaw: Math.PI },
       coopSouth: [
-        { x: -4.2, y: 0, z: 11.8, yaw: 0 },
-        { x: 4.2, y: 0, z: 11.8, yaw: 0 },
+        { x: -4.2, y: 0, z: zSpawn, yaw: 0 },
+        { x: 4.2, y: 0, z: zSpawn, yaw: 0 },
       ],
       coopNorth: [
-        { x: -4.2, y: 0, z: -11.8, yaw: Math.PI },
-        { x: 4.2, y: 0, z: -11.8, yaw: Math.PI },
+        { x: -4.2, y: 0, z: -zSpawn, yaw: Math.PI },
+        { x: 4.2, y: 0, z: -zSpawn, yaw: Math.PI },
       ],
     },
   };
