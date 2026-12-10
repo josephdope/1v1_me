@@ -45,6 +45,9 @@ export class ArenaRenderer {
     // Scratch vectors to avoid per-shot allocations
     this._muzzleVec = new THREE.Vector3();
     this._projVec = new THREE.Vector3();
+    this._upVec = new THREE.Vector3(0, 1, 0);
+    this._dirVec = new THREE.Vector3();
+    this._whiteColor = new THREE.Color(0xffffff);
     this._specPos = new THREE.Vector3(12, 8, 0);
     this._specTarget = new THREE.Vector3(0, 1.2, 0);
     this._specOrbitAngle = 0.25;
@@ -831,33 +834,97 @@ export class ArenaRenderer {
   }
 
   /**
-   * Pre-allocate tracer lines & impact particle meshes once at startup.
-   * Zero GPU allocations / GC pauses during high-RPM gunfights!
+   * Pre-allocate volumetric 3D bullet bolts, lingering vapor trails, impact flashes,
+   * and spark particles once at startup. Zero GPU allocations during high-RPM gunfights!
    */
   _buildFxPools() {
-    // 1. Tracer pool (36 reusable line segments — easily supports 11-pellet shotgun blasts!)
-    this.tracerPool = [];
-    this.tracerCursor = 0;
-    for (let i = 0; i < 36; i++) {
-      const positions = new Float32Array(6);
-      const geom = new THREE.BufferGeometry();
-      geom.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-      const mat = new THREE.LineBasicMaterial({ color: 0xffb347, transparent: true, opacity: 0.85 });
-      const mesh = new THREE.Line(geom, mat);
+    // 1. Traveling glowing 3D bullet bolt pool (56 reusable tapered cylinders)
+    const boltGeom = new THREE.CylinderGeometry(0.65, 1.0, 1, 6, 1, true);
+    this.boltPool = [];
+    this.boltCursor = 0;
+    for (let i = 0; i < 56; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffb347,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(boltGeom, mat);
       mesh.frustumCulled = false;
       mesh.visible = false;
       this.scene.add(mesh);
-      this.tracerPool.push({ mesh, positions, life: 0, maxLife: 0.065 });
+      this.boltPool.push({
+        mesh,
+        sx: 0, sy: 0, sz: 0,
+        dx: 0, dy: 1, dz: 0,
+        totalDist: 1,
+        traveled: 0,
+        speed: 180,
+        streakLen: 4.0,
+        radius: 0.022,
+        active: false,
+      });
     }
 
-    // 2. Particle pool (80 reusable impact sparks sharing 1 geometry & 5 materials)
-    const sharedBoxGeom = new THREE.BoxGeometry(0.055, 0.055, 0.055);
+    // 2. Lingering 3D smoke/vapor contrail pool (56 reusable thin cylinders showing full bullet path)
+    const trailGeom = new THREE.CylinderGeometry(1.0, 1.0, 1, 5, 1, true);
+    this.trailPool = [];
+    this.trailCursor = 0;
+    for (let i = 0; i < 56; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(trailGeom, mat);
+      mesh.frustumCulled = false;
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.trailPool.push({
+        mesh,
+        sx: 0, sy: 0, sz: 0,
+        dx: 0, dy: 1, dz: 0,
+        totalDist: 1,
+        headDist: 1,
+        speed: 180,
+        radius: 0.012,
+        baseOpacity: 0.42,
+        life: 0,
+        maxLife: 0.36,
+      });
+    }
+
+    // 3. Impact marker flash pool (36 glowing hit/miss markers showing exactly where rounds land!)
+    const impactGeom = new THREE.SphereGeometry(0.11, 8, 6);
+    this.impactPool = [];
+    this.impactCursor = 0;
+    for (let i = 0; i < 36; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xfff3c4,
+        transparent: true,
+        opacity: 0.9,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(impactGeom, mat);
+      mesh.visible = false;
+      this.scene.add(mesh);
+      this.impactPool.push({
+        mesh,
+        baseScale: 1.0,
+        life: 0,
+        maxLife: 0.42,
+      });
+    }
+
+    // 4. Particle pool (80 reusable impact sparks sharing 1 geometry & 5 materials)
+    const sharedBoxGeom = new THREE.BoxGeometry(0.06, 0.06, 0.06);
     this.particleMats = {
       crack: new THREE.MeshBasicMaterial({ color: 0x60a5fa }),
       head: new THREE.MeshBasicMaterial({ color: 0xfacc15 }),
       shield: new THREE.MeshBasicMaterial({ color: 0x38bdf8 }),
       hp: new THREE.MeshBasicMaterial({ color: 0xf43f5e }),
-      wall: new THREE.MeshBasicMaterial({ color: 0xcbd5e1 }),
+      wall: new THREE.MeshBasicMaterial({ color: 0xfff1c1 }),
     };
 
     this.particlePool = [];
@@ -881,11 +948,20 @@ export class ArenaRenderer {
     const ez = shotInfo.hitPoint.z;
 
     const adsBlend = isPlayer ? (shotInfo.shooter?.adsBlend || 0) : 0;
+    const wId = shotInfo.weapon?.id || 'viper9';
+    const isDmr = wId === 'talon70';
+    const isRevolver = wId === 'hawk45';
 
     let sx, sy, sz;
     if (isPlayer) {
-      this._muzzleVec.set(0, 0.02, -0.5);
-      this.vmRoot.localToWorld(this._muzzleVec);
+      if (adsBlend > 0.45) {
+        // Compute clean under-optic barrel origin directly from camera so 1x, 2x & 3x scopes show crystal-clear bullet flight!
+        this.camera.updateMatrixWorld();
+        this._muzzleVec.set(0.015, -0.085, -1.15).applyMatrix4(this.camera.matrixWorld);
+      } else {
+        this._muzzleVec.set(0, 0.02, -0.5);
+        this.vmRoot.localToWorld(this._muzzleVec);
+      }
       sx = this._muzzleVec.x;
       sy = this._muzzleVec.y;
       sz = this._muzzleVec.z;
@@ -893,15 +969,6 @@ export class ArenaRenderer {
       if (adsBlend < 0.35) {
         this.vmFlashTimer = 0.02;
         this.vmFlashMesh.rotation.z = Math.random() * Math.PI;
-      }
-      // While ADSing, push tracer start further downrange so it doesn't flash across the reticle
-      if (adsBlend > 0.35) {
-        const dx = ex - sx, dy = ey - sy, dz = ez - sz;
-        const dist = Math.hypot(dx, dy, dz) || 1;
-        const offset = Math.min(dist * 0.4, 2.4 * adsBlend);
-        sx += (dx / dist) * offset;
-        sy += (dy / dist) * offset;
-        sz += (dz / dist) * offset;
       }
     } else {
       sx = shotInfo.origin.x;
@@ -916,31 +983,101 @@ export class ArenaRenderer {
       }
     }
 
-    // Recycle pooled tracer line(s) — supports 11-pellet star shotgun blasts!
+    // Spawn traveling 3D glowing bullet bolts + lingering vapor contrails (supports 11-pellet shotgun star!)
     const targets = (shotInfo.pelletPoints && shotInfo.pelletPoints.length > 0)
       ? shotInfo.pelletPoints
       : [{ x: ex, y: ey, z: ez }];
     const isMulti = targets.length > 1;
-    const baseOp = isPlayer
-      ? ((isMulti ? 0.56 : 0.78) - adsBlend * (isMulti ? 0.25 : 0.45))
-      : (isMulti ? 0.58 : 0.78);
+    const tracerColor = shotInfo.weapon?.tracerColor ?? 0xffb347;
+
+    const boltRadius = isDmr ? 0.034 : (isRevolver ? 0.027 : (isMulti ? 0.015 : 0.021));
+    const trailRadius = isDmr ? 0.019 : (isRevolver ? 0.014 : (isMulti ? 0.008 : 0.011));
+    const trailLife = isDmr ? 0.85 : (isRevolver ? 0.55 : (isMulti ? 0.30 : 0.36));
+    const trailOpacity = isDmr ? 0.62 : (isRevolver ? 0.50 : (isMulti ? 0.32 : 0.42));
+    const baseSpeed = isDmr ? 210 : (isRevolver ? 190 : 175);
 
     for (let k = 0; k < targets.length; k++) {
       const pt = targets[k];
-      const tr = this.tracerPool[this.tracerCursor];
-      this.tracerCursor = (this.tracerCursor + 1) % this.tracerPool.length;
-      tr.positions[0] = sx; tr.positions[1] = sy; tr.positions[2] = sz;
-      tr.positions[3] = pt.x; tr.positions[4] = pt.y; tr.positions[5] = pt.z;
-      tr.mesh.geometry.attributes.position.needsUpdate = true;
-      tr.mesh.material.color.setHex(shotInfo.weapon.tracerColor);
-      tr.baseOpacity = baseOp;
-      tr.mesh.material.opacity = baseOp;
-      tr.mesh.visible = true;
-      tr.life = tr.maxLife;
+      const ddx = pt.x - sx;
+      const ddy = pt.y - sy;
+      const ddz = pt.z - sz;
+      const dist = Math.hypot(ddx, ddy, ddz);
+      if (dist < 0.25) continue;
+      const nx = ddx / dist;
+      const ny = ddy / dist;
+      const nz = ddz / dist;
+      this._dirVec.set(nx, ny, nz);
+
+      // Ensure even close-range shots fly visibly for at least ~65ms while long shots stay crisp
+      const effSpeed = Math.min(baseSpeed, Math.max(55, dist / 0.075));
+      const streakLen = Math.min(dist * 0.45, isDmr ? 7.0 : (isMulti ? 2.4 : 4.2));
+
+      // A. Traveling bright glowing 3D bullet bolt
+      const bolt = this.boltPool[this.boltCursor];
+      this.boltCursor = (this.boltCursor + 1) % this.boltPool.length;
+      bolt.sx = sx; bolt.sy = sy; bolt.sz = sz;
+      bolt.dx = nx; bolt.dy = ny; bolt.dz = nz;
+      bolt.totalDist = dist;
+      bolt.traveled = Math.min(dist, Math.max(0.8, streakLen * 0.45));
+      bolt.speed = effSpeed;
+      bolt.streakLen = streakLen;
+      bolt.radius = boltRadius;
+      bolt.active = true;
+      bolt.mesh.material.color.setHex(tracerColor);
+      bolt.mesh.material.opacity = isMulti ? 0.82 : 0.96;
+      bolt.mesh.quaternion.setFromUnitVectors(this._upVec, this._dirVec);
+      const initTail = Math.max(0, bolt.traveled - streakLen);
+      const initLen = Math.max(0.05, bolt.traveled - initTail);
+      const initMid = (initTail + bolt.traveled) * 0.5;
+      bolt.mesh.position.set(sx + nx * initMid, sy + ny * initMid, sz + nz * initMid);
+      bolt.mesh.scale.set(boltRadius, initLen, boltRadius);
+      bolt.mesh.visible = true;
+
+      // B. Lingering 3D vapor/contrail cylinder following the bullet all the way to impact
+      const trail = this.trailPool[this.trailCursor];
+      this.trailCursor = (this.trailCursor + 1) % this.trailPool.length;
+      trail.sx = sx; trail.sy = sy; trail.sz = sz;
+      trail.dx = nx; trail.dy = ny; trail.dz = nz;
+      trail.totalDist = dist;
+      trail.headDist = bolt.traveled;
+      trail.speed = effSpeed;
+      trail.radius = trailRadius;
+      trail.baseOpacity = trailOpacity;
+      trail.maxLife = trailLife;
+      trail.life = trailLife;
+      // Blend vapor trail softly toward white so sniper/rifle contrails read crisply over both dark walls & bright sky/sand
+      trail.mesh.material.color.setHex(tracerColor).lerp(this._whiteColor, isDmr ? 0.35 : 0.55);
+      trail.mesh.material.opacity = trailOpacity;
+      trail.mesh.quaternion.setFromUnitVectors(this._upVec, this._dirVec);
+      const tMid = trail.headDist * 0.5;
+      trail.mesh.position.set(sx + nx * tMid, sy + ny * tMid, sz + nz * tMid);
+      trail.mesh.scale.set(trailRadius, Math.max(0.05, trail.headDist), trailRadius);
+      trail.mesh.visible = true;
     }
 
-    // Recycle pooled impact sparks
-    const count = shotInfo.brokeShield ? 14 : shotInfo.hit ? 5 : 2;
+    // C. Glowing impact marker flash at exact landing spot (shows hits & misses clearly even at 60m+)
+    const imp = this.impactPool[this.impactCursor];
+    this.impactCursor = (this.impactCursor + 1) % this.impactPool.length;
+    const impColor = shotInfo.isHeadshot
+      ? 0xfacc15
+      : shotInfo.brokeShield
+        ? 0x60a5fa
+        : shotInfo.hit
+          ? (shotInfo.hitShield ? 0x38bdf8 : 0xf43f5e)
+          : tracerColor;
+    const impScale = shotInfo.isHeadshot ? 1.85 : (shotInfo.hit ? 1.35 : (isDmr ? 1.55 : 1.15));
+    const impLife = isDmr ? 0.65 : (shotInfo.hit ? 0.38 : 0.46);
+    imp.mesh.material.color.setHex(impColor);
+    imp.mesh.material.opacity = 0.92;
+    imp.mesh.position.set(ex, ey, ez);
+    imp.baseScale = impScale;
+    imp.mesh.scale.setScalar(impScale);
+    imp.life = impLife;
+    imp.maxLife = impLife;
+    imp.mesh.visible = true;
+
+    // D. Recycle pooled impact sparks
+    const count = shotInfo.brokeShield ? 14 : shotInfo.hit ? 6 : 5;
     const matKey = shotInfo.brokeShield
       ? 'crack'
       : shotInfo.isHeadshot
@@ -949,8 +1086,8 @@ export class ArenaRenderer {
           ? (shotInfo.hitShield ? 'shield' : 'hp')
           : 'wall';
     const mat = this.particleMats[matKey];
-    const speed = shotInfo.brokeShield ? 5.5 : 3.2;
-    const maxLife = shotInfo.brokeShield ? 0.38 : 0.19;
+    const speed = shotInfo.brokeShield ? 5.5 : (shotInfo.hit ? 3.6 : 2.9);
+    const maxLife = shotInfo.brokeShield ? 0.38 : 0.24;
 
     for (let i = 0; i < count; i++) {
       const p = this.particlePool[this.particleCursor];
@@ -964,6 +1101,74 @@ export class ArenaRenderer {
       p.vz = (Math.random() - 0.5) * speed;
       p.life = maxLife;
       p.maxLife = maxLife;
+    }
+  }
+
+  _stepFxPools(dt) {
+    // 1. Update traveling glowing 3D bullet bolts
+    for (let i = 0; i < this.boltPool.length; i++) {
+      const b = this.boltPool[i];
+      if (!b.active) continue;
+      b.traveled += b.speed * dt;
+      const head = Math.min(b.totalDist, b.traveled);
+      const tail = Math.max(0, b.traveled - b.streakLen);
+      if (tail >= b.totalDist) {
+        b.active = false;
+        b.mesh.visible = false;
+      } else {
+        const len = Math.max(0.05, head - tail);
+        const mid = (head + tail) * 0.5;
+        b.mesh.position.set(b.sx + b.dx * mid, b.sy + b.dy * mid, b.sz + b.dz * mid);
+        b.mesh.scale.set(b.radius, len, b.radius);
+      }
+    }
+
+    // 2. Update lingering 3D vapor contrails (grows to impact, then gently widens & fades)
+    for (let i = 0; i < this.trailPool.length; i++) {
+      const t = this.trailPool[i];
+      if (t.life <= 0) continue;
+      t.life -= dt;
+      if (t.life <= 0) {
+        t.mesh.visible = false;
+      } else {
+        t.headDist = Math.min(t.totalDist, t.headDist + t.speed * dt);
+        const frac = t.life / t.maxLife;
+        const r = t.radius * (1 + (1 - frac) * 0.75);
+        const mid = t.headDist * 0.5;
+        t.mesh.position.set(t.sx + t.dx * mid, t.sy + t.dy * mid, t.sz + t.dz * mid);
+        t.mesh.scale.set(r, Math.max(0.05, t.headDist), r);
+        t.mesh.material.opacity = frac * frac * t.baseOpacity;
+      }
+    }
+
+    // 3. Update glowing impact flash markers
+    for (let i = 0; i < this.impactPool.length; i++) {
+      const imp = this.impactPool[i];
+      if (imp.life <= 0) continue;
+      imp.life -= dt;
+      if (imp.life <= 0) {
+        imp.mesh.visible = false;
+      } else {
+        const frac = imp.life / imp.maxLife;
+        imp.mesh.material.opacity = frac * 0.92;
+        imp.mesh.scale.setScalar(imp.baseScale * (0.45 + frac * 0.65));
+      }
+    }
+
+    // 4. Update impact sparks
+    for (let i = 0; i < this.particlePool.length; i++) {
+      const p = this.particlePool[i];
+      if (p.life <= 0) continue;
+      p.life -= dt;
+      if (p.life <= 0) {
+        p.mesh.visible = false;
+      } else {
+        p.vy -= 12 * dt;
+        p.mesh.position.x += p.vx * dt;
+        p.mesh.position.y += p.vy * dt;
+        p.mesh.position.z += p.vz * dt;
+        p.mesh.scale.setScalar(Math.max(0.15, p.life / p.maxLife));
+      }
     }
   }
 
@@ -1144,34 +1349,8 @@ export class ArenaRenderer {
     }
     this._updateCombatantRig(this.teammateRig, teammate, 'TEAMMATE', dt, alpha);
 
-    // 4. Update Pooled Tracers (in-place, zero allocations)
-    for (let i = 0; i < this.tracerPool.length; i++) {
-      const t = this.tracerPool[i];
-      if (t.life <= 0) continue;
-      t.life -= dt;
-      if (t.life <= 0) {
-        t.mesh.visible = false;
-      } else {
-        t.mesh.material.opacity = (t.life / t.maxLife) * (t.baseOpacity || 0.78);
-      }
-    }
-
-    // 5. Update Pooled Particles (scale down smoothly instead of cloning transparent materials)
-    for (let i = 0; i < this.particlePool.length; i++) {
-      const p = this.particlePool[i];
-      if (p.life <= 0) continue;
-      p.life -= dt;
-      if (p.life <= 0) {
-        p.mesh.visible = false;
-      } else {
-        p.vy -= 12 * dt;
-        p.mesh.position.x += p.vx * dt;
-        p.mesh.position.y += p.vy * dt;
-        p.mesh.position.z += p.vz * dt;
-        p.mesh.scale.setScalar(Math.max(0.15, p.life / p.maxLife));
-      }
-    }
-
+    // 4. Update Pooled Volumetric Bullet Bolts, Contrails, Impact Flashes & Sparks
+    this._stepFxPools(dt);
     this._stepTropicalAnim(dt);
     this.renderer.render(this.scene, this.camera);
   }
@@ -1258,28 +1437,8 @@ export class ArenaRenderer {
       this.camera.updateProjectionMatrix();
     }
 
-    // Update Pooled Tracers & Particles
-    for (let i = 0; i < this.tracerPool.length; i++) {
-      const t = this.tracerPool[i];
-      if (t.life <= 0) continue;
-      t.life -= dt;
-      if (t.life <= 0) t.mesh.visible = false;
-      else t.mesh.material.opacity = (t.life / t.maxLife) * (t.baseOpacity || 0.78);
-    }
-    for (let i = 0; i < this.particlePool.length; i++) {
-      const p = this.particlePool[i];
-      if (p.life <= 0) continue;
-      p.life -= dt;
-      if (p.life <= 0) p.mesh.visible = false;
-      else {
-        p.vy -= 12 * dt;
-        p.mesh.position.x += p.vx * dt;
-        p.mesh.position.y += p.vy * dt;
-        p.mesh.position.z += p.vz * dt;
-        p.mesh.scale.setScalar(Math.max(0.15, p.life / p.maxLife));
-      }
-    }
-
+    // Update Pooled Volumetric Bullet Bolts, Contrails, Impact Flashes & Sparks
+    this._stepFxPools(dt);
     this._stepTropicalAnim(dt);
     this.renderer.render(this.scene, this.camera);
   }
