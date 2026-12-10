@@ -227,18 +227,11 @@ export class ViewmodelDevPanel {
     const m = this.vm.getMetrics();
     const pct = (p) => `${(p.x * 100).toFixed(1)}%, ${(p.y * 100).toFixed(1)}%`;
     if (m.optic) {
-      const o = m.optic;
       const body = m.bodyWidthAtBottom === null ? 'n/a' : `${(m.bodyWidthAtBottom * 100).toFixed(1)}%`;
-      this.readout.textContent = [
-        `reticle     ${pct(o.reticle)}`,
-        `outer L / R ${(o.leftOuter.x * 100).toFixed(1)}% / ${(o.rightOuter.x * 100).toFixed(1)}%`,
-        `outer width ${((o.rightOuter.x - o.leftOuter.x) * 100).toFixed(1)}%`,
-        `support top ${(o.leftTip.y * 100).toFixed(1)}%`,
-        `open bottom ${(o.openBottom.y * 100).toFixed(1)}%`,
-        `base        ${(o.base.y * 100).toFixed(1)}%`,
-        `ammo        ${o.ammo ? pct(o.ammo) : 'off'}`,
-        `body @ bottom ${body}`,
-      ].join('\n');
+      const lines = Object.entries(m.optic).map(([key, p]) => (
+        p ? `${key.padEnd(13)}${(p.x * 100).toFixed(1)}%, ${(p.y * 100).toFixed(1)}%` : `${key.padEnd(13)}off`
+      ));
+      this.readout.textContent = [...lines, `body @ bottom ${body}`].join('\n');
       return;
     }
     this.readout.textContent = [

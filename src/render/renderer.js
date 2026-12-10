@@ -616,18 +616,17 @@ export class ArenaRenderer {
       this.camera.rotation.z = player.recoilPunchRoll || 0;
     }
 
-    // 2. Viewmodel has its own camera/FOV; 3x hides it behind the HUD optic overlay while ADS.
+    // 2. Viewmodel has its own camera/FOV; every scope draws its optic on the gun.
     const weapon = WEAPONS[player.weaponId];
     const scopeId = normalizeScopeId(player.weaponScopes?.[player.weaponId]);
     const scopeCfg = SCOPES[scopeId];
     const adsFovMult = scopeCfg ? scopeCfg.fovMult : weapon.adsFovMult;
     const speed = Math.hypot(player.vel.x, player.vel.z);
-    const inHcogOverlay = scopeId === '3x' && player.adsBlend > 0.62;
-    this.viewmodel.update(player, weapon, dt, speed, scopeId, inHcogOverlay);
+    this.viewmodel.update(player, weapon, dt, speed, scopeId);
 
-    // Dynamic FOV (per-weapon 1x / 2x / 3x Scope zoom!); 1x and 2x follow the viewmodel's timed ADS blend
+    // Dynamic FOV: zoom follows the viewmodel's timed ADS blend
     const speedFovBoost = Math.max(0, (speed - 6.0) * 1.35);
-    const adsZoomT = scopeId === '3x' ? player.adsBlend : this.viewmodel.adsEase;
+    const adsZoomT = this.viewmodel.adsEase;
     const zoomBaseFov = this.baseFov + speedFovBoost;
     const magnification = this.viewmodel.getMagnification(scopeId);
     // ADS FOV = 2 atan(tan(base / 2) / magnification), with the FOV in degrees.

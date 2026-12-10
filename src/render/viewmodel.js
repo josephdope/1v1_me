@@ -2,6 +2,7 @@ import * as THREE from '../../vendor/three.module.min.js';
 import { createViewmodelConfig } from './viewmodelConfig.js';
 import { createOpticConfig } from './opticConfig.js';
 import { OpenFrameOptic } from './openFrameOptic.js';
+import { PrecisionOptic } from './precisionOptic.js';
 
 const DEG = Math.PI / 180;
 const SWITCH_TIME = 0.46;
@@ -91,7 +92,10 @@ export class Viewmodel {
 
     this._buildGun();
     this._buildSight();
-    this.optics = { '2x': new OpenFrameOptic(this.gun, createOpticConfig('2x')) };
+    this.optics = {
+      '2x': new OpenFrameOptic(this.gun, createOpticConfig('2x')),
+      '3x': new PrecisionOptic(this.gun, createOpticConfig('3x')),
+    };
     this.activeOptic = null;
     this.setWeaponStyle({ accentColor: 0xff8c38, modelStyle: 'smg', barrelScale: 1 });
     this.scopeId = null;
@@ -207,7 +211,6 @@ export class Viewmodel {
       frameB: mk(metalMat), chamL: mk(metalMat), chamR: mk(metalMat),
       riser: mk(bodyMat),
       lightBar: mk(new THREE.MeshBasicMaterial({ color: 0xa5f3fc })),
-      scopeBox: mk(bodyMat),
     };
 
     const reticleMat = new THREE.MeshBasicMaterial({ color: 0xc8f6ff });
@@ -283,9 +286,6 @@ export class Viewmodel {
     p.frameB.scale.set(W, tb, depth);
     this._segment(p.chamL, -xp, -bottom + chamfer, -xp + chamfer, -bottom + tb / 2, t, depth);
     this._segment(p.chamR, xp, -bottom + chamfer, xp - chamfer, -bottom + tb / 2, t, depth);
-    p.scopeBox.position.set(0, (top - bottom) / 2, 0);
-    p.scopeBox.rotation.set(0, 0, 0);
-    p.scopeBox.scale.set(W * 0.75, top + bottom, 0.09);
 
     const receiverTop = -c.sightAnchorY;
     const riserH = Math.max(0.01, -bottom - receiverTop + 0.01);
@@ -306,7 +306,7 @@ export class Viewmodel {
     });
   }
 
-  /** 1x: open reflex. 2x: modular open-frame optic. 3x: solid housing under the HUD overlay. */
+  /** 1x: open reflex. 2x and 3x: modular optics with their own geometry, reticle and ADS pose. */
   setScope(id) {
     if (this.scopeId === id) return;
     this.scopeId = id;
@@ -315,7 +315,6 @@ export class Viewmodel {
     for (const o of Object.values(this.optics)) o.setVisible(o === this.activeOptic);
     this.sight.visible = !this.activeOptic;
     for (const k of ['postL', 'postR', 'tipL', 'tipR', 'frameB', 'chamL', 'chamR']) p[k].visible = id === '1x';
-    p.scopeBox.visible = id === '3x';
     this.reticle.visible = id === '1x';
   }
 
@@ -351,10 +350,9 @@ export class Viewmodel {
     return A;
   }
 
-  /** overlayHidden: the 2x/3x HUD overlay owns the sight picture, but the ADS blend must keep advancing. */
-  update(player, weapon, dt, speed, scopeId = '1x', overlayHidden = false) {
+  update(player, weapon, dt, speed, scopeId = '1x') {
     const c = this.cfg;
-    this.visible = player.alive && !overlayHidden;
+    this.visible = player.alive;
     this.root.visible = this.visible;
     if (!player.alive) return;
     this.setScope(scopeId);

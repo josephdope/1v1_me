@@ -658,27 +658,8 @@ export class HUDController {
     this._setText('ammoCurr', this.el.ammoCurr, String(player.ammo[player.weaponId]));
     this._setText('ammoMax', this.el.ammoMax, String(w.magSize));
 
-    // Apex-Style HCOG Optic Overlay (3x Ranger when ADS; 1x and 2x draw their optics on the viewmodel)
-    const activeScope = normalizeScopeId(player.weaponScopes?.[player.weaponId]);
-    const showScope = player.alive && player.adsBlend > 0.35 && activeScope === '3x';
-    if (this.el.scopeOverlay) {
-      this._setToggle('scHidden', this.el.scopeOverlay, 'hidden', !showScope);
-      if (showScope) {
-        const cls = `scope-${activeScope}`;
-        if (this._cache.scCls !== cls) {
-          this._cache.scCls = cls;
-          this.el.scopeOverlay.className = cls;
-        }
-        const op = String(Math.round(Math.min(1, (player.adsBlend - 0.35) / 0.45) * 100) / 100);
-        if (this._cache.scOp !== op) {
-          this._cache.scOp = op;
-          this.el.scopeOverlay.style.opacity = op;
-        }
-      }
-    }
-    this._setToggle('chHcog', this.el.crosshair, 'ch-ads-hcog', showScope && player.adsBlend > 0.58);
-    // The 1x reflex and 2x open-frame optics draw their own reticle in the viewmodel
-    this._setToggle('ch1x', this.el.crosshair, 'ch-ads-1x', (activeScope === '1x' || activeScope === '2x') && player.alive && player.adsBlend > 0.55);
+    // Every scope draws its own reticle on the viewmodel, so the hip crosshair hides while ADS
+    this._setToggle('ch1x', this.el.crosshair, 'ch-ads-1x', player.alive && player.adsBlend > 0.55);
 
     // Dynamic Crosshair Spread (reflects shotgun width + ADS Precision Choke!)
     let gap;

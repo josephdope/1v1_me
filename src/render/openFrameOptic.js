@@ -12,7 +12,7 @@ const GEOM_KEYS = [
 ];
 
 /** Offsets a polyline into a closed outline of constant width with mitered joints and a flat horizontal start cap. */
-function ribbonOutline(points, half) {
+export function ribbonOutline(points, half) {
   const n = points.length;
   const left = [];
   const right = [];
@@ -37,20 +37,20 @@ function ribbonOutline(points, half) {
   if (Math.abs(d0.y) > 1e-6) {
     for (const q of [left[0], right[0]]) q.addScaledVector(d0, (points[0].y - q.y) / d0.y);
   }
-  return { left, right, outline: [...left, ...right.reverse()] };
+  return { left, right, outline: [...left, ...[...right].reverse()] };
 }
 
-function extrudePolygon(pts, depth) {
+export function extrudePolygon(pts, depth, bevel = BEVEL) {
   const geo = new THREE.ExtrudeGeometry(new THREE.Shape(pts), {
-    depth: Math.max(0.001, depth - BEVEL * 2),
+    depth: Math.max(0.001, depth - bevel * 2),
     bevelEnabled: true,
-    bevelThickness: BEVEL,
-    bevelSize: BEVEL,
-    bevelOffset: -BEVEL,
+    bevelThickness: bevel,
+    bevelSize: bevel,
+    bevelOffset: -bevel,
     bevelSegments: 1,
     steps: 1,
   });
-  geo.translate(0, 0, -depth / 2 + BEVEL);
+  geo.translate(0, 0, -depth / 2 + bevel);
   return geo;
 }
 
