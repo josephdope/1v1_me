@@ -239,7 +239,7 @@ export class GamepadManager {
         if (bestErrDeg < 5.8) {
           const factor = 1 - bestErrDeg / 5.8;
           const slowScale = Math.min(1.25, strength / 0.75);
-          slowdownMult = 1 - factor * (0.36 + player.adsBlend * 0.14) * slowScale;
+          slowdownMult = 1 - factor * 0.36 * slowScale;
         }
 
         // 2. Rotational assist inside a 12 degree cone, requires stick engagement
