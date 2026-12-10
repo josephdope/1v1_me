@@ -114,7 +114,6 @@ class Echo1v1Game {
     if (this.hud.el.loadout2) this.hud.el.loadout2.value = this.loadout[1];
     this._syncRecoilSlidersUI();
     this._syncScopePickersUI();
-    this._syncPracticeUI();
 
     // Mode: 'bot' (solo) | 'pvp' (1v1 vs friend) | 'coop' (2v2 with friend vs Echo Bots) | 'bot_duel'
     this.mode = 'bot';
@@ -181,6 +180,7 @@ class Echo1v1Game {
       winsBot: 0,
       profile: createPracticeBotProfile(savedPracticeSkill, savedPracticeWeapon),
     };
+    this._syncPracticeUI();
     this._lbFilteredCache = [];
     this._syncLocalBotToLeaderboard();
     if (this.hud.el.inputPlayerName) {
@@ -297,6 +297,7 @@ class Echo1v1Game {
   }
 
   _syncPracticeUI() {
+    if (!this.practice) return;
     const pct = Math.max(0, Math.min(100, Math.round(this.practice.skillPct)));
     const tier = getPracticeTierLabel(pct);
     const sample = createPracticeBotProfile(pct, this.practice.weaponId === 'random' ? 'viper9' : this.practice.weaponId);
