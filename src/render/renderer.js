@@ -1091,6 +1091,8 @@ export class ArenaRenderer {
         this.vmReceiver.scale.set(0.72, 1.18, 0.56);
       } else if (st === 'shotgun') {
         this.vmReceiver.scale.set(1.38, 1.08, 1.08);
+      } else if (st === 'dmr') {
+        this.vmReceiver.scale.set(0.92, 0.96, 1.32);
       } else if (st === 'heavy_ar') {
         this.vmReceiver.scale.set(1.2, 1.04, 1.02);
       } else if (st === 'pdw') {

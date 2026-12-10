@@ -317,6 +317,41 @@ export const WEAPONS = {
       [0.0, 3.2], [-0.22, 3.3], [0.22, 3.3], [-0.18, 3.4], [0.18, 3.4],
     ],
   },
+  talon70: {
+    id: 'talon70',
+    name: 'Talon-70 DMR',
+    shortName: 'TALON-70',
+    classLabel: 'SNIPER DMR',
+    damage: 55,
+    headMult: 2.15, // 118 headshot! (1-shot shield crack + 2-tap headshot elim, Apex Longbow DMR feel)
+    rpm: 78,        // ~0.77s semi-auto DMR cadence
+    semiAuto: true,
+    pellets: 1,
+    burstSize: 0,
+    burstDelay: 0,
+    magSize: 6,
+    reloadTime: 2.45,
+    hipSpreadDeg: 4.8,
+    adsSpreadDeg: 0.03, // Razor-sharp ADS sniper precision
+    adsMoveMult: 0.50,
+    adsFovMult: 0.62,
+    recoilScale: 1.72,
+    recoilHorizSmooth: 0.40,
+    recoilVertSmooth: 0.28,
+    recoilRecoverRatio: 0.85, // Recovers cleanly between semi-auto DMR shots
+    recoilResetTime: 0.14,
+    recoilJitterDeg: 0.16,
+    cameraPunch: 4.10,
+    tracerColor: 0x86efac,
+    accentColor: 0x22c55e,
+    modelStyle: 'dmr',
+    barrelScale: 2.05,
+    range: 180,
+    // Heavy vertical sniper DMR kick that settles smoothly back on target between shots
+    pattern: [
+      [0.0, 3.1], [-0.14, 3.2], [0.14, 3.2], [-0.12, 3.25], [0.12, 3.25], [0.0, 3.3],
+    ],
+  },
 };
 
-export const WEAPON_LIST = ['viper9', 'pulse30', 'anvil47', 'stalker5', 'hawk45', 'shatter11'];
+export const WEAPON_LIST = ['viper9', 'pulse30', 'anvil47', 'stalker5', 'hawk45', 'shatter11', 'talon70'];

@@ -43,6 +43,7 @@ export class SoundEngine {
       stalker5: { type: 'square', startFreq: 195, endFreq: 58, filterFreq: 2150, dur: 0.055, boost: 0.95 },
       hawk45: { type: 'sawtooth', startFreq: 98, endFreq: 28, filterFreq: 1450, dur: 0.14, boost: 1.38 },
       shatter11: { type: 'sawtooth', startFreq: 86, endFreq: 24, filterFreq: 920, dur: 0.20, boost: 1.55 },
+      talon70: { type: 'sawtooth', startFreq: 112, endFreq: 22, filterFreq: 1950, dur: 0.24, boost: 1.62 },
     };
     const p = profiles[weaponId] || profiles.viper9;
 
@@ -64,7 +65,7 @@ export class SoundEngine {
     const filter = this.ctx.createBiquadFilter();
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(p.filterFreq, now);
-    filter.Q.value = weaponId === 'shatter11' ? 0.55 : (weaponId === 'stalker5' ? 1.25 : 0.9);
+    filter.Q.value = weaponId === 'shatter11' ? 0.55 : (weaponId === 'talon70' ? 0.65 : (weaponId === 'stalker5' ? 1.25 : 0.9));
     const nGain = this.ctx.createGain();
     nGain.gain.setValueAtTime(gainScale * p.boost * 0.9, now);
     nGain.gain.exponentialRampToValueAtTime(0.001, now + p.dur * 0.9);
@@ -85,6 +86,21 @@ export class SoundEngine {
       rack.connect(rg).connect(this.ctx.destination);
       rack.start(now + 0.27);
       rack.stop(now + 0.43);
+    }
+
+    // Crisp supersonic DMR crack + subtle bolt echo for Talon-70 sniper shots
+    if (weaponId === 'talon70') {
+      const crack = this.ctx.createBufferSource();
+      crack.buffer = this.noiseBuffer;
+      const hp = this.ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.setValueAtTime(2400, now);
+      const cg = this.ctx.createGain();
+      cg.gain.setValueAtTime(gainScale * 0.95, now);
+      cg.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
+      crack.connect(hp).connect(cg).connect(this.ctx.destination);
+      crack.start(now);
+      crack.stop(now + 0.15);
     }
   }
 

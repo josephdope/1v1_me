@@ -4,25 +4,25 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209ah" />
+  <link rel="stylesheet" href="./styles.css?v=20261209ai" />
   <script type="importmap">
   {
     "imports": {
-      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209ah",
-      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209ah",
-      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209ah",
-      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209ah",
-      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209ah",
-      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209ah",
-      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209ah",
-      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209ah",
-      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209ah",
-      "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209ah",
-      "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209ah",
-      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209ah",
-      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209ah",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209ah",
-      "./src/main.js": "./src/main.js?v=20261209ah"
+      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209ai",
+      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209ai",
+      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209ai",
+      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209ai",
+      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209ai",
+      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209ai",
+      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209ai",
+      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209ai",
+      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209ai",
+      "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209ai",
+      "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209ai",
+      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209ai",
+      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209ai",
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209ai",
+      "./src/main.js": "./src/main.js?v=20261209ai"
     }
   }
   </script>
@@ -249,6 +249,7 @@
                     <option value="stalker5">Stalker-5 (5-Burst PDW)</option>
                     <option value="hawk45">Hawk-45 (Hand Cannon)</option>
                     <option value="shatter11">Shatter-11 (Choke Shotgun)</option>
+                    <option value="talon70">Talon-70 (Sniper DMR)</option>
                   </select>
                 </label>
                 <div class="scope-picker" id="scope-picker-1">
@@ -274,6 +275,7 @@
                     <option value="stalker5">Stalker-5 (5-Burst PDW)</option>
                     <option value="hawk45">Hawk-45 (Hand Cannon)</option>
                     <option value="shatter11">Shatter-11 (Choke Shotgun)</option>
+                    <option value="talon70">Talon-70 (Sniper DMR)</option>
                   </select>
                 </label>
                 <div class="scope-picker" id="scope-picker-2">
@@ -396,6 +398,7 @@
               <option value="stalker5">Stalker-5 PDW</option>
               <option value="hawk45">Hawk-45 Revolver</option>
               <option value="shatter11">Shatter-11 Shotgun</option>
+              <option value="talon70">Talon-70 DMR</option>
             </select>
           </label>
           <button id="btn-play-practice" type="button" class="btn secondary practice-btn">Fight Practice Bot</button>
@@ -654,7 +657,7 @@
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209ah"></script>
-  <script type="module" src="./src/main.js?v=20261209ah"></script>
+  <script src="./vendor/peerjs.min.js?v=20261209ai"></script>
+  <script type="module" src="./src/main.js?v=20261209ai"></script>
 </body>
 </html>
