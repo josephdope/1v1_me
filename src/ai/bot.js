@@ -312,11 +312,12 @@ export class AdaptiveBotBrain {
       }
     }
 
-    // Crouch-spam during active gunfights matching player's crouchFireRate
+    // Crouch-spam during active gunfights matching player's crouchFireRate (faster pulses for elite bots)
     if (los && !input.sprint && !bot.sliding) {
       this.crouchPulseTimer -= dt;
       if (this.crouchPulseTimer <= 0) {
-        this.crouchPulseTimer = 0.18 + Math.random() * 0.24;
+        const elite = p.aimLockBoost || 0;
+        this.crouchPulseTimer = (0.18 - elite * 0.06) + Math.random() * (0.22 - elite * 0.08);
         this.crouchActive = Math.random() < p.crouchFireRate;
       }
       if (this.crouchActive) input.crouch = true;
@@ -376,12 +377,14 @@ export class AdaptiveBotBrain {
 
     this.strafeTimer -= dt;
     if (this.strafeTimer <= 0) {
-      // Natural human combat strafe cadence floor (~1.25 Hz) scaling up with learned strafeSwitchHz
-      const effectiveHz = Math.max(1.25, (p.strafeSwitchHz || 1.2) * 1.15);
+      // Natural human combat strafe cadence floor (~1.25 Hz) scaling up cleanly for elite 70-100% bots
+      const elite = p.aimLockBoost || 0;
+      const effectiveHz = Math.max(1.25, (p.strafeSwitchHz || 1.2) * (1.15 + elite * 0.15));
       const basePeriod = 1 / effectiveHz;
       // Vary short-cuts and slightly longer swings so movement feels organic, not robotic
       const swingShape = Math.random() < 0.35 ? (0.45 + Math.random() * 0.35) : (0.65 + Math.random() * 0.65);
-      this.strafeTimer = Math.max(0.20, Math.min(0.95, basePeriod * swingShape));
+      const minCut = elite > 0.6 ? 0.13 : 0.20;
+      this.strafeTimer = Math.max(minCut, Math.min(0.95, basePeriod * swingShape));
 
       // Compute opponent lateral velocity relative to line-of-sight
       const oppLat = opponent.vel.x * perpX + opponent.vel.z * perpZ;
@@ -424,17 +427,28 @@ export class AdaptiveBotBrain {
 
   computeAimAndFire(bot, opponent, input, dt, horizDist, los, botEye, oppChest, oppHead) {
     const p = this.profile;
+    const elite = Math.max(
+      p.aimLockBoost || 0,
+      clamp(1 - ((p.trackingErrorDeg ?? 6) - 0.35) / 2.2, 0, 1) * 0.65
+    );
 
-    // Periodically decide chest vs head target point according to learned headshotBias
+    // Periodically decide chest vs head target point according to headshotBias
     this.aimHeadSwitchTimer -= dt;
     if (this.aimHeadSwitchTimer <= 0) {
-      this.aimHeadSwitchTimer = 0.45 + Math.random() * 0.55;
+      this.aimHeadSwitchTimer = (0.45 - elite * 0.25) + Math.random() * (0.50 - elite * 0.25);
       this.aimHeadTarget = Math.random() < p.headshotBias;
     }
 
-    const targetPos = this.aimHeadTarget ? oppHead : oppChest;
+    const baseTarget = this.aimHeadTarget ? oppHead : oppChest;
+    // Slight velocity lead for elite 70-100% bots so they don't lag behind fast side-strafers!
+    const leadSec = los ? elite * 0.035 : 0;
+    const targetPos = {
+      x: baseTarget.x + (opponent.vel.x - bot.vel.x) * leadSec,
+      y: baseTarget.y + (opponent.vel.y - bot.vel.y) * leadSec * 0.5,
+      z: baseTarget.z + (opponent.vel.z - bot.vel.z) * leadSec,
+    };
 
-    // Smooth sinusoidal human-like micro-sway scaled to player's learned trackingErrorDeg
+    // Smooth sinusoidal micro-sway scaled to trackingErrorDeg
     const errRad = (p.trackingErrorDeg * Math.PI) / 180;
     const wobbleYaw =
       (Math.sin(this.time * 3.1 + this.noisePhaseA) * 0.6 +
@@ -447,49 +461,72 @@ export class AdaptiveBotBrain {
     const ty = targetPos.y - botEye.y;
     const tz = targetPos.z - botEye.z;
     const tHoriz = Math.hypot(tx, tz) || 0.01;
+    const tDistSq = tx * tx + tz * tz + 0.01;
 
     const desiredYaw = Math.atan2(-tx, -tz) + wobbleYaw;
     const desiredPitch = Math.atan2(ty, tHoriz) + wobblePitch;
 
-    // Spring-damper aim tracking scaled by training syncLevel (sluggish when Rookie -> crisp when Mirror)
+    // Velocity feedforward angular rate so 70%+ bots stay glued to fast-strafing opponents
+    const relVx = opponent.vel.x - bot.vel.x;
+    const relVz = opponent.vel.z - bot.vel.z;
+    const targetYawRate = (tx * relVz - tz * relVx) / tDistSq; // exact d/dt atan2(-tx, -tz)
+
+    // Spring-damper aim tracking scaled by syncLevel + elite precision lock
     const sync = p.syncLevel !== undefined ? p.syncLevel : 0.7;
     const yawDiff = wrapAngle(desiredYaw - this.aimYaw);
     const pitchDiff = desiredPitch - this.aimPitch;
 
-    const stiffness = los ? (24 + sync * 64) : (16 + sync * 24);
-    const damping = los ? (9 + sync * 7) : (7 + sync * 4);
-    this.aimVelYaw += (yawDiff * stiffness - this.aimVelYaw * damping) * dt;
+    const stiffness = los ? (24 + sync * 64 + elite * 220) : (16 + sync * 24 + elite * 50);
+    const damping = los ? Math.max(9 + sync * 7, Math.sqrt(stiffness) * 1.95) : (7 + sync * 4);
+    const ffYaw = los ? targetYawRate * elite * 0.92 : 0;
+
+    this.aimVelYaw += (yawDiff * stiffness - (this.aimVelYaw - ffYaw) * damping) * dt;
     this.aimVelPitch += (pitchDiff * stiffness - this.aimVelPitch * damping) * dt;
 
     const maxRateRad = (p.flickSpeedDeg * Math.PI) / 180;
     this.aimVelYaw = clamp(this.aimVelYaw, -maxRateRad, maxRateRad);
-    this.aimVelPitch = clamp(this.aimVelPitch, -maxRateRad * 0.75, maxRateRad * 0.75);
+    this.aimVelPitch = clamp(this.aimVelPitch, -maxRateRad * 0.85, maxRateRad * 0.85);
 
     this.aimYaw = wrapAngle(this.aimYaw + this.aimVelYaw * dt);
     this.aimPitch = clamp(this.aimPitch + this.aimVelPitch * dt, -1.35, 1.35);
 
+    // At 70-100% elite skill, apply progressive tracking lock so 70%+ beams and 95%+ is nearly unbeatable
+    if (los && elite > 0.40) {
+      const snap = clamp((elite - 0.40) / 0.60, 0, 1);
+      const pull = snap * snap * 0.82;
+      this.aimYaw = wrapAngle(this.aimYaw + wrapAngle(desiredYaw - this.aimYaw) * pull);
+      this.aimPitch = clamp(this.aimPitch + (desiredPitch - this.aimPitch) * pull, -1.35, 1.35);
+    }
+
     input.yaw = this.aimYaw;
     input.pitch = this.aimPitch;
 
-    // Rookie bots hesitate between short bursts; trained bots maintain steady pressure
+    // Rookie bots hesitate between short bursts; trained & elite bots maintain relentless pressure
     if (this.rookieHesitateTimer > 0) {
       this.rookieHesitateTimer -= dt;
     } else if (sync < 0.45 && Math.random() < dt * (1.2 - sync * 2.2)) {
       this.rookieHesitateTimer = 0.25 + (1 - sync) * 0.35;
     }
 
-    // Firing & ADS decision (respecting learned reaction time!)
-    const totalAimErrDeg = (Math.hypot(yawDiff, pitchDiff) * 180) / Math.PI;
+    // Firing & ADS decision (respecting reaction time; elite bots ADS cleanly to eliminate hipfire bloom!)
+    const postYawDiff = wrapAngle(desiredYaw - this.aimYaw);
+    const postPitchDiff = desiredPitch - this.aimPitch;
+    const totalAimErrDeg = (Math.hypot(postYawDiff, postPitchDiff) * 180) / Math.PI;
     const readyToShoot = los && this.losTime >= p.reactionTime && bot.healingTimer <= 0 && this.rookieHesitateTimer <= 0;
+    const fireGateDeg = elite > 0.7 ? Math.max(3.2, p.trackingErrorDeg * 3.0) : Math.max(9.5, p.trackingErrorDeg * 2.2);
 
-    if (readyToShoot && totalAimErrDeg < Math.max(9.5, p.trackingErrorDeg * 2.2)) {
+    const weapon = WEAPONS[bot.weaponId];
+    if (readyToShoot && totalAimErrDeg < fireGateDeg) {
       input.fire = true;
       const adsProb = horizDist < 11.5 ? p.adsCloseRate : p.adsMidRate;
-      input.ads = (adsProb > 0.5) || (horizDist > 13.5 && adsProb > 0.3);
+      const eliteAds = elite >= 0.42 && weapon.pellets === 1 && horizDist > 4.0;
+      input.ads = eliteAds || (adsProb > 0.5) || (horizDist > 13.5 && adsProb > 0.3);
+    } else if (los && elite >= 0.5 && weapon.pellets === 1 && horizDist > 5.0 && bot.healingTimer <= 0) {
+      // Pre-ADS while acquiring target so the very first bullet has zero hipfire bloom!
+      input.ads = true;
     }
 
     // Smart reload when behind cover and mag is low
-    const weapon = WEAPONS[bot.weaponId];
     if (!los && bot.ammo[bot.weaponId] < weapon.magSize * 0.45 && bot.reloadTimer <= 0 && bot.healingTimer <= 0) {
       input.reload = true;
     }

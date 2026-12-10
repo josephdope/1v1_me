@@ -352,22 +352,38 @@ export function getPracticeTierLabel(skillPct) {
   if (s < 30) return 'BRONZE';
   if (s < 45) return 'SILVER';
   if (s < 60) return 'GOLD';
-  if (s < 75) return 'PLATINUM';
-  if (s < 90) return 'DIAMOND';
-  return 'PREDATOR';
+  if (s < 70) return 'PLATINUM';
+  if (s < 80) return 'DIAMOND';
+  if (s < 90) return 'MASTER';
+  if (s < 95) return 'PREDATOR';
+  return 'APEX GOD';
+}
+
+/**
+ * Piecewise linear helper over [skillPct, value] keyframes for crisp difficulty shaping
+ * (gentle 0..65%, sharp competitive jump at 70%+, near-unbeatable 95..100%).
+ */
+function sampleCurve(s, points) {
+  if (s <= points[0][0]) return points[0][1];
+  for (let i = 1; i < points.length; i++) {
+    const [x0, y0] = points[i - 1];
+    const [x1, y1] = points[i];
+    if (s <= x1) {
+      const f = (s - x0) / Math.max(1e-6, x1 - x0);
+      return y0 + (y1 - y0) * f;
+    }
+  }
+  return points[points.length - 1][1];
 }
 
 /**
  * Generate a standalone Practice Bot profile from a 0..100 skill slider.
- * Scales aim precision, reaction time, flick speed, headshot bias, strafe speed/cadence,
- * anti-mirror dodging, crouch-strafing, slide-jumping, wall-bouncing, and tactical IQ.
+ * Scales aim precision, predictive lock, reaction time, flick speed, headshot bias,
+ * strafe cadence, anti-mirror dodging, crouch-strafing, slide-jumping, wall-bouncing, and tactical IQ.
  */
 export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random') {
   const s = Math.max(0, Math.min(100, Number(skillPct) || 0));
   const t = s / 100;
-  // Slightly curved ramp for advanced mechanics so 0-30 feels approachable and 80-100 feels cracked!
-  const adv = Math.pow(t, 1.35);
-  const lerp = (a, b, f) => a + (b - a) * f;
   const tier = getPracticeTierLabel(s);
   const chosenWeapon = weaponChoice === 'random'
     ? WEAPON_LIST[Math.floor(Math.random() * WEAPON_LIST.length)]
@@ -379,32 +395,33 @@ export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random')
     isPractice: true,
     skillPct: Math.round(s),
     tierLabel: tier,
-    generation: Math.max(1, Math.round(1 + t * 14)),
-    roundsLearned: Math.round(t * 15),
-    syncLevel: t,
+    generation: Math.max(1, Math.round(1 + t * 19)),
+    roundsLearned: Math.round(t * 20),
+    syncLevel: Math.min(1, sampleCurve(s, [[0, 0], [50, 0.52], [70, 0.80], [95, 0.98], [100, 1.0]])),
 
-    // Aiming skill scaling
-    reactionTime: lerp(0.66, 0.13, t),            // 660ms -> 130ms
-    trackingErrorDeg: lerp(13.2, 1.35, Math.pow(t, 0.85)), // 13.2° -> 1.35°
-    flickSpeedDeg: lerp(95, 530, t),              // 95 -> 530 deg/s
-    headshotBias: lerp(0.02, 0.38, adv),          // 2% -> 38%
-    adsCloseRate: lerp(0.15, 0.32, t),
-    adsMidRate: lerp(0.28, 0.88, t),
+    // Aiming skill scaling (70%+ is sharp Diamond/Master; 95-100% is near-unbeatable laser beam)
+    reactionTime: sampleCurve(s, [[0, 0.65], [40, 0.38], [60, 0.24], [70, 0.14], [85, 0.09], [95, 0.055], [100, 0.038]]),
+    trackingErrorDeg: sampleCurve(s, [[0, 13.0], [40, 6.8], [60, 3.6], [70, 1.35], [80, 0.78], [90, 0.42], [95, 0.22], [100, 0.08]]),
+    flickSpeedDeg: sampleCurve(s, [[0, 95], [50, 310], [70, 640], [85, 920], [95, 1300], [100, 1700]]),
+    headshotBias: sampleCurve(s, [[0, 0.02], [45, 0.14], [65, 0.26], [70, 0.40], [85, 0.60], [95, 0.80], [100, 0.92]]),
+    aimLockBoost: sampleCurve(s, [[0, 0], [55, 0.12], [70, 0.62], [80, 0.78], [90, 0.90], [95, 0.96], [100, 1.0]]),
+    adsCloseRate: sampleCurve(s, [[0, 0.12], [60, 0.35], [70, 0.62], [95, 0.88], [100, 0.94]]),
+    adsMidRate: sampleCurve(s, [[0, 0.25], [50, 0.70], [70, 0.92], [100, 0.98]]),
 
     // Movement skill scaling
-    strafeSwitchHz: lerp(0.85, 3.0, t),           // 0.85 -> 3.0 Hz
-    mirrorBias: lerp(0.54, 0.24, t),              // Balanced -> evasive anti-mirror
-    crouchFireRate: lerp(0.0, 0.48, adv),         // 0% -> 48% crouch-strafing
-    slideJumpRate: lerp(0.0, 0.78, adv),          // 0% -> 78% slide-jump peeks
-    wallBounceRate: lerp(0.0, 0.46, Math.pow(t, 1.6)), // 0% -> 46% wall-bounces
-    combatJumpRate: lerp(0.0, 0.24, adv),
+    strafeSwitchHz: sampleCurve(s, [[0, 0.85], [50, 1.9], [70, 2.8], [85, 3.4], [95, 4.0], [100, 4.4]]),
+    mirrorBias: sampleCurve(s, [[0, 0.54], [50, 0.40], [70, 0.26], [95, 0.16], [100, 0.12]]),
+    crouchFireRate: sampleCurve(s, [[0, 0.0], [45, 0.14], [70, 0.44], [85, 0.60], [95, 0.74], [100, 0.80]]),
+    slideJumpRate: sampleCurve(s, [[0, 0.0], [45, 0.22], [70, 0.62], [85, 0.82], [95, 0.94], [100, 0.98]]),
+    wallBounceRate: sampleCurve(s, [[0, 0.0], [55, 0.12], [70, 0.38], [95, 0.68], [100, 0.78]]),
+    combatJumpRate: sampleCurve(s, [[0, 0.0], [50, 0.08], [70, 0.20], [95, 0.30], [100, 0.34]]),
 
     // Tactical IQ scaling
-    preferredRange: lerp(15.5, 10.8, t),
-    coverUsage: lerp(0.08, 0.40, t),
-    aggressionOnCrack: lerp(0.16, 0.88, t),
-    retreatOnCracked: lerp(0.10, 0.72, t),
-    healTendency: lerp(0.04, 0.58, adv),
+    preferredRange: sampleCurve(s, [[0, 15.8], [50, 12.6], [70, 11.2], [95, 10.2], [100, 9.8]]),
+    coverUsage: sampleCurve(s, [[0, 0.08], [50, 0.24], [70, 0.38], [95, 0.48], [100, 0.52]]),
+    aggressionOnCrack: sampleCurve(s, [[0, 0.16], [50, 0.55], [70, 0.80], [95, 0.94], [100, 0.98]]),
+    retreatOnCracked: sampleCurve(s, [[0, 0.10], [50, 0.42], [70, 0.68], [95, 0.84], [100, 0.90]]),
+    healTendency: sampleCurve(s, [[0, 0.04], [50, 0.28], [70, 0.52], [95, 0.74], [100, 0.82]]),
     preferredWeapon: chosenWeapon,
     strafeClips: [],
   };
