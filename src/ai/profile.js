@@ -24,7 +24,10 @@ export const ROOKIE_STATS = {
 
   strafeSwitchHz: 0.38,     // Slow predictable drift
   mirrorBias: 0.50,
+  strafeLeftRatio: 0.50,    // Neutral 50/50 left-right before learning player's favored direction
+  stationaryFireRate: 0.45, // Rookies hesitate/plant feet while shooting
   crouchFireRate: 0.0,      // Never crouch-strafes at first
+  crouchSwitchHz: 0.4,      // Slow crouch toggle
   slideJumpRate: 0.0,       // No movement tech at first
   wallBounceRate: 0.0,
   combatJumpRate: 0.02,
@@ -34,13 +37,20 @@ export const ROOKIE_STATS = {
   aggressionOnCrack: 0.15,  // Passive when you're cracked
   retreatOnCracked: 0.10,   // Doesn't disengage when cracked
   healTendency: 0.04,       // Rarely uses shield cells
+  swapOnEmptyRate: 0.05,    // Rookies forget to swap to secondary
 };
 
 export function computeSyncLevel(roundsLearned) {
   if (!roundsLearned || roundsLearned <= 0) return 0;
-  // Smooth asymptotic training curve:
-  // R1: 18%, R2: 33%, R3: 45%, R4: 55%, R5: 63%, R7: 75%, R10: 86%, R15: 95%
-  return Math.min(1, 1 - Math.exp(-roundsLearned / 5.0));
+  // Skill sync (aim/reaction): R1=23%, R2=41%, R3=55%, R5=73%, R8=88%, R12=96%
+  return Math.min(1, 1 - Math.exp(-roundsLearned / 3.8));
+}
+
+export function computeBehaviorSync(roundsLearned) {
+  if (!roundsLearned || roundsLearned <= 0) return 0;
+  // Behavioral mimicry syncs faster so you FEEL your bot adopting your habits right away!
+  // R1=37%, R2=60%, R3=74%, R4=84%, R6=93%
+  return Math.min(1, 1 - Math.exp(-roundsLearned / 2.2));
 }
 
 export function getSyncStageLabel(syncLevel) {
@@ -61,12 +71,15 @@ export function createBaselineProfile(botName = 'ECHO-ROOKIE', trainerName = 'Yo
     generation: 1,
     roundsLearned: 0,
     syncLevel: 0,
+    behaviorSync: 0,
     playerWins: 0,
     botWins: 0,
 
-    // Active bot parameters (start at ROOKIE_STATS and gradually approach targetDNA as syncLevel grows)
+    // Active bot parameters (start at ROOKIE_STATS and gradually approach targetDNA as sync grows)
     ...ROOKIE_STATS,
     preferredWeapon: 'viper9',
+    secondaryWeapon: 'pulse30',
+    openingStyle: 'strafe_peek',
 
     // Estimated human playstyle ("what the bot is gradually learning to copy")
     targetDNA: {
@@ -78,7 +91,10 @@ export function createBaselineProfile(botName = 'ECHO-ROOKIE', trainerName = 'Yo
       adsMidRate: 0.72,
       strafeSwitchHz: 1.5,
       mirrorBias: 0.50,
+      strafeLeftRatio: 0.50,
+      stationaryFireRate: 0.22,
       crouchFireRate: 0.12,
+      crouchSwitchHz: 1.0,
       slideJumpRate: 0.20,
       wallBounceRate: 0.05,
       combatJumpRate: 0.12,
@@ -87,6 +103,7 @@ export function createBaselineProfile(botName = 'ECHO-ROOKIE', trainerName = 'Yo
       aggressionOnCrack: 0.55,
       retreatOnCracked: 0.45,
       healTendency: 0.25,
+      swapOnEmptyRate: 0.25,
     },
 
     // Recorded micro-strafe clips from actual player duels
@@ -159,7 +176,9 @@ function hydrateProfile(raw) {
     targetDNA: { ...base.targetDNA, ...(raw.targetDNA || {}) },
   };
   merged.preferredWeapon = normalizeWeaponId(merged.preferredWeapon);
+  merged.secondaryWeapon = normalizeWeaponId(merged.secondaryWeapon || (merged.preferredWeapon === 'viper9' ? 'pulse30' : 'viper9'));
   merged.syncLevel = computeSyncLevel(merged.roundsLearned || 0);
+  merged.behaviorSync = computeBehaviorSync(merged.roundsLearned || 0);
   return merged;
 }
 
@@ -227,7 +246,8 @@ export function updateProfileFromRound(profile, metrics, playerWon) {
   }
 
   // Step 1: Update targetDNA (accurate estimate of the trainer's playstyle)
-  const obsAlpha = profile.roundsLearned === 1 ? 0.72 : Math.max(0.28, 0.72 / Math.sqrt(profile.roundsLearned));
+  // On Round 1, snap strongly (0.88) to the player's actual observed behavior so defaults never drown out real habits!
+  const obsAlpha = profile.roundsLearned === 1 ? 0.88 : Math.max(0.32, 0.80 / Math.sqrt(profile.roundsLearned));
   const blendTarget = (key, observed, min, max, customAlpha = obsAlpha) => {
     if (observed === null || observed === undefined || Number.isNaN(observed)) return;
     const clamped = Math.max(min, Math.min(max, observed));
@@ -244,50 +264,62 @@ export function updateProfileFromRound(profile, metrics, playerWon) {
     blendTarget('trackingErrorDeg', targetErr, 1.0, 8.8);
   }
   blendTarget('flickSpeedDeg', metrics.avgFlickSpeed ? metrics.avgFlickSpeed * 1.1 : null, 150, 580);
-  blendTarget('headshotBias', metrics.headshotRate, 0.04, 0.55);
-  blendTarget('adsCloseRate', metrics.adsCloseRate, 0.05, 0.95);
-  blendTarget('adsMidRate', metrics.adsMidRate, 0.15, 0.98);
+  blendTarget('headshotBias', metrics.headshotRate, 0.04, 0.62);
+  blendTarget('adsCloseRate', metrics.adsCloseRate, 0.02, 0.96);
+  blendTarget('adsMidRate', metrics.adsMidRate, 0.10, 0.98);
 
-  blendTarget('strafeSwitchHz', metrics.strafeSwitchHz, 0.45, 4.0);
-  blendTarget('mirrorBias', metrics.mirrorBias, 0.08, 0.92);
-  blendTarget('crouchFireRate', metrics.crouchFireRate, 0.0, 0.78);
-  blendTarget('slideJumpRate', metrics.slideJumpRate, 0.05, 0.95);
-  blendTarget('wallBounceRate', metrics.wallBounceRate, 0.0, 0.85);
-  blendTarget('combatJumpRate', metrics.combatJumpRate, 0.0, 0.75);
+  blendTarget('strafeSwitchHz', metrics.strafeSwitchHz, 0.35, 4.2);
+  blendTarget('mirrorBias', metrics.mirrorBias, 0.06, 0.94);
+  blendTarget('strafeLeftRatio', metrics.strafeLeftRatio, 0.10, 0.90);
+  blendTarget('stationaryFireRate', metrics.stationaryFireRate, 0.0, 0.92);
+  blendTarget('crouchFireRate', metrics.crouchFireRate, 0.0, 0.88);
+  blendTarget('crouchSwitchHz', metrics.crouchSwitchHz, 0.0, 4.5);
+  blendTarget('slideJumpRate', metrics.slideJumpRate, 0.0, 0.95);
+  blendTarget('wallBounceRate', metrics.wallBounceRate, 0.0, 0.90);
+  blendTarget('combatJumpRate', metrics.combatJumpRate, 0.0, 0.85);
 
-  blendTarget('preferredRange', metrics.preferredRange, 5.5, 22.0);
-  blendTarget('coverUsage', metrics.coverUsage, 0.08, 0.78);
-  blendTarget('aggressionOnCrack', metrics.aggressionOnCrack, 0.15, 0.95);
-  blendTarget('retreatOnCracked', metrics.retreatOnCracked, 0.12, 0.92);
+  blendTarget('preferredRange', metrics.preferredRange, 5.5, 24.0);
+  blendTarget('coverUsage', metrics.coverUsage, 0.05, 0.82);
+  blendTarget('aggressionOnCrack', metrics.aggressionOnCrack, 0.12, 0.95);
+  blendTarget('retreatOnCracked', metrics.retreatOnCracked, 0.10, 0.92);
+  blendTarget('swapOnEmptyRate', metrics.swapOnEmptyRate, 0.0, 0.95);
   if (metrics.healsAttempted > 0) {
-    blendTarget('healTendency', Math.min(0.9, 0.45 + metrics.healsAttempted * 0.25), 0.1, 0.9);
+    blendTarget('healTendency', Math.min(0.92, 0.48 + metrics.healsAttempted * 0.25), 0.1, 0.92);
   } else {
-    blendTarget('healTendency', 0.15, 0.08, 0.9, obsAlpha * 0.45);
+    blendTarget('healTendency', 0.12, 0.06, 0.92, obsAlpha * 0.45);
+  }
+  if (metrics.openingStyle) {
+    profile.openingStyle = metrics.openingStyle;
   }
 
-  // Step 2: Advance gradual syncLevel (0% -> 100% over time)
+  // Step 2: Advance dual sync curves:
+  //   - syncLevel: gradual aim & reaction progression from Rookie -> your skill
+  //   - behaviorSync: faster habit & style cloning so you FEEL it mimicking you right from Round 2!
   const sync = computeSyncLevel(profile.roundsLearned);
+  const behSync = computeBehaviorSync(profile.roundsLearned);
   profile.syncLevel = sync;
+  profile.behaviorSync = behSync;
 
-  // Step 3: Interpolate active bot skills from ROOKIE_STATS -> targetDNA by syncLevel!
-  // Movement tech (crouch/slide/wall-bounce) unlocks slightly later than basic aim & strafing.
-  const techSync = clamp((sync - 0.12) / 0.88, 0, 1);
+  // Step 3: Interpolate active bot skills from ROOKIE_STATS -> targetDNA
+  const SKILL_KEYS = new Set(['reactionTime', 'trackingErrorDeg', 'flickSpeedDeg', 'headshotBias']);
   for (const key of Object.keys(ROOKIE_STATS)) {
     const startVal = ROOKIE_STATS[key];
     const goalVal = profile.targetDNA[key];
-    const isTech = key === 'crouchFireRate' || key === 'slideJumpRate' || key === 'wallBounceRate';
-    const w = isTech ? techSync : sync;
+    const w = SKILL_KEYS.has(key) ? sync : behSync;
     profile[key] = startVal + (goalVal - startVal) * w;
   }
 
-  // Adopt trainer's preferred weapon once bot reaches Round 2+
+  // Adopt trainer's full 2-weapon loadout immediately after Round 1
   if (metrics.preferredWeapon && profile.roundsLearned >= 1) {
     profile.preferredWeapon = normalizeWeaponId(metrics.preferredWeapon);
   }
+  if (metrics.secondaryWeapon && profile.roundsLearned >= 1) {
+    profile.secondaryWeapon = normalizeWeaponId(metrics.secondaryWeapon);
+  }
 
-  // Store recorded player micro-strafe clips (FIFO bank of up to 16)
+  // Store context-tagged player behavioral clips (FIFO bank of up to 24)
   if (metrics.recordedClips && metrics.recordedClips.length > 0) {
-    profile.strafeClips = [...(profile.strafeClips || []), ...metrics.recordedClips].slice(-16);
+    profile.strafeClips = [...(profile.strafeClips || []), ...metrics.recordedClips].slice(-24);
   }
 
   const newSyncPct = Math.round(sync * 100);
@@ -301,8 +333,9 @@ function buildInsights(prev, curr, m, prevSyncPct, newSyncPct) {
   const notes = [];
   const stage = getSyncStageLabel(curr.syncLevel);
 
+  const behPct = Math.round((curr.behaviorSync ?? curr.syncLevel ?? 0) * 100);
   notes.push(
-    `Training Sync rose ${prevSyncPct}% → ${newSyncPct}% (${stage}) — ${curr.botName || 'Echo Bot'} is gradually absorbing your habits.`
+    `Skill Sync ${prevSyncPct}% → ${newSyncPct}% (${stage}) · Habit Mimicry ${behPct}% — ${curr.botName || 'Echo Bot'} is cloning your playstyle.`
   );
 
   // Aim progress
@@ -317,27 +350,32 @@ function buildInsights(prev, curr, m, prevSyncPct, newSyncPct) {
     notes.push(`Improved target acquisition to ${reactMs}ms reaction & ${currErr}° tracking spread.`);
   }
 
-  // Strafe & movement progress
-  if (curr.roundsLearned >= 2) {
-    const strafeStyle = curr.mirrorBias < 0.42
-      ? 'anti-mirror strafing'
-      : curr.mirrorBias > 0.58
-        ? 'mirror strafing'
-        : 'balanced strafing';
-    const clipCount = m.recordedClips?.length || 0;
-    const clipNote = clipCount > 0 ? ` + banked ${clipCount} strafe clip${clipCount > 1 ? 's' : ''}` : '';
-    notes.push(`Practicing your ${strafeStyle} (${curr.strafeSwitchHz.toFixed(1)} Hz)${clipNote}.`);
-  } else {
-    notes.push(`Still a Rookie — play more 1v1 rounds to unlock your crouch-strafing, slide-jumps, and micro-strafe clips!`);
-  }
+  // Concrete copied movement & directional habits
+  const clipCount = m.recordedClips?.length || 0;
+  const clipNote = clipCount > 0 ? ` + banked ${clipCount} combat clip${clipCount > 1 ? 's' : ''}` : '';
+  const lrPct = Math.round((curr.strafeLeftRatio ?? 0.5) * 100);
+  const dirLabel = lrPct >= 58 ? `${lrPct}% left-strafe bias` : lrPct <= 42 ? `${100 - lrPct}% right-strafe bias` : 'balanced L/R strafe';
+  const crouchPart = (curr.crouchFireRate || 0) >= 0.15
+    ? `, ${Math.round(curr.crouchFireRate * 100)}% crouch-fire (${(curr.crouchSwitchHz || 0.8).toFixed(1)} Hz)`
+    : (curr.stationaryFireRate || 0) >= 0.55
+      ? `, ${Math.round(curr.stationaryFireRate * 100)}% stationary firing`
+      : '';
+  notes.push(`Copied ${dirLabel} (${curr.strafeSwitchHz.toFixed(1)} Hz)${crouchPart}${clipNote}.`);
 
-  // Weapon & tactical preference
-  const wLabel = WEAPONS[normalizeWeaponId(curr.preferredWeapon)]?.name || 'Viper-9 SMG';
-  if (curr.slideJumpRate > 0.25 && curr.slideJumpRate > prev.slideJumpRate + 0.04) {
-    notes.push(`Unlocked slide-jump peeks (${Math.round(curr.slideJumpRate * 100)}% tech) with ${wLabel}.`);
-  } else {
-    notes.push(`Equipped your ${wLabel} & adapting toward ${curr.preferredRange.toFixed(0)}m range.`);
-  }
+  // Opening style, loadout & weapon-swap habit
+  const openMap = {
+    slide_rush: 'opening slide-rush',
+    aggressive_push: 'aggressive opening push',
+    flank_left: 'left-flank opener',
+    flank_right: 'right-flank opener',
+    hold_cover: 'cover-hold opener',
+    strafe_peek: 'strafe-peek opener',
+  };
+  const openLbl = openMap[curr.openingStyle] || 'strafe-peek opener';
+  const w1 = WEAPONS[normalizeWeaponId(curr.preferredWeapon)]?.shortName || 'VIPER-9';
+  const w2 = WEAPONS[normalizeWeaponId(curr.secondaryWeapon)]?.shortName || 'PULSE-30';
+  const swapTxt = (curr.swapOnEmptyRate || 0) >= 0.40 ? ' · swaps gun on empty' : '';
+  notes.push(`Equipped ${w1} + ${w2}${swapTxt} & mirrors your ${openLbl} (${curr.preferredRange.toFixed(0)}m range).`);
 
   return notes.slice(0, 4);
 }
@@ -434,6 +472,7 @@ export function packProfileForSync(p) {
     generation: p.generation || 1,
     roundsLearned: p.roundsLearned || 0,
     syncLevel: p.syncLevel ?? 0,
+    behaviorSync: p.behaviorSync ?? p.syncLevel ?? 0,
     reactionTime: p.reactionTime,
     trackingErrorDeg: p.trackingErrorDeg,
     flickSpeedDeg: p.flickSpeedDeg,
@@ -442,7 +481,10 @@ export function packProfileForSync(p) {
     adsMidRate: p.adsMidRate,
     strafeSwitchHz: p.strafeSwitchHz,
     mirrorBias: p.mirrorBias,
+    strafeLeftRatio: p.strafeLeftRatio ?? 0.5,
+    stationaryFireRate: p.stationaryFireRate ?? 0.22,
     crouchFireRate: p.crouchFireRate,
+    crouchSwitchHz: p.crouchSwitchHz ?? 0.9,
     slideJumpRate: p.slideJumpRate,
     wallBounceRate: p.wallBounceRate,
     combatJumpRate: p.combatJumpRate,
@@ -451,7 +493,10 @@ export function packProfileForSync(p) {
     aggressionOnCrack: p.aggressionOnCrack,
     retreatOnCracked: p.retreatOnCracked,
     healTendency: p.healTendency,
+    swapOnEmptyRate: p.swapOnEmptyRate ?? 0.2,
+    openingStyle: p.openingStyle || 'strafe_peek',
     preferredWeapon: normalizeWeaponId(p.preferredWeapon),
-    strafeClips: (p.strafeClips || []).slice(-6),
+    secondaryWeapon: normalizeWeaponId(p.secondaryWeapon || 'pulse30'),
+    strafeClips: (p.strafeClips || []).slice(-8),
   };
 }

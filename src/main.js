@@ -1049,8 +1049,13 @@ class Echo1v1Game {
     resetFighter(this.teammate, tmSpawn, 'viper9');
     this.teammate.isRemote = true;
 
-    resetFighter(this.coopBots[0], botSpawns[0], normalizeWeaponId(this.profile.preferredWeapon));
-    resetFighter(this.coopBots[1], botSpawns[1], normalizeWeaponId(this.friendProfile.preferredWeapon));
+    const botLoadout = (prof) => {
+      const p1 = normalizeWeaponId(prof?.preferredWeapon);
+      const p2 = normalizeWeaponId(prof?.secondaryWeapon || (p1 === 'viper9' ? 'pulse30' : 'viper9'));
+      return [p1, p2];
+    };
+    resetFighter(this.coopBots[0], botSpawns[0], botLoadout(this.profile));
+    resetFighter(this.coopBots[1], botSpawns[1], botLoadout(this.friendProfile));
     const botsAreRemote = this.pvp.role === 'guest';
     this.coopBots[0].isRemote = botsAreRemote;
     this.coopBots[1].isRemote = botsAreRemote;
@@ -1369,7 +1374,9 @@ class Echo1v1Game {
     this._switchMap(pickNextMapId(this.currentMapId));
 
     resetFighter(this.player, this.arena.spawns.player, this.loadout);
-    resetFighter(this.bot, this.arena.spawns.bot, normalizeWeaponId(entry.profile.preferredWeapon));
+    const cW1 = normalizeWeaponId(entry.profile.preferredWeapon);
+    const cW2 = normalizeWeaponId(entry.profile.secondaryWeapon || (cW1 === 'viper9' ? 'pulse30' : 'viper9'));
+    resetFighter(this.bot, this.arena.spawns.bot, [cW1, cW2]);
     this.bot.isRemote = false;
     this.botBrain.setProfile(entry.profile);
     this.botBrain.reset();
@@ -1456,8 +1463,13 @@ class Echo1v1Game {
     const spawnA = hostSide === 'south' ? this.arena.spawns.player : this.arena.spawns.bot;
     const spawnB = hostSide === 'south' ? this.arena.spawns.bot : this.arena.spawns.player;
 
-    resetFighter(this.coopBots[0], spawnA, normalizeWeaponId(this.botDuel.profileA?.preferredWeapon));
-    resetFighter(this.coopBots[1], spawnB, normalizeWeaponId(this.botDuel.profileB?.preferredWeapon));
+    const dLoadout = (prof) => {
+      const w1 = normalizeWeaponId(prof?.preferredWeapon);
+      const w2 = normalizeWeaponId(prof?.secondaryWeapon || (w1 === 'viper9' ? 'pulse30' : 'viper9'));
+      return [w1, w2];
+    };
+    resetFighter(this.coopBots[0], spawnA, dLoadout(this.botDuel.profileA));
+    resetFighter(this.coopBots[1], spawnB, dLoadout(this.botDuel.profileB));
     this.coopBots[0].isRemote = botsAreRemote;
     this.coopBots[1].isRemote = botsAreRemote;
 
@@ -2019,7 +2031,9 @@ class Echo1v1Game {
     // Randomly cycle to a fresh arena map every round
     this._switchMap(pickNextMapId(this.currentMapId));
     resetFighter(this.player, this.arena.spawns.player, this.loadout);
-    resetFighter(this.bot, this.arena.spawns.bot, normalizeWeaponId(this.profile.preferredWeapon));
+    const bW1 = normalizeWeaponId(this.profile.preferredWeapon);
+    const bW2 = normalizeWeaponId(this.profile.secondaryWeapon || (bW1 === 'viper9' ? 'pulse30' : 'viper9'));
+    resetFighter(this.bot, this.arena.spawns.bot, [bW1, bW2]);
     this.bot.isRemote = false;
     this.botBrain.setProfile(this.profile);
     this.botBrain.reset();

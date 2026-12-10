@@ -1305,14 +1305,27 @@ export class HUDController {
     const crouchPct = Math.round(Math.min(100, profile.crouchFireRate * 130));
     const techPct = Math.round(Math.min(100, (profile.slideJumpRate * 0.7 + profile.wallBounceRate * 0.3) * 100));
     const aggroPct = Math.round(profile.aggressionOnCrack * 100);
+    const behPct = Math.round((profile.behaviorSync ?? profile.syncLevel ?? 0) * 100);
+    const lrPct = Math.round((profile.strafeLeftRatio ?? 0.5) * 100);
+    const dirTxt = lrPct >= 56 ? `${lrPct}% L` : lrPct <= 44 ? `${100 - lrPct}% R` : '50/50 L/R';
+    const openMap = {
+      slide_rush: 'Slide Rush',
+      aggressive_push: 'Rush Push',
+      flank_left: 'Flank Left',
+      flank_right: 'Flank Right',
+      hold_cover: 'Cover Hold',
+      strafe_peek: 'Strafe Peek',
+    };
+    const openTxt = openMap[profile.openingStyle] || 'Strafe Peek';
+    const clipTotal = (profile.strafeClips || []).length;
 
     const dnaRows = [
-      { name: 'Tracking Precision', valText: `${precisionPct}% (${profile.trackingErrorDeg.toFixed(1)}°)`, pct: precisionPct },
-      { name: 'Reaction Speed', valText: `${Math.round(profile.reactionTime * 1000)}ms`, pct: reactionPct },
-      { name: 'Strafe Switch Cadence', valText: `${profile.strafeSwitchHz.toFixed(1)} Hz · ${mirrorLabel}`, pct: strafePct },
-      { name: 'Crouch-Strafe Rhythm', valText: `${Math.round(profile.crouchFireRate * 100)}%`, pct: crouchPct },
-      { name: 'Movement Tech (Slide / Bounce)', valText: `${techPct}%`, pct: techPct },
-      { name: 'Aggression On Shield Crack', valText: `${aggroPct}% · ${profile.preferredRange.toFixed(0)}m range`, pct: aggroPct },
+      { name: 'Habit Mimicry & Cloned Clips', valText: `${behPct}% · ${clipTotal} clips · ${openTxt}`, pct: behPct },
+      { name: 'Tracking Precision', valText: `${precisionPct}% (${profile.trackingErrorDeg.toFixed(1)}° · ${Math.round(profile.reactionTime * 1000)}ms)`, pct: precisionPct },
+      { name: 'Strafe Style & Direction', valText: `${profile.strafeSwitchHz.toFixed(1)} Hz · ${dirTxt} · ${mirrorLabel}`, pct: strafePct },
+      { name: 'Crouch Rhythm & Gun Swap', valText: `${Math.round(profile.crouchFireRate * 100)}% (${(profile.crouchSwitchHz ?? 0.8).toFixed(1)} Hz) · Swap ${Math.round((profile.swapOnEmptyRate ?? 0.2) * 100)}%`, pct: crouchPct },
+      { name: 'Movement Tech (Slide / Bounce)', valText: `${techPct}% · Jump ${Math.round((profile.combatJumpRate || 0) * 100)}%`, pct: techPct },
+      { name: 'Aggression & Fighting Range', valText: `${aggroPct}% · ${profile.preferredRange.toFixed(0)}m range`, pct: aggroPct },
     ];
 
     this.el.roDnaBars.innerHTML = dnaRows

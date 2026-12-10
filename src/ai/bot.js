@@ -52,15 +52,50 @@ export class AdaptiveBotBrain {
     this.wallBounceDir = null;
     this._suppressFireForTech = false;
 
-    // Active cloned player strafe clip
+    // Active cloned player behavioral clip
     this.activeClip = null;
     this.clipIndex = 0;
     this.clipAccum = 0;
-    this.clipMirror = 1;
+    this.clipCooldown = 0;
+    this.clipAdsOverride = null;
     this.rookieHesitateTimer = 0;
+    this.openerApplied = false;
+    this.weaponSwappedThisMag = false;
+    this.stationaryFiringActive = false;
+    this.stationarySwitchTimer = 0;
 
     // Debug status string for HUD
     this.currentIntentLabel = 'ENGAGING';
+  }
+
+  _isPracticeBot() {
+    return this.profile.skillPct !== undefined;
+  }
+
+  _getBehaviorSync() {
+    const p = this.profile;
+    if (p.skillPct !== undefined) return clamp(p.skillPct / 100, 0, 1);
+    return clamp(p.behaviorSync !== undefined ? p.behaviorSync : (p.syncLevel ?? 0), 0, 1);
+  }
+
+  _pickContextClip(horizDist) {
+    const clips = this.profile.strafeClips;
+    if (!clips || clips.length === 0) return null;
+    const wantBucket = horizDist < 10.5 ? 'close' : horizDist <= 18.0 ? 'mid' : 'long';
+    const matched = [];
+    for (let i = 0; i < clips.length; i++) {
+      const c = clips[i];
+      const frames = Array.isArray(c) ? c : c?.frames;
+      if (!frames || frames.length < 6) continue;
+      if (!Array.isArray(c) && c.dist === wantBucket) matched.push(frames);
+    }
+    if (matched.length > 0) {
+      return matched[Math.floor(Math.random() * matched.length)];
+    }
+    // Fallback to any valid banked clip
+    const raw = clips[Math.floor(Math.random() * clips.length)];
+    const frames = Array.isArray(raw) ? raw : raw?.frames;
+    return frames && frames.length >= 6 ? frames : null;
   }
 
   computeInput(bot, opponent, dt, arena) {
@@ -74,9 +109,37 @@ export class AdaptiveBotBrain {
       return input;
     }
 
-    // Bot spawns already equipped with player's preferred weapon via resetFighter; keep Slot 1 active
+    // Bot spawns equipped with player's 2-weapon loadout [primary, secondary]; start on Slot 1
     if (this.time < 0.15 && bot.activeSlot !== 0) {
       input.weaponSlot = 1;
+    }
+
+    // Apply player's learned opening playstyle right at the start of the round!
+    if (!this.openerApplied && !this._isPracticeBot() && this._getBehaviorSync() >= 0.25 && this.time < 0.25) {
+      this.openerApplied = true;
+      const open = p.openingStyle || 'strafe_peek';
+      if (open === 'slide_rush') {
+        this.state = 'SLIDE_PEEK';
+        this.stateTimer = 1.6;
+        this.slideTechTimer = 0.55;
+        this.wantSlideJump = true;
+        this.currentIntentLabel = 'SLIDE RUSH (YOUR OPENER)';
+      } else if (open === 'aggressive_push') {
+        this.state = 'PUSH';
+        this.stateTimer = 1.8;
+        this.currentIntentLabel = 'RUSHING (YOUR OPENER)';
+      } else if (open === 'flank_left' || open === 'flank_right') {
+        this.state = 'STRAFE_DUEL';
+        this.strafeDir = open === 'flank_left' ? -1 : 1;
+        this.strafeTimer = 1.4;
+        this.stateTimer = 1.6;
+        this.currentIntentLabel = open === 'flank_left' ? 'FLANK LEFT (YOUR OPENER)' : 'FLANK RIGHT (YOUR OPENER)';
+      } else if (open === 'hold_cover') {
+        this.state = 'PLAY_COVER';
+        this.stateTimer = 1.8;
+        this.targetSpot = this.findBestCoverSpot(bot, opponent, arena, false);
+        this.currentIntentLabel = 'COVER HOLD (YOUR OPENER)';
+      }
     }
 
     const botEye = getEyePosition(bot);
@@ -134,9 +197,10 @@ export class AdaptiveBotBrain {
       : (0.12 + p.coverUsage * 0.78 + (needReload ? 0.65 : 0));
     if (myCracked && moveSkill >= 0.15) scoreCover += p.retreatOnCracked * 0.6;
 
-    // Low-skill bots (slideJumpRate < 0.15) don't slide-peek; high-skill bots slide-peek aggressively!
-    let scoreSlidePeek = p.slideJumpRate >= 0.15
-      ? (0.20 + p.slideJumpRate * 0.92 + (!los ? 0.35 : 0))
+    // Low-skill bots (slideJumpRate < 0.08) don't slide-peek; trained Echo Bots adopt your slide-peek habit early!
+    const slideGate = this._isPracticeBot() ? 0.15 : 0.08;
+    let scoreSlidePeek = p.slideJumpRate >= slideGate
+      ? (0.20 + p.slideJumpRate * 0.96 + (!los ? 0.35 : 0))
       : 0;
 
     let scoreHeal = 0;
@@ -259,9 +323,10 @@ export class AdaptiveBotBrain {
       this.slideHoldTime = 0;
     }
 
-    // Trigger mid-fight Slide-Jump bursts cleanly at high skill levels (70-100% does them frequently!)
+    // Trigger mid-fight Slide-Jump bursts cleanly (Practice Bot gate 0.25; Echo Bot clones player habit from 0.07+)
+    const slideMidGate = this._isPracticeBot() ? 0.25 : 0.07;
     if (
-      p.slideJumpRate >= 0.25 &&
+      p.slideJumpRate >= slideMidGate &&
       bot.grounded &&
       !bot.sliding &&
       bot.slideBoostCooldown <= 0 &&
@@ -270,16 +335,17 @@ export class AdaptiveBotBrain {
       bot.healingTimer <= 0 &&
       horizDist > 5.0
     ) {
-      const trigRate = this.state === 'SLIDE_PEEK' ? 2.2 : (p.slideJumpRate * 0.42);
+      const trigRate = this.state === 'SLIDE_PEEK' ? 2.2 : (p.slideJumpRate * 0.58);
       if (Math.random() < dt * trigRate) {
         this.slideTechTimer = 0.44;
-        this.wantSlideJump = Math.random() < (0.40 + p.slideJumpRate * 0.55);
+        this.wantSlideJump = Math.random() < (0.45 + p.slideJumpRate * 0.52);
       }
     }
 
-    // Deliberate Wall-Bounce initiator when fighting near walls/pillars at high skill levels!
+    // Deliberate Wall-Bounce initiator when fighting near walls/pillars (Echo Bot clones player habit from 0.07+)
+    const wbGate = this._isPracticeBot() ? 0.25 : 0.07;
     if (
-      p.wallBounceRate >= 0.25 &&
+      p.wallBounceRate >= wbGate &&
       bot.grounded &&
       !bot.sliding &&
       bot.wallBounceCooldown <= 0 &&
@@ -288,7 +354,7 @@ export class AdaptiveBotBrain {
       this.wallBounceSeekTimer <= 0 &&
       bot.healingTimer <= 0
     ) {
-      if (Math.random() < dt * p.wallBounceRate * 1.25) {
+      if (Math.random() < dt * p.wallBounceRate * 1.45) {
         const origin = { x: bot.pos.x, y: bot.pos.y + 0.85, z: bot.pos.z };
         const probes = [
           { x: rightX, z: rightZ },
@@ -345,7 +411,9 @@ export class AdaptiveBotBrain {
       } else {
         this._suppressFireForTech = true;
       }
-      this.currentIntentLabel = 'SLIDE JUMPING';
+      if (!this.currentIntentLabel.includes('YOUR OPENER')) {
+        this.currentIntentLabel = 'SLIDE JUMPING';
+      }
     } else if (this.state === 'RETREAT_HEAL' || this.state === 'PLAY_COVER') {
       const spot = this.targetSpot || { x: 0, z: 0 };
       const sdx = spot.x - bot.pos.x;
@@ -391,19 +459,34 @@ export class AdaptiveBotBrain {
         input.sprint = !los || horizDist > 12;
       }
     } else {
-      // STRAFE_DUEL
-      if (!this.moveDutyActive && los) {
-        // Low-skill bot pauses movement briefly (at Level 0, mostly stands still)
+    // STRAFE_DUEL — Context-matched behavioral clip replay + faithful procedural habit cloning
+      this.clipAdsOverride = null;
+      if (this.clipCooldown > 0) this.clipCooldown = Math.max(0, this.clipCooldown - dt);
+
+      // Emulate player's stationary-vs-moving firing style (if trainer plants feet to shoot, bot mirrors that!)
+      const isEcho = !this._isPracticeBot();
+      const behSync = this._getBehaviorSync();
+      const statRate = p.stationaryFireRate ?? 0.22;
+      if (isEcho && los && behSync >= 0.30 && statRate >= 0.48) {
+        this.stationarySwitchTimer -= dt;
+        if (this.stationarySwitchTimer <= 0) {
+          this.stationarySwitchTimer = 0.45 + Math.random() * 0.45;
+          this.stationaryFiringActive = Math.random() < statRate;
+        }
+      } else {
+        this.stationaryFiringActive = false;
+      }
+
+      if ((!this.moveDutyActive || this.stationaryFiringActive) && los && !this.activeClip) {
         desiredX = 0;
         desiredZ = 0;
+        if (this.stationaryFiringActive) this.currentIntentLabel = 'HOLDING STANCE (YOUR STYLE)';
       } else {
-        const sync = p.syncLevel !== undefined ? p.syncLevel : 0.7;
-        const clipProb = sync > 0.2 ? Math.min(0.72, (sync - 0.15) * 0.85) : 0;
-        if (!this.activeClip && p.strafeClips && p.strafeClips.length > 0 && los && Math.random() < clipProb) {
-          this.activeClip = p.strafeClips[Math.floor(Math.random() * p.strafeClips.length)];
+        const clipProb = isEcho && behSync >= 0.25 ? Math.min(0.82, 0.28 + behSync * 0.58) : 0;
+        if (!this.activeClip && this.clipCooldown <= 0 && p.strafeClips && p.strafeClips.length > 0 && los && Math.random() < clipProb) {
+          this.activeClip = this._pickContextClip(horizDist);
           this.clipIndex = 0;
           this.clipAccum = 0;
-          this.clipMirror = Math.random() < 0.5 ? 1 : -1;
         }
 
         if (this.activeClip && los) {
@@ -414,22 +497,25 @@ export class AdaptiveBotBrain {
           }
           if (this.clipIndex >= this.activeClip.length) {
             this.activeClip = null;
+            this.clipCooldown = 0.35;
           } else {
+            // Faithfully replay the player's EXACT recorded movement, crouch, jump, slide & ADS rhythm!
             const step = this.activeClip[this.clipIndex];
-            const rangePull = horizDist > p.preferredRange + 2.5 ? 0.32 : horizDist < p.preferredRange - 3 ? -0.32 : 0;
-            let localR = step.r * this.clipMirror;
-            if (Math.abs(localR) < 0.25 && moveSkill >= 0.45) {
-              this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
-              localR = this.strafeDir * 0.85;
-            }
-            const localF = Math.max(-1, Math.min(1, step.f * 0.40 + rangePull));
+            const rangePull = horizDist > p.preferredRange + 3.5 ? 0.24 : horizDist < p.preferredRange - 3.5 ? -0.24 : 0;
+            const localR = step.r;
+            const localF = clamp(step.f * 0.72 + rangePull, -1, 1);
             desiredX = fwdX * localF + rightX * localR;
             desiredZ = fwdZ * localF + rightZ * localR;
             if (step.c) input.crouch = true;
-            if (step.j && bot.grounded) {
+            if (step.sl && bot.grounded && !bot.sliding && bot.slideBoostCooldown <= 0 && this.slideTechTimer <= 0) {
+              this.slideTechTimer = 0.38;
+              this.wantSlideJump = Boolean(step.j);
+            } else if (step.j && bot.grounded) {
               input.jump = true;
               input.jumpPressed = true;
             }
+            if (step.a !== undefined) this.clipAdsOverride = Boolean(step.a);
+            this.currentIntentLabel = 'CLONING YOUR MOVE';
           }
         }
 
@@ -442,26 +528,35 @@ export class AdaptiveBotBrain {
       }
     }
 
-    // Crouch-spam during active gunfights matching crouchFireRate (faster pulses for elite bots)
-    if (los && !input.sprint && !bot.sliding && this.slideTechTimer <= 0 && p.crouchFireRate > 0.02) {
+    // Crouch-spam / crouch-hold during active gunfights matching trainer's exact crouchFireRate & crouchSwitchHz!
+    if (los && !input.sprint && !bot.sliding && this.slideTechTimer <= 0 && !this.activeClip && p.crouchFireRate > 0.02) {
       this.crouchPulseTimer -= dt;
       if (this.crouchPulseTimer <= 0) {
         const elite = p.aimLockBoost || 0;
-        this.crouchPulseTimer = (0.24 - elite * 0.05) + Math.random() * (0.24 - elite * 0.06);
+        if (!this._isPracticeBot() && p.crouchSwitchHz !== undefined) {
+          // Rapid crouch-spammers (2.5+ Hz) pulse fast; steady crouch-holders (< 0.6 Hz) hold crouch longer!
+          const hz = clamp(p.crouchSwitchHz, 0.35, 4.2);
+          const halfPeriod = 0.5 / hz;
+          this.crouchPulseTimer = clamp(halfPeriod * (0.75 + Math.random() * 0.5), 0.11, 1.35);
+        } else {
+          this.crouchPulseTimer = (0.24 - elite * 0.05) + Math.random() * (0.24 - elite * 0.06);
+        }
         this.crouchActive = Math.random() < p.crouchFireRate;
       }
       if (this.crouchActive) input.crouch = true;
 
-      // Occasional combat jump matching combatJumpRate
-      if (bot.grounded && p.combatJumpRate > 0.15 && Math.random() < dt * p.combatJumpRate * 0.55) {
+      // Combat jump matching trainer's combatJumpRate (cloned from 0.06+ on Echo Bots!)
+      const jumpGate = this._isPracticeBot() ? 0.15 : 0.06;
+      if (bot.grounded && p.combatJumpRate >= jumpGate && Math.random() < dt * p.combatJumpRate * 0.85) {
         input.jump = true;
         input.jumpPressed = true;
       }
     }
 
     // Wall-bounce execution whenever airborne next to a wall!
-    if (!bot.grounded && bot.wallNormal && p.wallBounceRate >= 0.15 && bot.wallBounceCooldown <= 0) {
-      if (this.wallBounceSeekTimer > 0 || Math.random() < 0.35 + p.wallBounceRate * 0.65) {
+    const wbAirGate = this._isPracticeBot() ? 0.15 : 0.06;
+    if (!bot.grounded && bot.wallNormal && p.wallBounceRate >= wbAirGate && bot.wallBounceCooldown <= 0) {
+      if (this.wallBounceSeekTimer > 0 || Math.random() < 0.40 + p.wallBounceRate * 0.60) {
         input.jump = true;
         input.jumpPressed = true;
         this.wallBounceSeekTimer = 0;
@@ -525,16 +620,20 @@ export class AdaptiveBotBrain {
       const minCut = elite > 0.6 ? 0.19 : 0.25;
       this.strafeTimer = Math.max(minCut, Math.min(1.65, basePeriod * swingShape));
 
-      // Compute opponent lateral velocity relative to line-of-sight
+      // Compute opponent lateral velocity relative to line-of-sight + honor trainer's left/right strafe bias!
       const oppLat = opponent.vel.x * perpX + opponent.vel.z * perpZ;
       const prevDir = this.strafeDir;
+      const leftBias = p.strafeLeftRatio ?? 0.5;
+      const hasDirBias = !this._isPracticeBot() && Math.abs(leftBias - 0.5) >= 0.09;
 
-      if (Math.abs(oppLat) > 1.2 && Math.random() < 0.65) {
+      if (hasDirBias && Math.random() < 0.58) {
+        // Weight strafe direction directly toward trainer's learned left/right habit!
+        this.strafeDir = Math.random() < leftBias ? -1 : 1;
+      } else if (Math.abs(oppLat) > 1.2 && Math.random() < 0.65) {
         const oppSign = oppLat > 0 ? 1 : -1;
         // Mirror moves same lateral sign; anti-mirror moves opposite
         this.strafeDir = Math.random() < p.mirrorBias ? oppSign : -oppSign;
-        // Avoid drifting in the exact same direction too long — force natural counter-cuts
-        if (this.strafeDir === prevDir && Math.random() < 0.65) {
+        if (this.strafeDir === prevDir && Math.random() < 0.60) {
           this.strafeDir = -prevDir;
         }
       } else {
@@ -659,14 +758,42 @@ export class AdaptiveBotBrain {
       input.fire = true;
       const adsProb = horizDist < 11.5 ? p.adsCloseRate : p.adsMidRate;
       const eliteAds = elite >= 0.42 && weapon.pellets === 1 && horizDist > 4.0 && !bot.sliding;
-      input.ads = eliteAds || (adsProb > 0.5) || (horizDist > 13.5 && adsProb > 0.3);
+      if (this.clipAdsOverride !== null && !eliteAds) {
+        input.ads = this.clipAdsOverride;
+      } else {
+        input.ads = eliteAds || (adsProb > 0.5) || (horizDist > 13.5 && adsProb > 0.3);
+      }
     } else if (los && elite >= 0.5 && weapon.pellets === 1 && horizDist > 5.0 && bot.healingTimer <= 0 && !this._suppressFireForTech && !bot.sliding) {
       // Pre-ADS while acquiring target so the very first bullet has zero hipfire bloom!
       input.ads = true;
     }
 
+    // Emulate trainer's weapon-swap-on-empty habit!
+    const curAmmo = bot.ammo[bot.weaponId] ?? 0;
+    if (curAmmo > Math.ceil(weapon.magSize * 0.4)) {
+      this.weaponSwappedThisMag = false;
+    }
+    if (
+      !this._isPracticeBot() &&
+      los &&
+      curAmmo <= 0 &&
+      !this.weaponSwappedThisMag &&
+      bot.loadout &&
+      bot.loadout.length >= 2 &&
+      (p.swapOnEmptyRate || 0) >= 0.25
+    ) {
+      const otherSlot = bot.activeSlot === 0 ? 1 : 0;
+      const otherWepId = bot.loadout[otherSlot];
+      if (otherWepId && (bot.ammo[otherWepId] || 0) > 0 && Math.random() < p.swapOnEmptyRate) {
+        input.weaponSlot = otherSlot + 1;
+        this.weaponSwappedThisMag = true;
+        this.currentIntentLabel = 'SWAPPING GUN (YOUR HABIT)';
+        return;
+      }
+    }
+
     // Smart reload when behind cover and mag is low
-    if (!los && bot.ammo[bot.weaponId] < weapon.magSize * 0.45 && bot.reloadTimer <= 0 && bot.healingTimer <= 0) {
+    if (!los && curAmmo < weapon.magSize * 0.45 && bot.reloadTimer <= 0 && bot.healingTimer <= 0) {
       input.reload = true;
     }
   }

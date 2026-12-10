@@ -49,6 +49,8 @@ export class RoundTelemetry {
     this.combatTicks = 0;
     this.combatSpeedSum = 0;
     this.crouchFireTicks = 0;
+    this.crouchTransitions = 0;
+    this._prevCrouch = false;
     this.stationaryFireTicks = 0;
     this.combatJumpCount = 0;
     this.slideJumpCount = 0;
@@ -63,11 +65,30 @@ export class RoundTelemetry {
     this.antiMirrorTicks = 0;
     this.prevJump = false;
 
-    // Recorded micro-strafe clips (1.5s combat rhythms at ~15 Hz = 24 steps)
+    // Opening playstyle tracker (first 3.0s of round)
+    this.openClosingSum = 0;
+    this.openLatSum = 0;
+    this.openTicks = 0;
+    this.openSlides = 0;
+    this.openCoverTicks = 0;
+
+    // Weapon-swap-on-empty habit & secondary loadout tracking
+    this.swapOnLowCount = 0;
+    this.reloadOnLowCount = 0;
+    this._prevWeaponId = null;
+    this._prevWeaponAmmo = null;
+    this.loadoutPair = null;
+
+    // Recorded context-tagged behavioral clips (1.6s combat rhythms at ~15 Hz = 24 steps)
+    // Latches jump/slide/crouch edges between sample ticks so 100% of player tech is captured!
     this.recordedClips = [];
     this._activeClip = null;
+    this._activeClipDistSum = 0;
+    this._activeClipFrames = 0;
     this._clipSampleAccum = 0;
     this._clipGraceTimer = 0;
+    this._pendingClipJump = false;
+    this._pendingClipSlide = false;
 
     // Tactical accumulators
     this.distSum = 0;
@@ -107,10 +128,21 @@ export class RoundTelemetry {
   }
 
   recordEvent(type) {
-    if (type === 'slide') this.slideCount += 1;
-    else if (type === 'slideJump') this.slideJumpCount += 1;
-    else if (type === 'wallBounce') this.wallBounceCount += 1;
-    else if (type === 'healStart') this.healsAttempted += 1;
+    if (type === 'slide') {
+      this.slideCount += 1;
+      if (this.duration <= 3.2) this.openSlides += 1;
+      this._pendingClipSlide = true;
+    } else if (type === 'slideJump') {
+      this.slideJumpCount += 1;
+      if (this.duration <= 3.2) this.openSlides += 1;
+      this._pendingClipSlide = true;
+      this._pendingClipJump = true;
+    } else if (type === 'wallBounce') {
+      this.wallBounceCount += 1;
+      this._pendingClipJump = true;
+    } else if (type === 'healStart') {
+      this.healsAttempted += 1;
+    }
   }
 
   recordTick(player, opponent, input, dt, arena) {
@@ -140,8 +172,27 @@ export class RoundTelemetry {
     this._prevTotalHp = totalHp;
 
     const isReloading = player.reloadTimer > 0;
-    if (isReloading && !this._wasReloading) this.reloadsCount += 1;
+    if (isReloading && !this._wasReloading) {
+      this.reloadsCount += 1;
+      const curWep = WEAPONS[player.weaponId];
+      if (curWep && (player.ammo?.[player.weaponId] ?? curWep.magSize) <= Math.ceil(curWep.magSize * 0.35)) {
+        this.reloadOnLowCount += 1;
+      }
+    }
     this._wasReloading = isReloading;
+
+    // Detect weapon swap-on-low-ammo habit & record full 2-weapon loadout
+    if (player.loadout && player.loadout.length >= 2) {
+      this.loadoutPair = [player.loadout[0], player.loadout[1]];
+    }
+    if (this._prevWeaponId && player.weaponId !== this._prevWeaponId) {
+      const prevWep = WEAPONS[this._prevWeaponId];
+      if (prevWep && this._prevWeaponAmmo !== null && this._prevWeaponAmmo <= Math.ceil(prevWep.magSize * 0.35)) {
+        this.swapOnLowCount += 1;
+      }
+    }
+    this._prevWeaponId = player.weaponId;
+    this._prevWeaponAmmo = player.ammo?.[player.weaponId] ?? null;
 
     // Distance, range buckets & cover usage
     this.distSum += horizDist;
@@ -207,8 +258,17 @@ export class RoundTelemetry {
         if (input.crouch) this.crouchFireTicks += 1;
       }
 
+      if (input.crouch && !this._prevCrouch) {
+        this.crouchTransitions += 1;
+      }
+      this._prevCrouch = Boolean(input.crouch);
+
       if (input.jumpPressed && !this.prevJump) {
         this.combatJumpCount += 1;
+        this._pendingClipJump = true;
+      }
+      if (player.sliding) {
+        this._pendingClipSlide = true;
       }
 
       // Strafe switch frequency, left/right bias & mirror/anti-mirror analysis
@@ -233,44 +293,65 @@ export class RoundTelemetry {
         }
       }
 
-      // Keep clip grace timer warm during active combat
-      if (input.fire || Math.abs(input.moveRight) > 0.25) {
-        this._clipGraceTimer = 0.45;
+      // Keep clip grace timer warm during active combat (including crouch/jump/fire/strafe!)
+      if (input.fire || Math.abs(input.moveRight) > 0.20 || input.crouch || input.jumpPressed || player.sliding) {
+        this._clipGraceTimer = 0.55;
       }
     }
 
-    // Record micro-strafe combat clips (~15 Hz sampling while shooting/dueling, resilient to brief cover flickers)
+    // Record context-tagged behavioral clips (~15 Hz sampling while shooting/dueling, never dropping jumps/slides!)
     if (this._clipGraceTimer > 0) {
       this._clipGraceTimer -= dt;
       if (!this._activeClip) {
         this._activeClip = [];
+        this._activeClipDistSum = 0;
+        this._activeClipFrames = 0;
         this._clipSampleAccum = 0;
       }
       this._clipSampleAccum += dt;
       if (this._clipSampleAccum >= 1 / 15) {
         this._clipSampleAccum -= 1 / 15;
+        this._activeClipDistSum += horizDist;
+        this._activeClipFrames += 1;
         this._activeClip.push({
           r: Math.round(input.moveRight * 10) / 10,
           f: Math.round(input.moveForward * 10) / 10,
           c: input.crouch ? 1 : 0,
-          j: input.jumpPressed ? 1 : 0,
+          j: (input.jumpPressed || this._pendingClipJump) ? 1 : 0,
+          sl: (player.sliding || this._pendingClipSlide) ? 1 : 0,
+          a: input.ads ? 1 : 0,
+          fr: input.fire ? 1 : 0,
         });
+        this._pendingClipJump = false;
+        this._pendingClipSlide = false;
         if (this._activeClip.length >= 24) {
-          this.recordedClips.push(this._activeClip);
+          const avgClipDist = this._activeClipDistSum / Math.max(1, this._activeClipFrames);
+          const distBucket = avgClipDist < 10.5 ? 'close' : avgClipDist <= 18.0 ? 'mid' : 'long';
+          this.recordedClips.push({ dist: distBucket, frames: this._activeClip });
           this._activeClip = null;
         }
       }
     } else if (this._activeClip) {
       if (this._activeClip.length >= 8) {
-        this.recordedClips.push(this._activeClip);
+        const avgClipDist = this._activeClipDistSum / Math.max(1, this._activeClipFrames);
+        const distBucket = avgClipDist < 10.5 ? 'close' : avgClipDist <= 18.0 ? 'mid' : 'long';
+        this.recordedClips.push({ dist: distBucket, frames: this._activeClip });
       }
       this._activeClip = null;
     }
 
-    // Tactical state reactions (closing velocity toward opponent)
+    // Tactical state reactions (closing velocity toward opponent + opening 3s playstyle)
     const dirToOppX = dx / (horizDist || 1);
     const dirToOppZ = dz / (horizDist || 1);
     const closingSpeed = player.vel.x * dirToOppX + player.vel.z * dirToOppZ;
+    if (this.duration <= 3.0) {
+      const openPerpX = -dirToOppZ;
+      const openPerpZ = dirToOppX;
+      this.openClosingSum += closingSpeed;
+      this.openLatSum += player.vel.x * openPerpX + player.vel.z * openPerpZ;
+      this.openTicks += 1;
+      if (!los) this.openCoverTicks += 1;
+    }
 
     if (opponent.shield <= 0 && opponent.shieldBrokenRecently > 0) {
       this.pushOnCrackSamples.push(closingSpeed);
@@ -287,7 +368,9 @@ export class RoundTelemetry {
    */
   summarize() {
     if (this._activeClip && this._activeClip.length >= 8) {
-      this.recordedClips.push(this._activeClip);
+      const avgClipDist = this._activeClipDistSum / Math.max(1, this._activeClipFrames);
+      const distBucket = avgClipDist < 10.5 ? 'close' : avgClipDist <= 18.0 ? 'mid' : 'long';
+      this.recordedClips.push({ dist: distBucket, frames: this._activeClip });
       this._activeClip = null;
     }
     const combatSec = Math.max(0.5, this.combatTicks / 60);
@@ -306,10 +389,10 @@ export class RoundTelemetry {
     const mirrorBias = totalMirrorObs >= 12 ? this.mirrorTicks / totalMirrorObs : null;
     const strafeSwitchHz = this.strafeActiveTicks >= 20 ? this.strafeSwitches / strafeSec : null;
     const totalFireTicks = this.fireTicksClose + this.fireTicksMid;
-    const crouchFireRate = totalFireTicks >= 12 ? this.crouchFireTicks / totalFireTicks : null;
-    const stationaryFireRate = totalFireTicks >= 12 ? this.stationaryFireTicks / totalFireTicks : null;
-    const adsCloseRate = this.fireTicksClose >= 10 ? this.adsTicksClose / this.fireTicksClose : null;
-    const adsMidRate = this.fireTicksMid >= 10 ? this.adsTicksMid / this.fireTicksMid : null;
+    const crouchFireRate = totalFireTicks >= 3 ? this.crouchFireTicks / totalFireTicks : null;
+    const stationaryFireRate = totalFireTicks >= 3 ? this.stationaryFireTicks / totalFireTicks : null;
+    const adsCloseRate = this.fireTicksClose >= 3 ? this.adsTicksClose / this.fireTicksClose : null;
+    const adsMidRate = this.fireTicksMid >= 3 ? this.adsTicksMid / this.fireTicksMid : null;
     const adsAccuracy = this.adsShotsFired >= 3 ? this.adsShotsHit / this.adsShotsFired : null;
     const hipAccuracy = this.hipShotsFired >= 3 ? this.hipShotsHit / this.hipShotsFired : null;
     const openingAccuracy = this.openingShots >= 2 ? this.openingHits / this.openingShots : null;
@@ -338,15 +421,34 @@ export class RoundTelemetry {
     const retreatOnCracked = retreatSpeed !== null ? clamp01((retreatSpeed + 1.5) / 7.5) : null;
 
     const roundMinutes = Math.max(0.15, this.duration / 60);
-    const slideJumpRate = clamp01((this.slideJumpCount + this.slideCount * 0.45) / (roundMinutes * 14));
-    const wallBounceRate = clamp01(this.wallBounceCount / (roundMinutes * 5));
-    const combatJumpRate = clamp01(this.combatJumpCount / (combatSec * 0.65));
+    const slideJumpRate = clamp01((this.slideJumpCount + this.slideCount * 0.45) / (roundMinutes * 9));
+    const wallBounceRate = clamp01(this.wallBounceCount / (roundMinutes * 3.5));
+    const combatJumpRate = clamp01(this.combatJumpCount / (combatSec * 0.55));
+    const crouchSwitchHz = this.combatTicks >= 20 ? Math.min(5.0, this.crouchTransitions / combatSec) : null;
+
+    // Classify player's opening 3-second habit
+    let openingStyle = null;
+    if (this.openTicks >= 25) {
+      const avgOpenClose = this.openClosingSum / this.openTicks;
+      const avgOpenLat = this.openLatSum / this.openTicks;
+      const openCoverFrac = this.openCoverTicks / this.openTicks;
+      if (this.openSlides >= 1 && avgOpenClose > 1.8) openingStyle = 'slide_rush';
+      else if (avgOpenClose > 3.1) openingStyle = 'aggressive_push';
+      else if (Math.abs(avgOpenLat) > 2.2) openingStyle = avgOpenLat < 0 ? 'flank_left' : 'flank_right';
+      else if (openCoverFrac > 0.45 || avgOpenClose < 0.8) openingStyle = 'hold_cover';
+      else openingStyle = 'strafe_peek';
+    }
+
+    const lowMagChoices = this.swapOnLowCount + this.reloadOnLowCount;
+    const swapOnEmptyRate = lowMagChoices >= 1 ? this.swapOnLowCount / lowMagChoices : null;
 
     let preferredWeapon = 'viper9';
     let bestWTicks = -1;
     for (const [wid, cnt] of Object.entries(this.weaponTicks)) {
       if (cnt > bestWTicks) { bestWTicks = cnt; preferredWeapon = wid; }
     }
+    const pairOther = this.loadoutPair ? this.loadoutPair.find((w) => w && w !== preferredWeapon) : null;
+    const secondaryWeapon = pairOther || (preferredWeapon === 'viper9' ? 'pulse30' : 'viper9');
 
     return {
       duration: this.duration,
@@ -379,6 +481,7 @@ export class RoundTelemetry {
       avgCombatSpeed,
       stationaryFireRate,
       crouchFireRate,
+      crouchSwitchHz,
       adsCloseRate,
       adsMidRate,
       slideCount: this.slideCount,
@@ -388,6 +491,8 @@ export class RoundTelemetry {
       slideJumpRate,
       wallBounceRate,
       combatJumpRate,
+      openingStyle,
+      swapOnEmptyRate,
       preferredRange: avgDist,
       rangeProfile,
       coverUsage,
@@ -395,7 +500,8 @@ export class RoundTelemetry {
       retreatOnCracked,
       healsAttempted: this.healsAttempted,
       preferredWeapon,
-      recordedClips: this.recordedClips.slice(0, 6),
+      secondaryWeapon,
+      recordedClips: this.recordedClips.slice(0, 8),
     };
   }
 }
