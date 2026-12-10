@@ -3,7 +3,7 @@ import { WEAPONS, normalizeWeaponId } from '../sim/constants.js';
 
 /**
  * Echo Bot Leaderboard & 1v1 Win-Likelihood Ranking Engine.
- * Ranks every trained Echo Bot (yours, friends synced over P2P, and benchmark ladder rivals)
+ * Ranks every real user-trained Echo Bot (yours, imported/P2P friends, and global cloud bots)
  * by predicted 1v1 win probability combining learned combat DNA + real Bot-vs-Bot Elo record.
  */
 
@@ -68,131 +68,6 @@ export function computeEntryRankMetrics(entry) {
   };
 }
 
-function createBenchmarkRivals() {
-  return [
-    {
-      id: 'rival_predator',
-      name: 'ECHO-VALKYRIE',
-      owner: 'Ladder Boss',
-      source: 'rival',
-      duelWins: 8,
-      duelLosses: 2,
-      elo: 1110,
-      profile: {
-        ...createBaselineProfile(),
-        generation: 12,
-        roundsLearned: 11,
-        syncLevel: 0.92,
-        reactionTime: 0.15,
-        trackingErrorDeg: 1.9,
-        flickSpeedDeg: 470,
-        headshotBias: 0.34,
-        strafeSwitchHz: 2.8,
-        mirrorBias: 0.28,
-        crouchFireRate: 0.42,
-        slideJumpRate: 0.72,
-        wallBounceRate: 0.45,
-        preferredRange: 11.0,
-        coverUsage: 0.38,
-        aggressionOnCrack: 0.85,
-        retreatOnCracked: 0.68,
-        healTendency: 0.55,
-        preferredWeapon: 'viper9',
-      },
-    },
-    {
-      id: 'rival_beam',
-      name: 'ECHO-LASER',
-      owner: 'Ladder Pro',
-      source: 'rival',
-      duelWins: 5,
-      duelLosses: 3,
-      elo: 1045,
-      profile: {
-        ...createBaselineProfile(),
-        generation: 8,
-        roundsLearned: 7,
-        syncLevel: 0.76,
-        reactionTime: 0.19,
-        trackingErrorDeg: 2.6,
-        flickSpeedDeg: 380,
-        headshotBias: 0.28,
-        strafeSwitchHz: 2.1,
-        mirrorBias: 0.45,
-        crouchFireRate: 0.22,
-        slideJumpRate: 0.45,
-        wallBounceRate: 0.15,
-        preferredRange: 15.5,
-        coverUsage: 0.44,
-        aggressionOnCrack: 0.68,
-        retreatOnCracked: 0.58,
-        healTendency: 0.48,
-        preferredWeapon: 'pulse30',
-      },
-    },
-    {
-      id: 'rival_demon',
-      name: 'ECHO-WRAITH',
-      owner: 'Movement Tech',
-      source: 'rival',
-      duelWins: 4,
-      duelLosses: 4,
-      elo: 1005,
-      profile: {
-        ...createBaselineProfile(),
-        generation: 6,
-        roundsLearned: 5,
-        syncLevel: 0.63,
-        reactionTime: 0.21,
-        trackingErrorDeg: 3.3,
-        flickSpeedDeg: 410,
-        headshotBias: 0.22,
-        strafeSwitchHz: 3.2,
-        mirrorBias: 0.22,
-        crouchFireRate: 0.55,
-        slideJumpRate: 0.85,
-        wallBounceRate: 0.70,
-        preferredRange: 8.5,
-        coverUsage: 0.28,
-        aggressionOnCrack: 0.82,
-        retreatOnCracked: 0.42,
-        healTendency: 0.30,
-        preferredWeapon: 'stalker5',
-      },
-    },
-    {
-      id: 'rival_rookie',
-      name: 'ECHO-ROOKIE',
-      owner: 'Baseline Bot',
-      source: 'rival',
-      duelWins: 1,
-      duelLosses: 7,
-      elo: 925,
-      profile: {
-        ...createBaselineProfile(),
-        generation: 2,
-        roundsLearned: 1,
-        syncLevel: 0.18,
-        reactionTime: 0.46,
-        trackingErrorDeg: 9.2,
-        flickSpeedDeg: 145,
-        headshotBias: 0.06,
-        strafeSwitchHz: 0.85,
-        mirrorBias: 0.52,
-        crouchFireRate: 0.02,
-        slideJumpRate: 0.05,
-        wallBounceRate: 0.0,
-        preferredRange: 15.0,
-        coverUsage: 0.16,
-        aggressionOnCrack: 0.30,
-        retreatOnCracked: 0.20,
-        healTendency: 0.10,
-        preferredWeapon: 'anvil47',
-      },
-    },
-  ];
-}
-
 export class BotLeaderboard {
   constructor() {
     this.entries = this._load();
@@ -211,14 +86,23 @@ export class BotLeaderboard {
     }
 
     const byId = new Map();
-    for (const r of createBenchmarkRivals()) byId.set(r.id, r);
+    let purgedRivals = false;
     for (const e of saved) {
-      if (e && e.id && e.id !== 'local_user' && e.profile) {
-        e.profile.preferredWeapon = normalizeWeaponId(e.profile.preferredWeapon);
-        byId.set(e.id, e);
+      if (!e || !e.id || !e.profile) continue;
+      if (e.id === 'local_user' || e.id.startsWith('rival_') || e.source === 'rival') {
+        purgedRivals = true;
+        continue;
       }
+      e.profile.preferredWeapon = normalizeWeaponId(e.profile.preferredWeapon);
+      byId.set(e.id, e);
     }
-    return Array.from(byId.values());
+    const cleaned = Array.from(byId.values());
+    if (purgedRivals) {
+      try {
+        localStorage.setItem(LB_STORAGE_KEY, JSON.stringify(cleaned));
+      } catch {}
+    }
+    return cleaned;
   }
 
   _save() {
@@ -308,7 +192,7 @@ export class BotLeaderboard {
     const localSet = localBotIds instanceof Set ? localBotIds : new Set(localBotIds);
     for (const remote of cloudEntries) {
       if (!remote || !remote.id || !remote.profile) continue;
-      if (remote.id.startsWith('rival_')) continue;
+      if (remote.id.startsWith('rival_') || remote.source === 'rival') continue;
       const isMine = localSet.has(remote.id);
       const existing = this.entries.find((e) => e.id === remote.id);
       if (existing) {

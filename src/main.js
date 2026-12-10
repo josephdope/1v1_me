@@ -143,7 +143,7 @@ class Echo1v1Game {
       isOnline: false,
       camMode: 0, // 0 = Arena Broadcast, 1 = Follow Blue, 2 = Follow Red
       botAId: 'local_user',
-      botBId: 'rival_beam',
+      botBId: null,
       nameA: 'ECHO-YOU',
       nameB: 'ECHO-RIVAL',
       profileA: this.profile,
