@@ -29,7 +29,6 @@ export class HUDController {
       tmHpBar: document.getElementById('tm-hp-bar'),
       crosshair: document.getElementById('crosshair'),
       scopeOverlay: document.getElementById('scope-overlay'),
-      scopeBadge: document.getElementById('scope-badge'),
       hitmarker: document.getElementById('hitmarker'),
       actionProgress: document.getElementById('action-progress'),
       actionLabel: document.getElementById('action-label'),
@@ -615,10 +614,10 @@ export class HUDController {
     this._setText('ammoCurr', this.el.ammoCurr, String(player.ammo[player.weaponId]));
     this._setText('ammoMax', this.el.ammoMax, String(w.magSize));
 
-    // Scope Frame Overlay (2x Bruiser / 3x Ranger when ADS; 1x stays fully open)
+    // Apex-Style HCOG Optic Overlay (2x Bruiser / 3x Ranger when ADS; 1x stays fully open)
+    const activeScope = normalizeScopeId(player.weaponScopes?.[player.weaponId]);
+    const showScope = player.alive && player.adsBlend > 0.35 && (activeScope === '2x' || activeScope === '3x');
     if (this.el.scopeOverlay) {
-      const activeScope = normalizeScopeId(player.weaponScopes?.[player.weaponId]);
-      const showScope = player.alive && player.adsBlend > 0.35 && (activeScope === '2x' || activeScope === '3x');
       this._setToggle('scHidden', this.el.scopeOverlay, 'hidden', !showScope);
       if (showScope) {
         const cls = `scope-${activeScope}`;
@@ -626,14 +625,14 @@ export class HUDController {
           this._cache.scCls = cls;
           this.el.scopeOverlay.className = cls;
         }
-        const op = String(Math.round(Math.min(1, (player.adsBlend - 0.35) / 0.55) * 100) / 100);
+        const op = String(Math.round(Math.min(1, (player.adsBlend - 0.35) / 0.45) * 100) / 100);
         if (this._cache.scOp !== op) {
           this._cache.scOp = op;
           this.el.scopeOverlay.style.opacity = op;
         }
-        this._setText('scBadge', this.el.scopeBadge, SCOPES[activeScope]?.shortLabel || activeScope);
       }
     }
+    this._setToggle('chHcog', this.el.crosshair, 'ch-ads-hcog', showScope && player.adsBlend > 0.58);
 
     // Dynamic Crosshair Spread (reflects shotgun width + ADS Precision Choke!)
     let gap;

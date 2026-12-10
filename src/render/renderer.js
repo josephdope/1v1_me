@@ -419,11 +419,10 @@ export class ArenaRenderer {
     this.vmOpticTop.position.set(0, 0.125, 0.04);
     this.vmOpticTop.visible = false;
     this.vmOpticTube = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.026, 0.029, 0.16, 12, 1, true),
+      new THREE.BoxGeometry(0.088, 0.068, 0.085),
       bodyMat
     );
-    this.vmOpticTube.rotation.x = Math.PI / 2;
-    this.vmOpticTube.position.set(0, 0.102, 0.02);
+    this.vmOpticTube.position.set(0, 0.104, 0.03);
     this.vmOpticTube.visible = false;
 
     // Subtle translucent muzzle flash (kept small so ADS visibility stays crystal clear)
@@ -682,8 +681,9 @@ export class ArenaRenderer {
       this.camera.updateProjectionMatrix();
     }
 
-    // 2. Update First-Person Viewmodel (adapts shape, optic housing & accent per weapon!)
-    this.vmRoot.visible = player.alive && !(scopeId === '3x' && player.adsBlend > 0.72);
+    // 2. Update First-Person Viewmodel (seamlessly transitions into 2x Bruiser / 3x Ranger HCOG housing when ADS!)
+    const inHcogOverlay = (scopeId === '2x' || scopeId === '3x') && player.adsBlend > 0.62;
+    this.vmRoot.visible = player.alive && !inHcogOverlay;
     if (this.vmOpticL && this.vmOpticR && this.vmOpticTop && this.vmOpticTube) {
       const is3x = scopeId === '3x';
       const is2x = scopeId === '2x';
