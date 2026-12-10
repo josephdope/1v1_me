@@ -380,8 +380,9 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
       if (wantAds) wishSpeed *= weapon.adsMoveMult;
       if (fighter.healingTimer > 0) wishSpeed *= HEALTH.CELL_MOVE_MULT;
       if (wishLen > 0.01) {
+        const analogMag = Math.min(1, rawMoveMag);
         const accel = PHYSICS.GROUND_ACCEL * (1 + (PHYSICS.STRAFE_ACCEL_MULT - 1) * lateralFrac);
-        accelerate(fighter.vel, wishX, wishZ, wishSpeed, accel, dt);
+        accelerate(fighter.vel, wishX, wishZ, wishSpeed * analogMag, accel, dt);
       }
     }
   } else {
