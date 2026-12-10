@@ -1235,6 +1235,37 @@ class Echo1v1Game {
     return this.hasActiveRound && this.player.alive && (this.bot.alive || this.mode === 'sandbox');
   }
 
+  _isSoloMode() {
+    return this.mode === 'bot' || this.mode === 'practice' || this.mode === 'challenger' || this.mode === 'sandbox';
+  }
+
+  _pauseSolo() {
+    this.pausedFrom = this.phase;
+    // Phase changes first so the pointer-lock handler doesn't treat the release as an ESC menu open.
+    this.phase = 'paused';
+    this.keys.clear();
+    this.mouseButtons.clear();
+    this.pendingJumpPress = false;
+    this.pendingCrouchPress = false;
+    if (document.pointerLockElement === this.canvas) document.exitPointerLock?.();
+    this.hud.showPause(true);
+  }
+
+  _resumeFromPause() {
+    this.phase = this.pausedFrom || 'playing';
+    this.hud.showPause(false);
+    this._requestLock();
+  }
+
+  _exitToMenu() {
+    this.hud.showPause(false);
+    this.hasActiveRound = false;
+    this.mode = 'bot';
+    this.phase = 'menu';
+    this.hud.setCountdown('');
+    this._showMenuOverlay(false);
+  }
+
   _startPractice1v1() {
     this.sfx.unlock();
     this.mode = 'practice';
@@ -1496,6 +1527,18 @@ class Echo1v1Game {
       if (e.repeat) return;
       const code = e.code;
 
+      if (this.phase === 'paused') {
+        if (code === 'KeyP' || code === 'Escape') {
+          e.preventDefault();
+          this._resumeFromPause();
+        }
+        return;
+      }
+      if (code === 'KeyP' && this._isSoloMode() && (this.phase === 'playing' || this.phase === 'countdown')) {
+        this._pauseSolo();
+        return;
+      }
+
       const lbOpen = this.hud.el.leaderboardOverlay && !this.hud.el.leaderboardOverlay.classList.contains('hidden');
       const profOpen = this.hud.el.profileOverlay && !this.hud.el.profileOverlay.classList.contains('hidden');
       if (code === 'Escape' && (lbOpen || profOpen)) {
@@ -1626,6 +1669,8 @@ class Echo1v1Game {
     this.hud.el.btnPlaySandbox?.addEventListener('click', () => {
       this._startSandbox();
     });
+    this.hud.el.btnPauseResume?.addEventListener('click', () => this._resumeFromPause());
+    this.hud.el.btnPauseExit?.addEventListener('click', () => this._exitToMenu());
 
     this.hud.el.btnOpenMenu.addEventListener('click', () => {
       this.phase = 'menu';
@@ -2459,6 +2504,11 @@ class Echo1v1Game {
       this.sfx.unlock();
     }
 
+    if (this.phase === 'paused') {
+      if (gp.pausePressed || gp.confirmPressed) this._resumeFromPause();
+      return;
+    }
+
     if (gp.pausePressed) {
       if (this.phase === 'playing' || this.phase === 'countdown' || this.phase === 'waiting_pvp') {
         if (this.phase === 'waiting_pvp') {
@@ -2684,7 +2734,7 @@ class Echo1v1Game {
       this.arena.name,
       this.lookYaw
     );
-    const inLab = this.mode === 'sandbox' && this.phase === 'playing';
+    const inLab = this.mode === 'sandbox' && (this.phase === 'playing' || this.phase === 'paused');
     this.hud.updateLabPanel(inLab, this.player, this.sandbox);
 
     // Update 3D-projected overhead health & shield bars (enemies only when visible; teammate always visible)

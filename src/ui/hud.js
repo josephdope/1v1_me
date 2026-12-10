@@ -139,6 +139,9 @@ export class HUDController {
       practiceWeaponSelect: document.getElementById('practice-weapon-select'),
       btnPlayPractice: document.getElementById('btn-play-practice'),
       btnPlaySandbox: document.getElementById('btn-play-sandbox'),
+      pauseOverlay: document.getElementById('pause-overlay'),
+      btnPauseResume: document.getElementById('btn-pause-resume'),
+      btnPauseExit: document.getElementById('btn-pause-exit'),
       enemyStripsWrap: document.getElementById('enemy-strips-wrap'),
       labPanel: document.getElementById('lab-panel'),
       labSpeed: document.getElementById('lab-speed'),
@@ -781,9 +784,14 @@ export class HUDController {
       `<strong>1v1 Record:</strong> You ${profile.playerWins} – ${profile.botWins} ${bName}`;
   }
 
+  showPause(show) {
+    this.el.pauseOverlay?.classList.toggle('hidden', !show);
+  }
+
   hideOverlays() {
     this.el.menuOverlay.classList.add('hidden');
     this.el.roundOverlay.classList.add('hidden');
+    this.el.pauseOverlay?.classList.add('hidden');
     this.el.leaderboardOverlay?.classList.add('hidden');
     this.el.profileOverlay?.classList.add('hidden');
   }

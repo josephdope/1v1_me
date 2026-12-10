@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209an" />
+  <link rel="stylesheet" href="./styles.css?v=20261209ap" />
   <script type="importmap">
   {
     "imports": {
@@ -28,8 +28,8 @@
       "./src/ui/viewmodelDevPanel.js": "./src/ui/viewmodelDevPanel.js?v=20261209al",
       "./src/ui/combatIndicators.js": "./src/ui/combatIndicators.js?v=20261209ai",
       "./src/ui/combatIndicatorConfig.js": "./src/ui/combatIndicatorConfig.js?v=20261209ai",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209an",
-      "./src/main.js": "./src/main.js?v=20261209an"
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209ao",
+      "./src/main.js": "./src/main.js?v=20261209ap"
     }
   }
   </script>
@@ -78,7 +78,7 @@
       <div class="lab-row"><span>Slides</span><strong id="lab-slides">0</strong></div>
       <div class="lab-row"><span>Slide-jumps</span><strong id="lab-slide-jumps">0</strong></div>
       <div class="lab-row"><span>Wall bounces</span><strong id="lab-wall-bounces">0</strong></div>
-      <div class="lab-keys">T respawn &middot; N next arena &middot; ESC menu</div>
+      <div class="lab-keys">T respawn &middot; N next arena &middot; P pause / exit</div>
     </div>
 
     <!-- Enemy Mini Status Strips (1 in 1v1, 2 side-by-side in 2v2 Co-op) -->
@@ -233,6 +233,18 @@
 
   <!-- Round Countdown Banner -->
   <div id="countdown-banner" class="hidden">3</div>
+
+  <!-- Pause (P) overlay for solo modes -->
+  <div id="pause-overlay" class="overlay hidden">
+    <div class="card pause-card">
+      <div class="eyebrow">PAUSED</div>
+      <h2>Game Paused</h2>
+      <div class="pause-actions">
+        <button id="btn-pause-resume" type="button" class="btn primary">Resume (P)</button>
+        <button id="btn-pause-exit" type="button" class="btn secondary">Exit to Menu</button>
+      </div>
+    </div>
+  </div>
 
   <!-- Start / Pause Overlay -->
   <div id="menu-overlay" class="overlay">
@@ -691,6 +703,6 @@
   </div>
 
   <script src="./vendor/peerjs.min.js?v=20261209ad"></script>
-  <script type="module" src="./src/main.js?v=20261209an"></script>
+  <script type="module" src="./src/main.js?v=20261209ap"></script>
 </body>
 </html>
