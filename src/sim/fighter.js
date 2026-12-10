@@ -53,6 +53,7 @@ export function createFighter(id, spawn, loadout = ['viper9', 'pulse30']) {
     grounded: true,
     crouching: false,
     sliding: false,
+    airSlideArmed: false,
     slideBoostCooldown: 0,
     wallBounceCooldown: 0,
     wallClimbTime: 0,
@@ -283,13 +284,20 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
   const canSprint = input.sprint && input.moveForward > 0.35 && !wantAds && !input.fire && fighter.healingTimer <= 0;
 
   // Slide initiation & maintenance
+  const stickMag = Math.hypot(input.moveForward, input.moveRight);
+  if (!fighter.grounded) {
+    if (!input.crouch) fighter.airSlideArmed = false;
+    else if (stickMag >= PHYSICS.AIR_SLIDE_STICK_MIN) fighter.airSlideArmed = true;
+  }
   if (fighter.grounded && input.crouch) {
     if (!fighter.sliding) {
-      if (horizSpeed >= PHYSICS.SLIDE_MIN_ENTRY_SPEED) {
+      const airSlide = fighter.airSlideArmed && (wishLen > 1e-4 || horizSpeed > 0.5);
+      if (horizSpeed >= PHYSICS.SLIDE_MIN_ENTRY_SPEED || airSlide) {
         fighter.sliding = true;
         if (fighter.slideBoostCooldown <= 0) {
-          const boostDirX = horizSpeed > 0.5 ? fighter.vel.x / horizSpeed : forwardX;
-          const boostDirZ = horizSpeed > 0.5 ? fighter.vel.z / horizSpeed : forwardZ;
+          const useVel = horizSpeed > 0.5;
+          const boostDirX = useVel ? fighter.vel.x / horizSpeed : (wishLen > 1e-4 ? wishX : forwardX);
+          const boostDirZ = useVel ? fighter.vel.z / horizSpeed : (wishLen > 1e-4 ? wishZ : forwardZ);
           const targetSpeed = Math.max(horizSpeed + 2.4, PHYSICS.SLIDE_INITIAL_BOOST);
           fighter.vel.x = boostDirX * targetSpeed;
           fighter.vel.z = boostDirZ * targetSpeed;
@@ -304,6 +312,7 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
   } else {
     fighter.sliding = false;
   }
+  if (fighter.grounded) fighter.airSlideArmed = false;
 
   fighter.crouching = input.crouch || fighter.sliding;
 

@@ -11,6 +11,7 @@ export const PHYSICS = {
   CROUCH_SPEED: 3.1,
   SLIDE_INITIAL_BOOST: 11.4,
   SLIDE_MIN_ENTRY_SPEED: 7.2, // Just under SPRINT_SPEED: walking or crouch-walking can't start a slide
+  AIR_SLIDE_STICK_MIN: 0.95, // Crouching mid-air with at least this much move input slides on landing at any speed
   SLIDE_EXIT_SPEED: 3.6,
   SLIDE_FRICTION: 1.45,
   SLIDE_SLOPE_ACCEL: 19.5,
