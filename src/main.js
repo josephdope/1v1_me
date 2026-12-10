@@ -735,7 +735,7 @@ class Echo1v1Game {
       }, false, rigRef);
 
       if (this.mode === 'coop' && msg.hitGuest && this.phase === 'playing' && this.player.alive && !this.pvp.roundEnded) {
-        this._applyIncomingDamageToLocalPlayer(msg.dmg, false);
+        this._applyIncomingDamageToLocalPlayer(msg.dmg, false, msg.o || null);
         if (!this.player.alive) {
           this.p2p.send({ t: 'down', round: this.pvp.round });
         }
@@ -805,7 +805,7 @@ class Echo1v1Game {
       } else if (this.mode === 'pvp') {
         // 1v1 PvP: apply friend's shot damage to our local player
         if (msg.hit && this.phase === 'playing' && this.player.alive && !this.pvp.roundEnded) {
-          this._applyIncomingDamageToLocalPlayer(msg.dmg, true);
+          this._applyIncomingDamageToLocalPlayer(msg.dmg, true, msg.o || this.bot.pos);
         }
       }
       return;
@@ -843,7 +843,7 @@ class Echo1v1Game {
     }
   }
 
-  _applyIncomingDamageToLocalPlayer(rawDmg, endPvpOnDeath) {
+  _applyIncomingDamageToLocalPlayer(rawDmg, endPvpOnDeath, sourcePos = null) {
     const dmg = Math.max(0, Math.min(140, Number(rawDmg) || 0));
     const prevShield = this.player.shield;
     let hitShield = false;
@@ -862,7 +862,7 @@ class Echo1v1Game {
       this.player.hp = Math.max(0, this.player.hp - dmg);
     }
 
-    this.hud.triggerPlayerDamaged(hitShield);
+    this.hud.triggerPlayerDamaged(hitShield, sourcePos, this.player.pos, this.lookYaw, { brokeShield, damage: dmg });
     if (brokeShield) {
       this.sfx.playHit({ isHeadshot: false, hitShield: true, brokeShield: true });
     }
@@ -1049,6 +1049,7 @@ class Echo1v1Game {
     this.pendingWeaponSlot = 0;
     this.pendingReload = false;
     this.pendingHeal = false;
+    this.hud?.clearDirectionalDamage();
   }
 
   _finishPvpRound(playerWon) {
@@ -2023,7 +2024,13 @@ class Echo1v1Game {
           const hitHost = info.hit && info.target?.id === 'player';
           const hitGuest = info.hit && info.target?.id === 'teammate';
           if (hitHost) {
-            this.hud.triggerPlayerDamaged(info.hitShield);
+            this.hud.triggerPlayerDamaged(
+              info.hitShield,
+              info.origin || info.shooter?.pos || null,
+              this.player.pos,
+              this.lookYaw,
+              { brokeShield: info.brokeShield, damage: info.damage }
+            );
             if (info.brokeShield) {
               this.sfx.playHit({ isHeadshot: false, hitShield: true, brokeShield: true });
             }
@@ -2548,7 +2555,8 @@ class Echo1v1Game {
       frameDt,
       onlineHudInfo,
       teammateArg,
-      this.arena.name
+      this.arena.name,
+      this.lookYaw
     );
 
     // Update 3D-projected overhead health & shield bars (enemies only when visible; teammate always visible)

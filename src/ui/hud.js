@@ -54,6 +54,7 @@ export class HUDController {
       ammoMax: document.getElementById('ammo-max'),
       damageLayer: document.getElementById('damage-layer'),
       overheadLayer: document.getElementById('overhead-layer'),
+      dirDmgLayer: document.getElementById('dir-dmg-layer'),
       damageVignette: document.getElementById('damage-vignette'),
       countdown: document.getElementById('countdown-banner'),
       fpsCounter: document.getElementById('fps-counter'),
@@ -189,6 +190,32 @@ export class HUDController {
       this._createOverheadNode(false),
       this._createOverheadNode(true),
     ];
+
+    // Pooled directional incoming damage arcs (zero allocation per hit, live camera-tracking rotation)
+    this._dirDmgPool = [];
+    if (this.el.dirDmgLayer) {
+      for (let i = 0; i < 6; i++) {
+        const el = document.createElement('div');
+        el.className = 'dir-dmg-arc hp';
+        el.style.display = 'none';
+        el.innerHTML =
+          '<svg viewBox="0 0 240 240" aria-hidden="true">' +
+          '<path d="M 74 26 Q 120 4 166 26 L 157 42 Q 120 24 83 42 Z" />' +
+          '<path d="M 111 10 L 120 0 L 129 10 Z" />' +
+          '</svg>';
+        this.el.dirDmgLayer.appendChild(el);
+        this._dirDmgPool.push({
+          el,
+          active: false,
+          srcX: 0,
+          srcZ: 0,
+          timer: 0,
+          maxTimer: 0.62,
+          tone: 'hp',
+          scale: 1.0,
+        });
+      }
+    }
   }
 
   _createOverheadNode(isFriendly) {
@@ -356,10 +383,72 @@ export class HUDController {
     this.hitmarkerTimer = 0.14;
   }
 
-  triggerPlayerDamaged(hitShield) {
+  clearDirectionalDamage() {
+    for (const slot of this._dirDmgPool) {
+      slot.active = false;
+      slot.timer = 0;
+      slot.el.style.display = 'none';
+    }
+  }
+
+  triggerPlayerDamaged(hitShield, sourcePos = null, playerPos = null, playerYaw = 0, { brokeShield = false, damage = 15 } = {}) {
     this.el.damageVignette.classList.remove('hit-shield', 'hit-hp');
     this.el.damageVignette.classList.add(hitShield ? 'hit-shield' : 'hit-hp');
     this.vignetteTimer = 0.18;
+
+    if (!sourcePos || !playerPos || this._dirDmgPool.length === 0) return;
+
+    const tone = brokeShield ? 'crack' : (hitShield ? 'shield' : 'hp');
+    const maxTimer = brokeShield ? 0.78 : (damage >= 35 ? 0.70 : 0.58);
+    const scale = brokeShield ? 1.12 : (damage >= 35 ? 1.06 : 0.96);
+
+    // Compute world bearing from player -> attacker so repeated hits from the same direction pulse one crisp arc
+    const bearing = Math.atan2(sourcePos.x - playerPos.x, sourcePos.z - playerPos.z);
+    let slot = null;
+    for (const s of this._dirDmgPool) {
+      if (!s.active) continue;
+      const sb = Math.atan2(s.srcX - playerPos.x, s.srcZ - playerPos.z);
+      let diff = bearing - sb;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      if (Math.abs(diff) < 0.45) { // ~26 deg merge cone
+        slot = s;
+        break;
+      }
+    }
+    if (!slot) {
+      slot = this._dirDmgPool.find((s) => !s.active)
+        || this._dirDmgPool.reduce((oldest, cur) => (cur.timer < oldest.timer ? cur : oldest), this._dirDmgPool[0]);
+    }
+
+    slot.active = true;
+    slot.srcX = sourcePos.x;
+    slot.srcZ = sourcePos.z;
+    slot.timer = maxTimer;
+    slot.maxTimer = maxTimer;
+    slot.tone = tone;
+    slot.scale = scale;
+    slot.el.className = `dir-dmg-arc ${tone}`;
+    slot.el.style.display = 'block';
+    this._positionDirectionalArc(slot, playerPos, playerYaw);
+  }
+
+  _positionDirectionalArc(slot, playerPos, playerYaw) {
+    const dx = slot.srcX - playerPos.x;
+    const dz = slot.srcZ - playerPos.z;
+    // Forward = (-sin yaw, -cos yaw), Right = (cos yaw, -sin yaw)
+    const fwdX = -Math.sin(playerYaw);
+    const fwdZ = -Math.cos(playerYaw);
+    const rightX = Math.cos(playerYaw);
+    const rightZ = -Math.sin(playerYaw);
+    const localFwd = dx * fwdX + dz * fwdZ;
+    const localRight = dx * rightX + dz * rightZ;
+    // 0 deg = straight ahead (top), +90 = right, 180 = behind (bottom), -90 = left
+    const angleDeg = (Math.atan2(localRight, localFwd) * 180) / Math.PI;
+    const frac = Math.max(0, Math.min(1, slot.timer / slot.maxTimer));
+    const popScale = slot.scale * (1 + Math.max(0, frac - 0.75) * 0.45);
+    slot.el.style.opacity = (Math.pow(frac, 0.72)).toFixed(3);
+    slot.el.style.transform = `rotate(${angleDeg.toFixed(1)}deg) scale(${popScale.toFixed(3)})`;
   }
 
   spawnDamageNumber(screenPos, amount, { isHeadshot, hitShield }) {
@@ -373,7 +462,7 @@ export class HUDController {
     setTimeout(() => node.remove(), 660);
   }
 
-  update(player, enemiesOrBot, profile, roundNumber, botIntent, dt, pvpInfo = null, teammate = null, arenaName = 'FIRING RANGE') {
+  update(player, enemiesOrBot, profile, roundNumber, botIntent, dt, pvpInfo = null, teammate = null, arenaName = 'FIRING RANGE', liveYaw = null) {
     // Hitmarker & vignette fade
     if (this.hitmarkerTimer > 0) {
       this.hitmarkerTimer -= dt;
@@ -382,6 +471,20 @@ export class HUDController {
     if (this.vignetteTimer > 0) {
       this.vignetteTimer -= dt;
       if (this.vignetteTimer <= 0) this.el.damageVignette.classList.remove('hit-shield', 'hit-hp');
+    }
+
+    // Update live directional incoming hit indicators (track live camera rotation!)
+    const yawForDir = liveYaw !== null ? liveYaw : player.yaw;
+    const isSpec = Boolean(pvpInfo && pvpInfo.active && pvpInfo.onlineMode === 'bot_duel');
+    for (const slot of this._dirDmgPool) {
+      if (!slot.active) continue;
+      slot.timer -= dt;
+      if (slot.timer <= 0 || !player.alive || isSpec) {
+        slot.active = false;
+        slot.el.style.display = 'none';
+      } else {
+        this._positionDirectionalArc(slot, player.pos, yawForDir);
+      }
     }
 
     const enemies = Array.isArray(enemiesOrBot) ? enemiesOrBot : [enemiesOrBot];

@@ -1453,6 +1453,46 @@ kbd {
   color: #cbd5e1;
 }
 
+/* Directional Incoming Hit Indicators */
+#dir-dmg-layer {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+.dir-dmg-arc {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 240px;
+  height: 240px;
+  margin-left: -120px;
+  margin-top: -120px;
+  pointer-events: none;
+  will-change: transform, opacity;
+  opacity: 0;
+}
+.dir-dmg-arc svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+.dir-dmg-arc.shield path {
+  fill: rgba(56, 189, 248, 0.92);
+  filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.85));
+}
+.dir-dmg-arc.hp path {
+  fill: rgba(255, 59, 48, 0.95);
+  filter: drop-shadow(0 0 10px rgba(255, 59, 48, 0.9));
+}
+.dir-dmg-arc.crack path {
+  fill: rgba(255, 90, 54, 1);
+  filter: drop-shadow(0 0 14px rgba(255, 90, 54, 1));
+}
+
 /* Practice Bot Sparring Box */
 .practice-box {
   background: linear-gradient(180deg, rgba(16, 26, 44, 0.78), rgba(9, 14, 25, 0.72));
