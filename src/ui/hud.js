@@ -633,6 +633,8 @@ export class HUDController {
       }
     }
     this._setToggle('chHcog', this.el.crosshair, 'ch-ads-hcog', showScope && player.adsBlend > 0.58);
+    // The 1x reflex sight draws its own reticle in the viewmodel
+    this._setToggle('ch1x', this.el.crosshair, 'ch-ads-1x', activeScope === '1x' && player.alive && player.adsBlend > 0.55);
 
     // Dynamic Crosshair Spread (reflects shotgun width + ADS Precision Choke!)
     let gap;

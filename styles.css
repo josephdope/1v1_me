@@ -712,6 +712,12 @@ kbd {
   opacity: 0;
 }
 
+/* 1x reflex draws its own reticle on the gun while ADS (hitmarker stays visible) */
+#crosshair.ch-ads-1x .ch-line,
+#crosshair.ch-ads-1x .ch-dot {
+  opacity: 0;
+}
+
 .gp-row {
   display: flex;
   align-items: center;

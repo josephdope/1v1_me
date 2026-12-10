@@ -22,6 +22,7 @@ import { SoundEngine } from './audio/sfx.js';
 import { HUDController } from './ui/hud.js';
 import { P2PClient } from './net/p2p.js';
 import { GamepadManager } from './input/gamepad.js';
+import { ViewmodelDevPanel } from './ui/viewmodelDevPanel.js';
 
 const PROTO_VER = 3;
 
@@ -274,6 +275,22 @@ class Echo1v1Game {
 
     this.accum = 0;
     this.lastTime = performance.now();
+
+    this.paused = false;
+    this.devPanelOpen = false;
+    this.viewmodelPanel = new ViewmodelDevPanel(this.renderer.viewmodel, {
+      onOpen: () => {
+        this.devPanelOpen = true;
+        // Online modes keep running so the peer connection and netcode stay in sync.
+        this.paused = !(this.mode === 'pvp' || this.mode === 'coop' || this.mode === 'bot_duel');
+        document.exitPointerLock?.();
+      },
+      onClose: () => {
+        this.devPanelOpen = false;
+        this.paused = false;
+        if (this.phase === 'playing' || this.phase === 'countdown') this._requestLock();
+      },
+    });
 
     this._bindEvents();
     this.hud.setOnlineModeUI(this.pvp.onlineMode);
@@ -1392,7 +1409,7 @@ class Echo1v1Game {
   _bindEvents() {
     document.addEventListener('pointerlockchange', () => {
       const locked = document.pointerLockElement === this.canvas;
-      if (!locked && (this.phase === 'playing' || this.phase === 'countdown' || this.phase === 'waiting_pvp')) {
+      if (!locked && !this.devPanelOpen && (this.phase === 'playing' || this.phase === 'countdown' || this.phase === 'waiting_pvp')) {
         if (this.phase === 'waiting_pvp') {
           this.pvp.myReady = false;
           this.p2p.send({ t: 'ready', v: false });
@@ -2436,10 +2453,12 @@ class Echo1v1Game {
     const frameDt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
 
-    this._pollGamepadFrame(frameDt);
-    this._applySmoothRecoil(frameDt);
+    if (!this.paused) {
+      this._pollGamepadFrame(frameDt);
+      this._applySmoothRecoil(frameDt);
+    }
 
-    if (this.phase === 'playing' || this.phase === 'countdown' || this.phase === 'waiting_pvp') {
+    if (!this.paused && (this.phase === 'playing' || this.phase === 'countdown' || this.phase === 'waiting_pvp')) {
       this.accum += frameDt;
       while (this.accum >= FIXED_DT) {
         this._stepSimulation(FIXED_DT);
