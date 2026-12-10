@@ -186,14 +186,11 @@ export class HUDController {
     this._cache = Object.create(null);
     this._fpsFrames = 0;
     this._fpsTime = 0;
-    this._overheadNodes = [
-      this._createOverheadNode(false),
-      this._createOverheadNode(false),
-      this._createOverheadNode(true),
-      this._createOverheadNode(false),
-      this._createOverheadNode(false),
-      this._createOverheadNode(false),
-    ];
+    // Overhead health bar pool: slots 0..1 & 3..14 = enemies (14 slots), slot 2 = friendly teammate/Bot A
+    this._overheadNodes = [];
+    for (let i = 0; i < 15; i++) {
+      this._overheadNodes.push(this._createOverheadNode(i === 2));
+    }
 
     // Pooled directional incoming damage arcs (zero allocation per hit, live camera-tracking rotation)
     this._dirDmgPool = [];

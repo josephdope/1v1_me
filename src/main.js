@@ -181,13 +181,21 @@ class Echo1v1Game {
       profile: createPracticeBotProfile(savedPracticeSkill, savedPracticeWeapon),
     };
 
-    // Firing Range / Aim Lab mode (5 stationary & strafing bots at 10m / 20m / 32m for tuning sens & loadouts)
+    // Firing Range / Aim Lab mode (13 stationary & strafing bots from 10m out to 85m for tuning sens, scopes & recoil)
     this.rangeConfigs = [
-      { id: 'bot0', label: '10m STATIC', baseX: -5.4, z: 10.6, strafeAmp: 0, speed: 0, phase: 0 },
-      { id: 'bot1', label: '11m STRAFE', baseX: 4.4, z: 9.6, strafeAmp: 3.6, speed: 1.50, phase: 0.4 },
-      { id: 'bot2', label: '20m STATIC', baseX: -6.2, z: 1.0, strafeAmp: 0, speed: 0, phase: 0 },
-      { id: 'bot3', label: '21m STRAFE', baseX: 4.0, z: 0.0, strafeAmp: 4.6, speed: 1.32, phase: 1.7 },
-      { id: 'bot4', label: '32m STRAFE', baseX: 0.0, z: -11.0, strafeAmp: 6.2, speed: 1.05, phase: 2.9 },
+      { id: 'bot0',  label: '10m STATIC', baseX: -8.0,  z: 34.5,  strafeAmp: 0,   speed: 0,    phase: 0.0 },
+      { id: 'bot1',  label: '10m STRAFE', baseX: 0.5,   z: 34.0,  strafeAmp: 3.2, speed: 1.60, phase: 0.4 },
+      { id: 'bot2',  label: '12m FAST',   baseX: 9.0,   z: 32.5,  strafeAmp: 3.4, speed: 2.10, phase: 1.9 },
+      { id: 'bot3',  label: '20m STATIC', baseX: -10.5, z: 24.5,  strafeAmp: 0,   speed: 0,    phase: 0.0 },
+      { id: 'bot4',  label: '22m STRAFE', baseX: -0.5,  z: 22.5,  strafeAmp: 4.5, speed: 1.45, phase: 1.1 },
+      { id: 'bot5',  label: '24m STRAFE', baseX: 11.0,  z: 20.5,  strafeAmp: 4.0, speed: 1.75, phase: 2.6 },
+      { id: 'bot6',  label: '35m STATIC', baseX: -12.0, z: 9.5,   strafeAmp: 0,   speed: 0,    phase: 0.0 },
+      { id: 'bot7',  label: '36m STRAFE', baseX: 4.5,   z: 8.5,   strafeAmp: 6.0, speed: 1.25, phase: 0.8 },
+      { id: 'bot8',  label: '50m STATIC', baseX: -11.0, z: -5.5,  strafeAmp: 0,   speed: 0,    phase: 0.0 },
+      { id: 'bot9',  label: '52m STRAFE', baseX: 6.5,   z: -7.5,  strafeAmp: 7.0, speed: 1.05, phase: 2.1 },
+      { id: 'bot10', label: '70m STATIC', baseX: -9.5,  z: -25.5, strafeAmp: 0,   speed: 0,    phase: 0.0 },
+      { id: 'bot11', label: '72m STRAFE', baseX: 6.5,   z: -27.5, strafeAmp: 8.0, speed: 0.90, phase: 0.5 },
+      { id: 'bot12', label: '85m STRAFE', baseX: 0.0,   z: -40.5, strafeAmp: 9.5, speed: 0.78, phase: 3.1 },
     ];
     this.range = {
       dummies: this.rangeConfigs.map((cfg) =>
@@ -2763,7 +2771,7 @@ class Echo1v1Game {
         const screenPos = this.renderer.projectToScreen(headWorld);
         if (!screenPos) return null;
         const dist = Math.hypot(fx - camOrigin.x, fy - camOrigin.y, fz - camOrigin.z) || 1;
-        const scale = Math.max(0.72, Math.min(1.08, 12 / dist));
+        const scale = Math.max(0.58, Math.min(1.08, 13 / dist));
         return {
           visible: true,
           label,
@@ -2775,26 +2783,27 @@ class Echo1v1Game {
         };
       };
 
-      const entries = isRange
-        ? [
-            buildOverhead(this.range.dummies[0], this.rangeConfigs[0].label, false),
-            buildOverhead(this.range.dummies[1], this.rangeConfigs[1].label, false),
-            null,
-            buildOverhead(this.range.dummies[2], this.rangeConfigs[2].label, false),
-            buildOverhead(this.range.dummies[3], this.rangeConfigs[3].label, false),
-            buildOverhead(this.range.dummies[4], this.rangeConfigs[4].label, false),
-          ]
-        : (isBotDuel
-            ? [
-                buildOverhead(this.coopBots[1], this.botDuel.nameB, false),
-                null,
-                buildOverhead(this.coopBots[0], this.botDuel.nameA, true),
-              ]
-            : [
-                buildOverhead(enemies[0], botNames[0] || 'ECHO 1', false),
-                isCoop ? buildOverhead(enemies[1], botNames[1] || 'ECHO 2', false) : null,
-                isCoop ? buildOverhead(teammateArg, (this.pvp.friendName || 'TEAMMATE').toUpperCase(), true) : null,
-              ]);
+      let entries;
+      if (isRange) {
+        entries = new Array(this.range.dummies.length + 1).fill(null);
+        for (let i = 0; i < this.range.dummies.length; i++) {
+          // Slot 2 is reserved for friendly styling, so enemy slots are 0, 1, 3, 4, ...
+          const slotIdx = i < 2 ? i : i + 1;
+          entries[slotIdx] = buildOverhead(this.range.dummies[i], this.rangeConfigs[i].label, false);
+        }
+      } else if (isBotDuel) {
+        entries = [
+          buildOverhead(this.coopBots[1], this.botDuel.nameB, false),
+          null,
+          buildOverhead(this.coopBots[0], this.botDuel.nameA, true),
+        ];
+      } else {
+        entries = [
+          buildOverhead(enemies[0], botNames[0] || 'ECHO 1', false),
+          isCoop ? buildOverhead(enemies[1], botNames[1] || 'ECHO 2', false) : null,
+          isCoop ? buildOverhead(teammateArg, (this.pvp.friendName || 'TEAMMATE').toUpperCase(), true) : null,
+        ];
+      }
       this.hud.updateOverheadBars(entries);
     }
   }

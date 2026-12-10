@@ -30,7 +30,7 @@ export class ArenaRenderer {
     this.scene.background = new THREE.Color(0x0f1624);
     this.scene.fog = new THREE.Fog(0x0f1624, 34, 76);
 
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, window.innerWidth / window.innerHeight, 0.08, 120);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, window.innerWidth / window.innerHeight, 0.08, 220);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
 
@@ -110,7 +110,7 @@ export class ArenaRenderer {
     this.scene.add(rim);
   }
 
-  _makeGridTexture(baseHex, lineHex, accentHex = null, repeat = 1) {
+  _makeGridTexture(baseHex, lineHex, accentHex = null, repeatX = 1, repeatY = repeatX) {
     const c = document.createElement('canvas');
     c.width = 256;
     c.height = 256;
@@ -139,7 +139,7 @@ export class ArenaRenderer {
     const tex = new THREE.CanvasTexture(c);
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(repeat, repeat);
+    tex.repeat.set(repeatX, repeatY);
     tex.anisotropy = 4;
     return tex;
   }
@@ -173,8 +173,18 @@ export class ArenaRenderer {
     if (theme) {
       this.scene.background.setHex(theme.sky);
       this.scene.fog.color.setHex(theme.fog);
-      this.scene.fog.near = arena.halfD > 18 ? 44 : 34;
-      this.scene.fog.far = arena.halfD > 18 ? 98 : 76;
+      const isLongRange = arena.halfD > 20;
+      this.scene.fog.near = isLongRange ? 98 : 34;
+      this.scene.fog.far = isLongRange ? 195 : 76;
+    }
+    if (this.sunLight) {
+      const isLongRange = arena.halfD > 20;
+      this.sunLight.shadow.camera.left = isLongRange ? -32 : -22;
+      this.sunLight.shadow.camera.right = isLongRange ? 32 : 22;
+      this.sunLight.shadow.camera.top = isLongRange ? 54 : 22;
+      this.sunLight.shadow.camera.bottom = isLongRange ? -54 : -22;
+      this.sunLight.shadow.camera.far = isLongRange ? 125 : 72;
+      this.sunLight.shadow.camera.updateProjectionMatrix();
     }
     this._buildArenaMeshes(arena);
   }
@@ -192,7 +202,13 @@ export class ArenaRenderer {
     };
 
     // Lightweight MeshLambertMaterial for fast static arena shading
-    const floorTex = this._makeGridTexture(th.floorBase, th.floorLine, null, 18);
+    const floorTex = this._makeGridTexture(
+      th.floorBase,
+      th.floorLine,
+      null,
+      Math.max(12, Math.round(arena.halfW)),
+      Math.max(12, Math.round(arena.halfD))
+    );
     const floorMat = new THREE.MeshLambertMaterial({ map: floorTex });
     const floor = new THREE.Mesh(new THREE.PlaneGeometry(arena.halfW * 2, arena.halfD * 2), floorMat);
     floor.rotation.x = -Math.PI / 2;
@@ -365,15 +381,18 @@ export class ArenaRenderer {
   }
 
   _buildCombatantMeshes() {
-    // ENEMY TEAM = Bold Crimson Red & Blaze Orange full armor (5 pooled rigs for 1v1, 2v2 Co-op & Firing Range Lab!)
-    const enemyPalettes = [
+    // ENEMY TEAM = Bold Crimson Red & Blaze Orange full armor (14 pooled rigs for 1v1, 2v2 Co-op & Firing Range Lab!)
+    const basePalettes = [
       { armorColor: 0xc81e3a, legColor: 0x7f1d1d, trimColor: 0xff4d6d, trimEmissive: 0x6b0f1a, visorColor: 0xfacc15 },
       { armorColor: 0xd9480f, legColor: 0x7c2d12, trimColor: 0xff8c24, trimEmissive: 0x6b2805, visorColor: 0xfef08a },
       { armorColor: 0xb91c1c, legColor: 0x6b1515, trimColor: 0xf87171, trimEmissive: 0x5c1111, visorColor: 0xfde047 },
       { armorColor: 0xea580c, legColor: 0x7c2d12, trimColor: 0xfb923c, trimEmissive: 0x6b2805, visorColor: 0xfef08a },
       { armorColor: 0xbe123c, legColor: 0x701a32, trimColor: 0xfb7185, trimEmissive: 0x5e0f24, visorColor: 0xfacc15 },
     ];
-    this.enemyRigs = enemyPalettes.map((pal) => this._createCombatantRig(pal));
+    this.enemyRigs = [];
+    for (let i = 0; i < 14; i++) {
+      this.enemyRigs.push(this._createCombatantRig(basePalettes[i % basePalettes.length]));
+    }
     // FRIENDLY TEAM = Bold Cobalt Blue & Electric Cyan full armor
     this.teammateRig = this._createCombatantRig({
       armorColor: 0x1d70d6,

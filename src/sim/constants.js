@@ -118,7 +118,7 @@ export const WEAPONS = {
     accentColor: 0xff8c38,
     modelStyle: 'smg',
     barrelScale: 0.9,
-    range: 60,
+    range: 110,
     // Fast mostly-vertical opening climb, then quick tight left-right zig-zag (Apex R-99 feel)
     pattern: [
       [-0.08, 0.86], [-0.12, 0.92], [-0.14, 0.94], [-0.10, 0.88], [-0.06, 0.80],
@@ -158,7 +158,7 @@ export const WEAPONS = {
     accentColor: 0x38bdf8,
     modelStyle: 'carbine',
     barrelScale: 1.55,
-    range: 85,
+    range: 140,
     // Gentle, predictable laser-beam climb: smooth up-right, slight left, gentle right-left tail (Apex R-301 feel)
     pattern: [
       [-0.08, 0.62], [-0.12, 0.68], [-0.15, 0.70], [-0.16, 0.66], [-0.12, 0.60],
@@ -198,7 +198,7 @@ export const WEAPONS = {
     accentColor: 0xe63946,
     modelStyle: 'heavy_ar',
     barrelScale: 1.32,
-    range: 80,
+    range: 135,
     // Iconic Flatline heavy horizontal S-wave with moderate vertical rise to balance 19 dmg
     pattern: [
       [0.22, 0.88], [0.40, 0.94], [0.52, 0.88], [0.44, 0.80], [0.22, 0.72],
@@ -237,7 +237,7 @@ export const WEAPONS = {
     accentColor: 0xa855f7,
     modelStyle: 'pdw',
     barrelScale: 0.78,
-    range: 55,
+    range: 105,
     // Crisp, mostly-vertical 5-round bursts with minimal horizontal wander & smooth inter-burst settle (Apex Prowler feel)
     pattern: [
       [-0.05, 0.72], [-0.08, 0.78], [0.04, 0.80], [0.10, 0.74], [0.06, 0.64],
@@ -274,7 +274,7 @@ export const WEAPONS = {
     accentColor: 0xfacc15,
     modelStyle: 'revolver',
     barrelScale: 0.68,
-    range: 95,
+    range: 150,
     // Snappy hand-cannon kick that recovers ~78% before the next shot (Apex Wingman feel)
     pattern: [
       [0.0, 2.35], [-0.16, 2.45], [0.18, 2.45], [-0.14, 2.50], [0.16, 2.50], [0.0, 2.55],
@@ -311,7 +311,7 @@ export const WEAPONS = {
     accentColor: 0x0ea5e9,
     modelStyle: 'shotgun',
     barrelScale: 1.15,
-    range: 42,
+    range: 65,
     // Punchy shotgun kick that settles smoothly during the lever cycle (Apex Peacekeeper feel)
     pattern: [
       [0.0, 3.2], [-0.22, 3.3], [0.22, 3.3], [-0.18, 3.4], [0.18, 3.4],

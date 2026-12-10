@@ -213,7 +213,8 @@ export class GamepadManager {
         const dy = oChest.y - pEye.y;
         const dz = oChest.z - pEye.z;
         const horiz = Math.hypot(dx, dz) || 0.01;
-        if (horiz >= 28 || !hasLineOfSight(arena, pEye, oChest)) continue;
+        const maxAaRange = 30 + (player.adsBlend || 0) * 35;
+        if (horiz >= maxAaRange || !hasLineOfSight(arena, pEye, oChest)) continue;
 
         const targetYaw = Math.atan2(-dx, -dz);
         const targetPitch = Math.atan2(dy, horiz);
