@@ -2050,11 +2050,11 @@ class Echo1v1Game {
     inp.jump = this.keys.has('Space') || Boolean(gp && gp.jump);
     inp.jumpPressed = this.pendingJumpPress;
 
-    // L3 sprint: toggles sprint when Auto-Run is off, and a started sprint stands you out of a toggled crouch.
+    // L3 sprint: starts a sprint when Auto-Run is off; pressing it again keeps sprinting (only releasing the stick ends it).
     const sprintPress = this.pendingSprintPress;
     this.pendingSprintPress = false;
     if (inp.moveForward <= 0.35) this.sprintToggled = false;
-    if (sprintPress && !this.gamepad.autoRun) this.sprintToggled = !this.sprintToggled;
+    if (sprintPress && !this.gamepad.autoRun) this.sprintToggled = true;
     if (sprintPress && (this.gamepad.autoRun || this.sprintToggled)) this.crouchToggled = false;
 
     if (this.crouchMode === 'toggle') {
