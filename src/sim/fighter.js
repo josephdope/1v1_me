@@ -366,14 +366,20 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
         accelerate(fighter.vel, wishX, wishZ, 3.2, 2.2, dt);
       }
     } else {
-      // Standard ground movement
+      // Standard ground movement (with faster, snappier lateral side-strafing)
       applyFriction(fighter.vel, PHYSICS.GROUND_FRICTION, dt);
+      const rawMoveMag = Math.hypot(input.moveForward, input.moveRight);
+      const lateralFrac = rawMoveMag > 0.01 ? Math.abs(input.moveRight) / rawMoveMag : 0;
       let wishSpeed = canSprint ? PHYSICS.SPRINT_SPEED : PHYSICS.WALK_SPEED;
       if (fighter.crouching) wishSpeed = PHYSICS.CROUCH_SPEED;
+      if (!canSprint && lateralFrac > 0) {
+        wishSpeed *= 1 + (PHYSICS.STRAFE_SPEED_MULT - 1) * lateralFrac;
+      }
       if (wantAds) wishSpeed *= weapon.adsMoveMult;
       if (fighter.healingTimer > 0) wishSpeed *= HEALTH.CELL_MOVE_MULT;
       if (wishLen > 0.01) {
-        accelerate(fighter.vel, wishX, wishZ, wishSpeed, PHYSICS.GROUND_ACCEL, dt);
+        const accel = PHYSICS.GROUND_ACCEL * (1 + (PHYSICS.STRAFE_ACCEL_MULT - 1) * lateralFrac);
+        accelerate(fighter.vel, wishX, wishZ, wishSpeed, accel, dt);
       }
     }
   } else {
