@@ -146,6 +146,52 @@ html, body {
   100% { opacity: 0; transform: translate(-50%, -115%) scale(0.95); }
 }
 
+/* Reactive enemy shield/health indicator (sizes, colors and positions are set from combatIndicatorConfig.js) */
+#combat-indicator-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 8;
+  overflow: hidden;
+}
+
+.ci-bar {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  border-style: solid;
+  overflow: hidden;
+  will-change: transform, opacity;
+}
+
+.ci-layer {
+  position: absolute;
+  inset: 0;
+  transform-origin: left center;
+}
+
+.ci-flash {
+  background: #fff;
+  opacity: 0;
+}
+
+.ci-dmg {
+  position: absolute;
+  top: 0;
+  left: 0;
+  font-family: "Barlow Condensed", "Roboto Condensed", "Arial Narrow", "Helvetica Neue Condensed", Impact, sans-serif;
+  font-weight: 800;
+  font-stretch: condensed;
+  letter-spacing: 0.02em;
+  line-height: 1;
+  white-space: nowrap;
+  -webkit-text-stroke: 3px rgba(8, 10, 16, 0.85);
+  paint-order: stroke fill;
+  text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  will-change: transform, opacity;
+}
+
 /* HUD */
 #hud {
   position: fixed;

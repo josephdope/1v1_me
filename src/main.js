@@ -23,6 +23,8 @@ import { HUDController } from './ui/hud.js';
 import { P2PClient } from './net/p2p.js';
 import { GamepadManager } from './input/gamepad.js';
 import { ViewmodelDevPanel } from './ui/viewmodelDevPanel.js';
+import { CombatIndicators } from './ui/combatIndicators.js';
+import { COMBAT_INDICATOR_DEFAULTS, COMBAT_INDICATOR_FIELDS } from './ui/combatIndicatorConfig.js';
 
 const PROTO_VER = 3;
 
@@ -292,6 +294,7 @@ class Echo1v1Game {
 
     this.paused = false;
     this.devPanelOpen = false;
+    this.combatIndicators = new CombatIndicators(this.renderer);
     this.viewmodelPanel = new ViewmodelDevPanel(this.renderer.viewmodel, {
       onOpen: () => {
         this.devPanelOpen = true;
@@ -305,6 +308,7 @@ class Echo1v1Game {
         if (this.phase === 'playing' || this.phase === 'countdown') this._requestLock();
       },
     });
+    this.viewmodelPanel.addSection('Combat indicators', this.combatIndicators.cfg, COMBAT_INDICATOR_FIELDS, COMBAT_INDICATOR_DEFAULTS);
 
     this._bindEvents();
     this.hud.setOnlineModeUI(this.pvp.onlineMode);
@@ -1998,8 +2002,12 @@ class Echo1v1Game {
           if (info.hit) {
             this.sfx.playHit(info);
             this.hud.triggerHitmarker(info);
-            const screenPos = this.renderer.projectToScreen(info.hitPoint);
-            this.hud.spawnDamageNumber(screenPos, info.damage, info);
+            if (this.combatIndicators.cfg.enabled) {
+              this.combatIndicators.registerHit(info);
+            } else {
+              const screenPos = this.renderer.projectToScreen(info.hitPoint);
+              this.hud.spawnDamageNumber(screenPos, info.damage, info);
+            }
           }
 
           // Track Host's own 2v2 Co-op scoreboard stats
@@ -2617,6 +2625,12 @@ class Echo1v1Game {
     );
 
     // Update 3D-projected overhead health & shield bars (enemies only when visible; teammate always visible)
+    this.combatIndicators.update(this.paused ? 0 : frameDt, {
+      active: this.phase === 'playing' && !isBotDuel,
+      enemies,
+      arena: this.arena,
+      alpha,
+    });
     const showBars = this.phase === 'playing' || this.phase === 'countdown';
     if (!showBars) {
       this.hud.updateOverheadBars([]);
@@ -2638,6 +2652,8 @@ class Echo1v1Game {
 
       const buildOverhead = (fighter, label, isFriendly) => {
         if (!fighter || !fighter.alive) return null;
+        // Enemies use the hit-triggered CombatIndicators instead of an always-on bar.
+        if (!isFriendly && !isBotDuel && this.combatIndicators.cfg.enabled) return null;
         const fx = fighter.prevPos.x + (fighter.pos.x - fighter.prevPos.x) * alpha;
         const fy = fighter.prevPos.y + (fighter.pos.y - fighter.prevPos.y) * alpha;
         const fz = fighter.prevPos.z + (fighter.pos.z - fighter.prevPos.z) * alpha;

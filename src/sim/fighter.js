@@ -459,6 +459,7 @@ function applyDamageToTarget(hitTarget, damageAmount) {
   let hitShield = false;
   let brokeShield = false;
   const prevShield = hitTarget.shield;
+  const prevHp = hitTarget.hp;
   if (hitTarget.isRemote) {
     if (prevShield > 0) {
       hitShield = true;
@@ -492,7 +493,12 @@ function applyDamageToTarget(hitTarget, damageAmount) {
     }
   }
   hitTarget.lastHitTime = performance.now() * 0.001;
-  return { hitShield, brokeShield };
+  return {
+    hitShield,
+    brokeShield,
+    shieldDamage: prevShield - hitTarget.shield,
+    healthDamage: prevHp - hitTarget.hp,
+  };
 }
 
 function fireShot(fighter, weapon, yawRateDeg, arena, opponent, events) {
@@ -547,6 +553,7 @@ function fireShot(fighter, weapon, yawRateDeg, arena, opponent, events) {
   let anyBrokeShield = false;
   let primaryTarget = null;
   let primaryHitPoint = null;
+  const hitReports = [];
 
   for (let p = 0; p < pelletCount; p++) {
     let rx, ry;
@@ -589,6 +596,15 @@ function fireShot(fighter, weapon, yawRateDeg, arena, opponent, events) {
       const res = applyDamageToTarget(hitTarget, dmg);
       if (res.hitShield) anyHitShield = true;
       if (res.brokeShield) anyBrokeShield = true;
+      let report = hitReports.find((r) => r.target === hitTarget);
+      if (!report) {
+        report = { target: hitTarget, shieldDamage: 0, healthDamage: 0, brokeShield: false, isHeadshot: false };
+        hitReports.push(report);
+      }
+      report.shieldDamage += res.shieldDamage;
+      report.healthDamage += res.healthDamage;
+      if (res.brokeShield) report.brokeShield = true;
+      if (targetHit.isHead) report.isHeadshot = true;
       if (!primaryTarget) {
         primaryTarget = hitTarget;
         primaryHitPoint = targetHit.point;
@@ -609,6 +625,7 @@ function fireShot(fighter, weapon, yawRateDeg, arena, opponent, events) {
     damage: totalDamage,
     hitShield: anyHitShield,
     brokeShield: anyBrokeShield,
+    hitReports,
     recoilYawRad,
     recoilPitchRad,
   });

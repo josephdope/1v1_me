@@ -43,6 +43,10 @@ border-radius:8px;padding:8px 10px;display:none}
 #vm-dev-panel .row{display:flex;gap:6px;margin:6px 0}
 #vm-dev-panel button,#vm-dev-panel select{background:#1c2638;color:#dbe7ff;border:1px solid #3b4a63;border-radius:4px;padding:3px 6px;font:inherit}
 #vm-dev-panel pre{margin:6px 0 0;padding:6px;background:#0b1220;border-radius:4px;white-space:pre-wrap}
+#vm-dev-panel details{margin:6px 0;border-top:1px solid #26334a;padding-top:4px}
+#vm-dev-panel summary{cursor:pointer;color:#7dd3fc;font-size:12px}
+#vm-dev-panel .field{display:grid;grid-template-columns:1fr auto;gap:4px;margin:3px 0;align-items:center}
+#vm-dev-panel input[type=color]{width:42px;height:18px;padding:0;border:1px solid #3b4a63;background:none}
 `;
 
 /** Temporary live tuning panel for the viewmodel. Toggle with the backquote key. */
@@ -51,7 +55,7 @@ export class ViewmodelDevPanel {
     this.vm = viewmodel;
     this.hooks = hooks;
     this.open = false;
-    this.inputs = new Map();
+    this.sections = [];
 
     const style = document.createElement('style');
     style.textContent = STYLE;
@@ -59,9 +63,16 @@ export class ViewmodelDevPanel {
 
     this.el = document.createElement('div');
     this.el.id = 'vm-dev-panel';
-    this.el.innerHTML = '<h4>Viewmodel tuning (` to close)</h4>';
+    this.el.innerHTML = '<h4>Dev tuning (` to close)</h4>';
     document.body.appendChild(this.el);
 
+    const vmSection = this.addSection(
+      'Viewmodel',
+      this.vm.cfg,
+      FIELDS.map(([key, label, min, max, step]) => [key, label, [min, max, step]]),
+      VIEWMODEL_DEFAULTS,
+      true,
+    );
     const row = document.createElement('div');
     row.className = 'row';
     this.preview = document.createElement('select');
@@ -72,15 +83,11 @@ export class ViewmodelDevPanel {
       this.preview.appendChild(o);
     }
     this.preview.addEventListener('change', () => { this.vm.cfg.preview = this.preview.value; });
-    const reset = this._button('Reset', () => this._reset());
-    const copy = this._button('Copy JSON', () => this._copy());
-    row.append(this.preview, reset, copy);
-    this.el.appendChild(row);
-
-    for (const [key, label, min, max, step] of FIELDS) this._addSlider(key, label, min, max, step);
+    row.appendChild(this.preview);
+    vmSection.body.prepend(row);
 
     this.readout = document.createElement('pre');
-    this.el.appendChild(this.readout);
+    vmSection.body.appendChild(this.readout);
 
     // Panel keys must not reach the game controls.
     this.el.addEventListener('keydown', (e) => e.stopPropagation());
@@ -101,7 +108,62 @@ export class ViewmodelDevPanel {
     return b;
   }
 
-  _addSlider(key, label, min, max, step) {
+  /** Adds a collapsible group of live-edited fields bound to `cfg`. Field type: 'bool' | 'color' | ['select', ...opts] | [min, max, step]. */
+  addSection(title, cfg, fields, defaults, open = false) {
+    const details = document.createElement('details');
+    details.open = open;
+    const summary = document.createElement('summary');
+    summary.textContent = title;
+    const body = document.createElement('div');
+    details.append(summary, body);
+    this.el.appendChild(details);
+
+    const section = { title, cfg, defaults, body, inputs: new Map() };
+    const row = document.createElement('div');
+    row.className = 'row';
+    row.append(
+      this._button('Reset', () => this._reset(section)),
+      this._button('Copy JSON', () => this._copy(section)),
+    );
+    body.appendChild(row);
+    for (const [key, label, type] of fields) this._addField(section, key, label, type);
+    this.sections.push(section);
+    return section;
+  }
+
+  _addField(section, key, label, type) {
+    const cfg = section.cfg;
+    if (type === 'bool' || type === 'color' || (Array.isArray(type) && type[0] === 'select')) {
+      const wrap = document.createElement('div');
+      wrap.className = 'field';
+      const name = document.createElement('span');
+      name.textContent = label;
+      let input;
+      if (type === 'bool') {
+        input = document.createElement('input');
+        input.type = 'checkbox';
+        input.addEventListener('input', () => { cfg[key] = input.checked; });
+      } else if (type === 'color') {
+        input = document.createElement('input');
+        input.type = 'color';
+        input.addEventListener('input', () => { cfg[key] = input.value; });
+      } else {
+        input = document.createElement('select');
+        for (const opt of type.slice(1)) {
+          const o = document.createElement('option');
+          o.value = opt;
+          o.textContent = opt;
+          input.appendChild(o);
+        }
+        input.addEventListener('input', () => { cfg[key] = input.value; });
+      }
+      wrap.append(name, input);
+      section.body.appendChild(wrap);
+      section.inputs.set(key, { input, kind: type === 'bool' ? 'bool' : 'text' });
+      return;
+    }
+
+    const [min, max, step] = type;
     const wrap = document.createElement('label');
     const name = document.createElement('span');
     name.textContent = label;
@@ -113,12 +175,12 @@ export class ViewmodelDevPanel {
     input.max = String(max);
     input.step = String(step);
     input.addEventListener('input', () => {
-      this.vm.cfg[key] = parseFloat(input.value);
-      value.textContent = this._fmt(this.vm.cfg[key]);
+      cfg[key] = parseFloat(input.value);
+      value.textContent = this._fmt(cfg[key]);
     });
     wrap.append(name, value, input);
-    this.el.appendChild(wrap);
-    this.inputs.set(key, { input, value });
+    section.body.appendChild(wrap);
+    section.inputs.set(key, { input, value, kind: 'num' });
   }
 
   _fmt(v) {
@@ -126,20 +188,23 @@ export class ViewmodelDevPanel {
   }
 
   _sync() {
-    for (const [key, { input, value }] of this.inputs) {
-      input.value = String(this.vm.cfg[key]);
-      value.textContent = this._fmt(this.vm.cfg[key]);
+    for (const { cfg, inputs } of this.sections) {
+      for (const [key, { input, value, kind }] of inputs) {
+        if (kind === 'bool') input.checked = Boolean(cfg[key]);
+        else input.value = String(cfg[key]);
+        if (kind === 'num') value.textContent = this._fmt(cfg[key]);
+      }
     }
     this.preview.value = this.vm.cfg.preview;
   }
 
-  _reset() {
-    Object.assign(this.vm.cfg, VIEWMODEL_DEFAULTS);
+  _reset(section) {
+    Object.assign(section.cfg, section.defaults);
     this._sync();
   }
 
-  _copy() {
-    const text = JSON.stringify(this.vm.cfg, null, 2);
+  _copy(section) {
+    const text = JSON.stringify(section.cfg, null, 2);
     console.log(text);
     navigator.clipboard?.writeText(text).catch(() => {});
   }
