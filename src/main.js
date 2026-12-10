@@ -25,6 +25,7 @@ import { GamepadManager } from './input/gamepad.js';
 import { ViewmodelDevPanel } from './ui/viewmodelDevPanel.js';
 import { CombatIndicators } from './ui/combatIndicators.js';
 import { COMBAT_INDICATOR_DEFAULTS, COMBAT_INDICATOR_FIELDS } from './ui/combatIndicatorConfig.js';
+import { OPTIC_DEFAULTS, OPTIC_FIELDS } from './render/opticConfig.js';
 
 const PROTO_VER = 3;
 
@@ -309,6 +310,8 @@ class Echo1v1Game {
       },
     });
     this.viewmodelPanel.addSection('Combat indicators', this.combatIndicators.cfg, COMBAT_INDICATOR_FIELDS, COMBAT_INDICATOR_DEFAULTS);
+    const opticTwoX = this.renderer.viewmodel.optics['2x'];
+    this.viewmodelPanel.addSection('2x optic', opticTwoX.cfg, OPTIC_FIELDS, OPTIC_DEFAULTS['2x']);
 
     this._bindEvents();
     this.hud.setOnlineModeUI(this.pvp.onlineMode);

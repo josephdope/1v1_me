@@ -1,5 +1,7 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { createViewmodelConfig } from './viewmodelConfig.js';
+import { createOpticConfig } from './opticConfig.js';
+import { OpenFrameOptic } from './openFrameOptic.js';
 
 const DEG = Math.PI / 180;
 const SWITCH_TIME = 0.46;
@@ -81,9 +83,16 @@ export class Viewmodel {
     this._pos = new THREE.Vector3();
     this._tmp = new THREE.Vector3();
     this._tmp2 = new THREE.Vector3();
+    this._tmpQ = new THREE.Quaternion();
+    this._ads = {
+      anchorPos: new THREE.Vector3(), anchorQ: new THREE.Quaternion(),
+      px: 0, py: 0, pz: 0, rx: 0, ry: 0, rz: 0, fov: 52, dist: 0.55, dur: 0.18,
+    };
 
     this._buildGun();
     this._buildSight();
+    this.optics = { '2x': new OpenFrameOptic(this.gun, createOpticConfig('2x')) };
+    this.activeOptic = null;
     this.setWeaponStyle({ accentColor: 0xff8c38, modelStyle: 'smg', barrelScale: 1 });
     this.scopeId = null;
     this.setScope('1x');
@@ -198,7 +207,6 @@ export class Viewmodel {
       frameB: mk(metalMat), chamL: mk(metalMat), chamR: mk(metalMat),
       riser: mk(bodyMat),
       lightBar: mk(new THREE.MeshBasicMaterial({ color: 0xa5f3fc })),
-      topBar: mk(metalMat),
       scopeBox: mk(bodyMat),
     };
 
@@ -275,9 +283,6 @@ export class Viewmodel {
     p.frameB.scale.set(W, tb, depth);
     this._segment(p.chamL, -xp, -bottom + chamfer, -xp + chamfer, -bottom + tb / 2, t, depth);
     this._segment(p.chamR, xp, -bottom + chamfer, xp - chamfer, -bottom + tb / 2, t, depth);
-    p.topBar.position.set(0, top - t / 2, 0);
-    p.topBar.rotation.set(0, 0, 0);
-    p.topBar.scale.set(W, t, depth);
     p.scopeBox.position.set(0, (top - bottom) / 2, 0);
     p.scopeBox.rotation.set(0, 0, 0);
     p.scopeBox.scale.set(W * 0.75, top + bottom, 0.09);
@@ -301,16 +306,49 @@ export class Viewmodel {
     });
   }
 
-  /** 1x: open reflex. 2x: reflex posts closed by a top bar. 3x: solid housing. */
+  /** 1x: open reflex. 2x: modular open-frame optic. 3x: solid housing under the HUD overlay. */
   setScope(id) {
     if (this.scopeId === id) return;
     this.scopeId = id;
     const p = this.sightParts;
-    const frame = id === '1x' || id === '2x';
-    for (const k of ['postL', 'postR', 'tipL', 'tipR', 'frameB', 'chamL', 'chamR']) p[k].visible = frame;
-    p.topBar.visible = id === '2x';
+    this.activeOptic = this.optics[id] || null;
+    for (const o of Object.values(this.optics)) o.setVisible(o === this.activeOptic);
+    this.sight.visible = !this.activeOptic;
+    for (const k of ['postL', 'postR', 'tipL', 'tipR', 'frameB', 'chamL', 'chamR']) p[k].visible = id === '1x';
     p.scopeBox.visible = id === '3x';
     this.reticle.visible = id === '1x';
+  }
+
+  /** Magnification of the active optic, or null when the scope uses its fixed FOV multiplier. */
+  getMagnification(scopeId) {
+    return this.optics[scopeId]?.cfg.magnification ?? null;
+  }
+
+  _resolveAds() {
+    const c = this.cfg;
+    const A = this._ads;
+    const o = this.activeOptic;
+    if (o) {
+      const oc = o.cfg;
+      const g = o.getAds();
+      A.anchorPos.copy(g.anchorPos);
+      A.anchorQ.copy(g.anchorQ);
+      A.px = oc.adsPosX; A.py = oc.adsPosY; A.pz = oc.adsPosZ;
+      A.rx = oc.adsRotX; A.ry = oc.adsRotY; A.rz = oc.adsRotZ;
+      A.fov = oc.viewmodelFov;
+      A.dist = oc.adsSightDistance;
+      A.dur = oc.adsDuration;
+    } else {
+      A.anchorPos.set(c.sightAnchorX, c.sightAnchorY, c.sightAnchorZ);
+      this._euler.set(c.sightAnchorRotX * DEG, c.sightAnchorRotY * DEG, c.sightAnchorRotZ * DEG);
+      A.anchorQ.setFromEuler(this._euler);
+      A.px = c.adsPosX; A.py = c.adsPosY; A.pz = c.adsPosZ;
+      A.rx = c.adsRotX; A.ry = c.adsRotY; A.rz = c.adsRotZ;
+      A.fov = c.adsFov;
+      A.dist = c.adsSightDistance;
+      A.dur = c.adsDuration;
+    }
+    return A;
   }
 
   /** overlayHidden: the 2x/3x HUD overlay owns the sight picture, but the ADS blend must keep advancing. */
@@ -334,12 +372,13 @@ export class Viewmodel {
     }
 
     // Time-based ADS blend so the transition length is exact and reversible mid-flight.
+    const A = this._resolveAds();
     const wantAds = player.adsActive !== undefined ? player.adsActive : player.adsBlend > 0.5;
     const target = c.preview === 'ads' ? 1 : c.preview === 'hip' ? 0 : (wantAds ? 1 : 0);
     if (c.preview !== 'live') {
       this.adsT = target;
     } else {
-      const step = dt / Math.max(0.01, c.adsDuration);
+      const step = dt / Math.max(0.01, A.dur);
       this.adsT += Math.max(-step, Math.min(step, target - this.adsT));
     }
     const e = this.adsT * this.adsT * (3 - 2 * this.adsT);
@@ -352,12 +391,12 @@ export class Viewmodel {
     this._anchorQ.setFromEuler(this._euler);
     this.anchor.position.set(c.sightAnchorX, c.sightAnchorY, c.sightAnchorZ);
     this.anchor.quaternion.copy(this._anchorQ);
-    this._euler.set(c.adsRotX * DEG, c.adsRotY * DEG, c.adsRotZ * DEG);
-    this._adsQ.setFromEuler(this._euler).multiply(this._anchorQ.clone().invert());
+    this._euler.set(A.rx * DEG, A.ry * DEG, A.rz * DEG);
+    this._adsQ.setFromEuler(this._euler).multiply(this._tmpQ.copy(A.anchorQ).invert());
 
     // Anchor in camera space = pos + adsQ * (S * anchorLocal); force it onto the camera axis.
-    this._tmp.set(c.sightAnchorX, c.sightAnchorY, c.sightAnchorZ).multiplyScalar(S).applyQuaternion(this._adsQ);
-    this._adsPos.set(c.adsPosX, c.adsPosY, c.adsPosZ - c.adsSightDistance).sub(this._tmp);
+    this._tmp.copy(A.anchorPos).multiplyScalar(S).applyQuaternion(this._adsQ);
+    this._adsPos.set(A.px, A.py, A.pz - A.dist).sub(this._tmp);
     this._hipPos.set(c.hipPosX, c.hipPosY, c.hipPosZ);
 
     this._pos.lerpVectors(this._hipPos, this._adsPos, e);
@@ -394,13 +433,18 @@ export class Viewmodel {
     q.premultiply(this._pertQ);
     this.root.scale.setScalar(S * sScale);
 
-    const fov = c.hipFov + (c.adsFov - c.hipFov) * e;
+    const fov = c.hipFov + (A.fov - c.hipFov) * e;
     if (Math.abs(fov - this.camera.fov) > 0.001) {
       this.camera.fov = fov;
       this.camera.updateProjectionMatrix();
     }
 
-    this._updateSight();
+    if (this.activeOptic) {
+      this.activeOptic.setAmmo(player.ammo?.[player.weaponId]);
+      this.activeOptic.update(this.aspect, S);
+    } else {
+      this._updateSight();
+    }
 
     if (this.flashTimer > 0 && e < 0.35) {
       this.flashTimer -= dt;
@@ -450,6 +494,13 @@ export class Viewmodel {
 
   /** Screen-space measurements (0..1, origin top-left) used for tuning and the dev panel. */
   getMetrics() {
+    if (this.activeOptic) {
+      return {
+        optic: this.activeOptic.getMetrics(this.camera),
+        bodyWidthAtBottom: this._bodyWidthAtBottom(),
+        adsT: +this.adsT.toFixed(3),
+      };
+    }
     const d = this.sightDims;
     const pt = { x: 0, y: 0 };
     const grab = (obj, x, y, z) => {
