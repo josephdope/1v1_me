@@ -906,9 +906,6 @@ class Echo1v1Game {
     }
 
     this.hud.triggerPlayerDamaged(hitShield, sourcePos, this.player.pos, this.lookYaw, { brokeShield, damage: dmg });
-    if (brokeShield) {
-      this.sfx.playHit({ isHeadshot: false, hitShield: true, brokeShield: true });
-    }
 
     if (this.player.hp <= 0) {
       this.player.alive = false;
@@ -2196,9 +2193,6 @@ class Echo1v1Game {
               this.lookYaw,
               { brokeShield: info.brokeShield, damage: info.damage }
             );
-            if (info.brokeShield) {
-              this.sfx.playHit({ isHeadshot: false, hitShield: true, brokeShield: true });
-            }
           }
           if (this.mode === 'coop' && this.pvp.role === 'host' && this.pvp.connected) {
             const bStat = this.pvp.coopStats?.[botRigIdx === 1 ? 'bot1' : 'bot0'];
