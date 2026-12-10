@@ -179,11 +179,11 @@ export class ArenaRenderer {
     }
     if (this.sunLight) {
       const isLongRange = arena.halfD > 20;
-      this.sunLight.shadow.camera.left = isLongRange ? -32 : -22;
-      this.sunLight.shadow.camera.right = isLongRange ? 32 : 22;
-      this.sunLight.shadow.camera.top = isLongRange ? 54 : 22;
-      this.sunLight.shadow.camera.bottom = isLongRange ? -54 : -22;
-      this.sunLight.shadow.camera.far = isLongRange ? 125 : 72;
+      this.sunLight.shadow.camera.left = isLongRange ? -56 : -22;
+      this.sunLight.shadow.camera.right = isLongRange ? 56 : 22;
+      this.sunLight.shadow.camera.top = isLongRange ? 56 : 22;
+      this.sunLight.shadow.camera.bottom = isLongRange ? -56 : -22;
+      this.sunLight.shadow.camera.far = isLongRange ? 135 : 72;
       this.sunLight.shadow.camera.updateProjectionMatrix();
     }
     this._buildArenaMeshes(arena);
@@ -215,12 +215,18 @@ export class ArenaRenderer {
     floor.receiveShadow = true;
     this.arenaGroup.add(floor);
 
-    // Center duel line stripe
-    const lineMat = new THREE.MeshBasicMaterial({ color: th.wallAccent, transparent: true, opacity: 0.42 });
-    const midLine = new THREE.Mesh(new THREE.PlaneGeometry(arena.halfW * 2, 0.14), lineMat);
-    midLine.rotation.x = -Math.PI / 2;
-    midLine.position.y = 0.01;
-    this.arenaGroup.add(midLine);
+    // Center duel line stripe (or 360° compass crosshair lines in Aim Lab)
+    const lineMat = new THREE.MeshBasicMaterial({ color: th.wallAccent, transparent: true, opacity: 0.36 });
+    const midLineEW = new THREE.Mesh(new THREE.PlaneGeometry(arena.halfW * 2, 0.14), lineMat);
+    midLineEW.rotation.x = -Math.PI / 2;
+    midLineEW.position.y = 0.01;
+    this.arenaGroup.add(midLineEW);
+    if (arena.id === 'aim_lab') {
+      const midLineNS = new THREE.Mesh(new THREE.PlaneGeometry(0.14, arena.halfD * 2), lineMat);
+      midLineNS.rotation.x = -Math.PI / 2;
+      midLineNS.position.y = 0.01;
+      this.arenaGroup.add(midLineNS);
+    }
 
     // Outer perimeter walls
     const wallTex = this._makeGridTexture(th.wallBase, th.wallLine, th.wallAccent, 6);

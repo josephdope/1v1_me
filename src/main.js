@@ -181,25 +181,31 @@ class Echo1v1Game {
       profile: createPracticeBotProfile(savedPracticeSkill, savedPracticeWeapon),
     };
 
-    // Firing Range / Aim Lab mode (13 stationary & strafing bots from 10m out to 85m for tuning sens, scopes & recoil)
-    this.rangeConfigs = [
-      { id: 'bot0',  label: '10m STATIC', baseX: -8.0,  z: 34.5,  strafeAmp: 0,   speed: 0,    phase: 0.0 },
-      { id: 'bot1',  label: '10m STRAFE', baseX: 0.5,   z: 34.0,  strafeAmp: 3.2, speed: 1.60, phase: 0.4 },
-      { id: 'bot2',  label: '12m FAST',   baseX: 9.0,   z: 32.5,  strafeAmp: 3.4, speed: 2.10, phase: 1.9 },
-      { id: 'bot3',  label: '20m STATIC', baseX: -10.5, z: 24.5,  strafeAmp: 0,   speed: 0,    phase: 0.0 },
-      { id: 'bot4',  label: '22m STRAFE', baseX: -0.5,  z: 22.5,  strafeAmp: 4.5, speed: 1.45, phase: 1.1 },
-      { id: 'bot5',  label: '24m STRAFE', baseX: 11.0,  z: 20.5,  strafeAmp: 4.0, speed: 1.75, phase: 2.6 },
-      { id: 'bot6',  label: '35m STATIC', baseX: -12.0, z: 9.5,   strafeAmp: 0,   speed: 0,    phase: 0.0 },
-      { id: 'bot7',  label: '36m STRAFE', baseX: 4.5,   z: 8.5,   strafeAmp: 6.0, speed: 1.25, phase: 0.8 },
-      { id: 'bot8',  label: '50m STATIC', baseX: -11.0, z: -5.5,  strafeAmp: 0,   speed: 0,    phase: 0.0 },
-      { id: 'bot9',  label: '52m STRAFE', baseX: 6.5,   z: -7.5,  strafeAmp: 7.0, speed: 1.05, phase: 2.1 },
-      { id: 'bot10', label: '70m STATIC', baseX: -9.5,  z: -25.5, strafeAmp: 0,   speed: 0,    phase: 0.0 },
-      { id: 'bot11', label: '72m STRAFE', baseX: 6.5,   z: -27.5, strafeAmp: 8.0, speed: 0.90, phase: 0.5 },
-      { id: 'bot12', label: '85m STRAFE', baseX: 0.0,   z: -40.5, strafeAmp: 9.5, speed: 0.78, phase: 3.1 },
+    // 360° Firing Range mode: 8 non-overlapping bots spaced every 45° around the central Shooting Bay (14m to 62m)
+    // Each bot strafes tangentially inside its own exclusive 45° angular slice so bots never collide or overlap!
+    const rawRangeDefs = [
+      { id: 'bot0', label: '14m STRAFE', angleDeg: 0,   dist: 14, strafeAmp: 3.2, speed: 1.55, phase: 0.3 },
+      { id: 'bot1', label: '24m STATIC', angleDeg: 45,  dist: 24, strafeAmp: 0,   speed: 0,    phase: 0.0 },
+      { id: 'bot2', label: '18m FAST',   angleDeg: 90,  dist: 18, strafeAmp: 3.6, speed: 2.05, phase: 1.4 },
+      { id: 'bot3', label: '42m STRAFE', angleDeg: 135, dist: 42, strafeAmp: 7.0, speed: 1.15, phase: 2.2 },
+      { id: 'bot4', label: '14m STATIC', angleDeg: 180, dist: 14, strafeAmp: 0,   speed: 0,    phase: 0.0 },
+      { id: 'bot5', label: '58m STRAFE', angleDeg: 225, dist: 58, strafeAmp: 9.0, speed: 0.90, phase: 0.9 },
+      { id: 'bot6', label: '32m STRAFE', angleDeg: 270, dist: 32, strafeAmp: 5.8, speed: 1.32, phase: 2.8 },
+      { id: 'bot7', label: '62m STATIC', angleDeg: 315, dist: 62, strafeAmp: 0,   speed: 0,    phase: 0.0 },
     ];
+    this.rangeConfigs = rawRangeDefs.map((d) => {
+      const rad = (d.angleDeg * Math.PI) / 180;
+      return {
+        ...d,
+        baseX: Math.sin(rad) * d.dist,
+        baseZ: -Math.cos(rad) * d.dist,
+        tangentX: Math.cos(rad),
+        tangentZ: Math.sin(rad),
+      };
+    });
     this.range = {
       dummies: this.rangeConfigs.map((cfg) =>
-        createFighter(cfg.id, { x: cfg.baseX, y: 0, z: cfg.z, yaw: Math.PI }, 'viper9')
+        createFighter(cfg.id, { x: cfg.baseX, y: 0, z: cfg.baseZ, yaw: Math.atan2(cfg.baseX, cfg.baseZ) }, 'viper9')
       ),
       respawnTimers: this.rangeConfigs.map(() => 0),
       time: 0,
@@ -1197,7 +1203,11 @@ class Echo1v1Game {
     this.range.elims = 0;
     for (let i = 0; i < this.rangeConfigs.length; i++) {
       const cfg = this.rangeConfigs[i];
-      resetFighter(this.range.dummies[i], { x: cfg.baseX, y: 0, z: cfg.z, yaw: Math.PI }, 'viper9');
+      const initOffset = cfg.strafeAmp > 0 ? Math.sin(cfg.phase) * cfg.strafeAmp : 0;
+      const sx = cfg.baseX + cfg.tangentX * initOffset;
+      const sz = cfg.baseZ + cfg.tangentZ * initOffset;
+      const faceYaw = Math.atan2(-(this.player.pos.x - sx), -(this.player.pos.z - sz));
+      resetFighter(this.range.dummies[i], { x: sx, y: 0, z: sz, yaw: faceYaw }, 'viper9');
       this.range.respawnTimers[i] = 0;
     }
 
@@ -1238,12 +1248,15 @@ class Echo1v1Game {
       if (!d.alive) {
         this.range.respawnTimers[i] -= dt;
         if (this.range.respawnTimers[i] <= 0) {
-          const spawnX = cfg.strafeAmp > 0
-            ? cfg.baseX + Math.sin(this.range.time * cfg.speed + cfg.phase) * cfg.strafeAmp
-            : cfg.baseX;
-          resetFighter(d, { x: spawnX, y: 0, z: cfg.z, yaw: Math.PI }, 'viper9');
+          const offset = cfg.strafeAmp > 0
+            ? Math.sin(this.range.time * cfg.speed + cfg.phase) * cfg.strafeAmp
+            : 0;
+          const spawnX = cfg.baseX + cfg.tangentX * offset;
+          const spawnZ = cfg.baseZ + cfg.tangentZ * offset;
+          const faceYaw = Math.atan2(-(this.player.pos.x - spawnX), -(this.player.pos.z - spawnZ));
+          resetFighter(d, { x: spawnX, y: 0, z: spawnZ, yaw: faceYaw }, 'viper9');
           d.prevPos.x = spawnX;
-          d.prevPos.z = cfg.z;
+          d.prevPos.z = spawnZ;
         }
         continue;
       }
@@ -1254,16 +1267,18 @@ class Echo1v1Game {
       d.prevYaw = d.yaw;
 
       if (cfg.strafeAmp > 0) {
-        const nextX = cfg.baseX + Math.sin(this.range.time * cfg.speed + cfg.phase) * cfg.strafeAmp;
+        const offset = Math.sin(this.range.time * cfg.speed + cfg.phase) * cfg.strafeAmp;
+        const nextX = cfg.baseX + cfg.tangentX * offset;
+        const nextZ = cfg.baseZ + cfg.tangentZ * offset;
         d.vel.x = (nextX - d.pos.x) / dt;
-        d.vel.z = 0;
+        d.vel.z = (nextZ - d.pos.z) / dt;
         d.pos.x = nextX;
-        d.pos.z = cfg.z;
+        d.pos.z = nextZ;
       } else {
         d.vel.x = 0;
         d.vel.z = 0;
         d.pos.x = cfg.baseX;
-        d.pos.z = cfg.z;
+        d.pos.z = cfg.baseZ;
       }
 
       // Face player cleanly

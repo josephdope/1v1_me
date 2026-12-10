@@ -215,11 +215,11 @@ const MAP_DEFS = {
 
   aim_lab: {
     id: 'aim_lab',
-    name: 'FIRING RANGE LAB',
-    halfW: 24,
-    halfD: 48,
-    wallH: 8.5,
-    playerBounds: { minX: -10.1, maxX: 10.1, minZ: 42.15, maxZ: 46.8 },
+    name: '360° FIRING RANGE',
+    halfW: 52,
+    halfD: 52,
+    wallH: 9.0,
+    playerBounds: { minX: -5.0, maxX: 5.0, minZ: -5.0, maxZ: 5.0 },
     theme: {
       sky: 0x0d1522,
       fog: 0x0d1522,
@@ -233,49 +233,42 @@ const MAP_DEFS = {
       ramp: ['#293446', '#465a78', '#fbbf24'],
     },
     boxes: [
-      // Waist-low firing counter across the entire bay (0.84m tall = crystal-clear sightline standing & crouched!)
-      { id: 'range_counter', minX: -24.0, maxX: 24.0, minY: 0, maxY: 0.84, minZ: 41.05, maxZ: 41.7, style: 'cover' },
-      // Shooting bay left & right framing walls
-      { id: 'bay_wall_l', minX: -11.6, maxX: -10.75, minY: 0, maxY: 2.8, minZ: 41.1, maxZ: 48.0, style: 'pillar' },
-      { id: 'bay_wall_r', minX: 10.75, maxX: 11.6, minY: 0, maxY: 2.8, minZ: 41.1, maxZ: 48.0, style: 'pillar' },
-      // 10m Close Range markers (player at z=44.5 => z=34.5)
-      { id: 'mark_10_l', minX: -22.8, maxX: -21.4, minY: 0, maxY: 2.6, minZ: 33.9, maxZ: 35.1, style: 'bounce' },
-      { id: 'mark_10_r', minX: 21.4, maxX: 22.8, minY: 0, maxY: 2.6, minZ: 33.9, maxZ: 35.1, style: 'bounce' },
-      { id: 'curb_10', minX: -21.0, maxX: 21.0, minY: 0, maxY: 0.08, minZ: 35.5, maxZ: 35.75, style: 'bounce' },
-      // 20m Mid-Close markers (z=24.5)
-      { id: 'mark_20_l', minX: -22.8, maxX: -21.4, minY: 0, maxY: 3.0, minZ: 23.9, maxZ: 25.1, style: 'cover' },
-      { id: 'mark_20_r', minX: 21.4, maxX: 22.8, minY: 0, maxY: 3.0, minZ: 23.9, maxZ: 25.1, style: 'cover' },
-      { id: 'curb_20', minX: -21.0, maxX: 21.0, minY: 0, maxY: 0.08, minZ: 25.5, maxZ: 25.75, style: 'cover' },
-      // 35m Mid-Long markers (z=9.5)
-      { id: 'mark_35_l', minX: -22.8, maxX: -21.4, minY: 0, maxY: 3.5, minZ: 8.9, maxZ: 10.1, style: 'crate' },
-      { id: 'mark_35_r', minX: 21.4, maxX: 22.8, minY: 0, maxY: 3.5, minZ: 8.9, maxZ: 10.1, style: 'crate' },
-      { id: 'curb_35', minX: -21.0, maxX: 21.0, minY: 0, maxY: 0.08, minZ: 10.5, maxZ: 10.75, style: 'crate' },
-      // 50m Long Range markers (z=-5.5)
-      { id: 'mark_50_l', minX: -22.8, maxX: -21.4, minY: 0, maxY: 4.0, minZ: -6.1, maxZ: -4.9, style: 'bounce' },
-      { id: 'mark_50_r', minX: 21.4, maxX: 22.8, minY: 0, maxY: 4.0, minZ: -6.1, maxZ: -4.9, style: 'bounce' },
-      { id: 'curb_50', minX: -21.0, maxX: 21.0, minY: 0, maxY: 0.08, minZ: -4.5, maxZ: -4.25, style: 'bounce' },
-      // 70m Marksman Range markers (z=-25.5)
-      { id: 'mark_70_l', minX: -22.8, maxX: -21.4, minY: 0, maxY: 4.6, minZ: -26.1, maxZ: -24.9, style: 'cover' },
-      { id: 'mark_70_r', minX: 21.4, maxX: 22.8, minY: 0, maxY: 4.6, minZ: -26.1, maxZ: -24.9, style: 'cover' },
-      { id: 'curb_70', minX: -21.0, maxX: 21.0, minY: 0, maxY: 0.08, minZ: -24.5, maxZ: -24.25, style: 'cover' },
-      // 85m Far Sniper Range markers (z=-40.5)
-      { id: 'mark_85_l', minX: -22.8, maxX: -21.4, minY: 0, maxY: 5.2, minZ: -41.1, maxZ: -39.9, style: 'crate' },
-      { id: 'mark_85_r', minX: 21.4, maxX: 22.8, minY: 0, maxY: 5.2, minZ: -41.1, maxZ: -39.9, style: 'crate' },
-      { id: 'curb_85', minX: -21.0, maxX: 21.0, minY: 0, maxY: 0.08, minZ: -39.5, maxZ: -39.25, style: 'crate' },
-      // Far target range backstop berms
-      { id: 'backstop_l', minX: -20.5, maxX: -12.5, minY: 0, maxY: 3.0, minZ: -46.2, maxZ: -44.4, style: 'deck' },
-      { id: 'backstop_r', minX: 12.5, maxX: 20.5, minY: 0, maxY: 3.0, minZ: -46.2, maxZ: -44.4, style: 'deck' },
+      // Central 360° Shooting Bay waist-low firing counter ring (0.84m tall = clear 360° sightline standing & crouched!)
+      { id: 'bay_n', minX: -6.2, maxX: 6.2, minY: 0, maxY: 0.84, minZ: -6.2, maxZ: -5.55, style: 'cover' },
+      { id: 'bay_s', minX: -6.2, maxX: 6.2, minY: 0, maxY: 0.84, minZ: 5.55, maxZ: 6.2, style: 'cover' },
+      { id: 'bay_w', minX: -6.2, maxX: -5.55, minY: 0, maxY: 0.84, minZ: -5.55, maxZ: 5.55, style: 'cover' },
+      { id: 'bay_e', minX: 5.55, maxX: 6.2, minY: 0, maxY: 0.84, minZ: -5.55, maxZ: 5.55, style: 'cover' },
+      // 15m Close-Range 360° low floor marker ring (0.08m high — zero sightline obstruction)
+      { id: 'ring15_n', minX: -15.2, maxX: 15.2, minY: 0, maxY: 0.08, minZ: -15.2, maxZ: -14.95, style: 'bounce' },
+      { id: 'ring15_s', minX: -15.2, maxX: 15.2, minY: 0, maxY: 0.08, minZ: 14.95, maxZ: 15.2, style: 'bounce' },
+      { id: 'ring15_w', minX: -15.2, maxX: -14.95, minY: 0, maxY: 0.08, minZ: -14.95, maxZ: 14.95, style: 'bounce' },
+      { id: 'ring15_e', minX: 14.95, maxX: 15.2, minY: 0, maxY: 0.08, minZ: -14.95, maxZ: 14.95, style: 'bounce' },
+      // 30m Mid-Range 360° low floor marker ring
+      { id: 'ring30_n', minX: -30.2, maxX: 30.2, minY: 0, maxY: 0.08, minZ: -30.2, maxZ: -29.95, style: 'cover' },
+      { id: 'ring30_s', minX: -30.2, maxX: 30.2, minY: 0, maxY: 0.08, minZ: 29.95, maxZ: 30.2, style: 'cover' },
+      { id: 'ring30_w', minX: -30.2, maxX: -29.95, minY: 0, maxY: 0.08, minZ: -29.95, maxZ: 29.95, style: 'cover' },
+      { id: 'ring30_e', minX: 29.95, maxX: 30.2, minY: 0, maxY: 0.08, minZ: -29.95, maxZ: 29.95, style: 'cover' },
+      // 46m Long-Range 360° low floor marker ring
+      { id: 'ring46_n', minX: -46.2, maxX: 46.2, minY: 0, maxY: 0.08, minZ: -46.2, maxZ: -45.95, style: 'crate' },
+      { id: 'ring46_s', minX: -46.2, maxX: 46.2, minY: 0, maxY: 0.08, minZ: 45.95, maxZ: 46.2, style: 'crate' },
+      { id: 'ring46_w', minX: -46.2, maxX: -45.95, minY: 0, maxY: 0.08, minZ: -45.95, maxZ: 45.95, style: 'crate' },
+      { id: 'ring46_e', minX: 45.95, maxX: 46.2, minY: 0, maxY: 0.08, minZ: -45.95, maxZ: 45.95, style: 'crate' },
+      // 4 outer corner orientation towers (tucked tight to perimeter walls, clear of diagonal bots)
+      { id: 'tower_nw', minX: -51.4, maxX: -48.6, minY: 0, maxY: 6.5, minZ: -51.4, maxZ: -48.6, style: 'pillar' },
+      { id: 'tower_ne', minX: 48.6, maxX: 51.4, minY: 0, maxY: 6.5, minZ: -51.4, maxZ: -48.6, style: 'bounce' },
+      { id: 'tower_sw', minX: -51.4, maxX: -48.6, minY: 0, maxY: 6.5, minZ: 48.6, maxZ: 51.4, style: 'crate' },
+      { id: 'tower_se', minX: 48.6, maxX: 51.4, minY: 0, maxY: 6.5, minZ: 48.6, maxZ: 51.4, style: 'cover' },
     ],
     ramps: [],
     coverSpots: [
-      { x: 0, z: 44.5 },
+      { x: 0, z: 0 },
     ],
   },
 };
 
 export function createArena(mapId = 'firing_range') {
   const def = MAP_DEFS[mapId] || MAP_DEFS.firing_range;
-  const zSpawn = def.id === 'aim_lab' ? 44.5 : (def.halfD - 3.2);
+  const zSpawn = def.id === 'aim_lab' ? 0 : (def.halfD - 3.2);
   return {
     id: def.id,
     name: def.name,
