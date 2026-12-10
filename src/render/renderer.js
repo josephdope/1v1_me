@@ -1,5 +1,6 @@
 import * as THREE from '../../vendor/three.module.min.js';
 import { WEAPONS } from '../sim/constants.js';
+import { Viewmodel } from './viewmodel.js';
 
 const QUALITY_PRESETS = {
   performance: { maxDpr: 1.0, shadows: false },
@@ -14,7 +15,7 @@ const QUALITY_PRESETS = {
 export class ArenaRenderer {
   constructor(canvas, arena, initialQuality = 'balanced') {
     this.arena = arena;
-    this.baseFov = 100;
+    this.baseFov = 110;
     this.quality = QUALITY_PRESETS[initialQuality] ? initialQuality : 'balanced';
 
     this.renderer = new THREE.WebGLRenderer({
@@ -25,6 +26,8 @@ export class ArenaRenderer {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.1;
+    // Two passes per frame (world, then viewmodel with cleared depth).
+    this.renderer.autoClear = false;
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(0x0f1624);
@@ -39,7 +42,7 @@ export class ArenaRenderer {
     this.scene.add(this.arenaGroup);
     this.loadArena(arena);
     this._buildCombatantMeshes();
-    this._buildViewModel();
+    this.viewmodel = new Viewmodel(window.innerWidth / window.innerHeight);
     this._buildFxPools();
 
     // Scratch vectors to avoid per-shot allocations
@@ -48,9 +51,6 @@ export class ArenaRenderer {
     this._specPos = new THREE.Vector3(12, 8, 0);
     this._specTarget = new THREE.Vector3(0, 1.2, 0);
     this._specOrbitAngle = 0.25;
-
-    this.vmFlashTimer = 0;
-    this.bobPhase = 0;
 
     this.setQuality(this.quality);
     window.addEventListener('resize', () => this.resize());
@@ -79,6 +79,7 @@ export class ArenaRenderer {
   resize() {
     this.camera.aspect = window.innerWidth / window.innerHeight;
     this.camera.updateProjectionMatrix();
+    this.viewmodel.setAspect(this.camera.aspect);
     this.renderer.setSize(window.innerWidth, window.innerHeight, false);
   }
 
@@ -391,42 +392,6 @@ export class ArenaRenderer {
     });
   }
 
-  _buildViewModel() {
-    this.vmRoot = new THREE.Group();
-    this.camera.add(this.vmRoot);
-
-    const bodyMat = new THREE.MeshLambertMaterial({ color: 0x222a38 });
-    const gripMat = new THREE.MeshLambertMaterial({ color: 0x111622 });
-    this.vmAccentMat = new THREE.MeshBasicMaterial({ color: 0xff8c38 });
-
-    this.vmReceiver = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.115, 0.44), bodyMat);
-    this.vmBarrel = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.28, 8), gripMat);
-    this.vmBarrel.rotation.x = Math.PI / 2;
-    this.vmBarrel.position.set(0, 0.02, -0.32);
-
-    const mag = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.16, 0.075), gripMat);
-    mag.position.set(0, -0.11, -0.04);
-    mag.rotation.x = 0.18;
-
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.022, 0.30), this.vmAccentMat);
-    rail.position.set(0, 0.064, -0.02);
-
-    const opticFrameL = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.055, 0.06), bodyMat);
-    opticFrameL.position.set(-0.032, 0.096, 0.04);
-    const opticFrameR = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.055, 0.06), bodyMat);
-    opticFrameR.position.set(0.032, 0.096, 0.04);
-
-    // Subtle translucent muzzle flash (kept small so ADS visibility stays crystal clear)
-    this.vmFlashMesh = new THREE.Mesh(
-      new THREE.OctahedronGeometry(0.022, 0),
-      new THREE.MeshBasicMaterial({ color: 0xffdc96, transparent: true, opacity: 0.38 })
-    );
-    this.vmFlashMesh.position.set(0, 0.015, -0.54);
-    this.vmFlashMesh.visible = false;
-
-    this.vmRoot.add(this.vmReceiver, this.vmBarrel, mag, rail, opticFrameL, opticFrameR, this.vmFlashMesh);
-  }
-
   /**
    * Pre-allocate tracer lines & impact particle meshes once at startup.
    * Zero GPU allocations / GC pauses during high-RPM gunfights!
@@ -481,16 +446,15 @@ export class ArenaRenderer {
 
     let sx, sy, sz;
     if (isPlayer) {
-      this._muzzleVec.set(0, 0.02, -0.5);
-      this.vmRoot.localToWorld(this._muzzleVec);
+      // The viewmodel has its own camera, so re-project its muzzle onto the world camera's ray.
+      this.viewmodel.getMuzzleNdc(this._projVec);
+      this._muzzleVec.set(this._projVec.x, this._projVec.y, 0.5).unproject(this.camera);
+      this._muzzleVec.sub(this.camera.position).normalize().multiplyScalar(0.75).add(this.camera.position);
       sx = this._muzzleVec.x;
       sy = this._muzzleVec.y;
       sz = this._muzzleVec.z;
       // Only trigger muzzle flash mesh in hipfire — keep ADS sight picture crystal clear
-      if (adsBlend < 0.35) {
-        this.vmFlashTimer = 0.02;
-        this.vmFlashMesh.rotation.z = Math.random() * Math.PI;
-      }
+      if (adsBlend < 0.35) this.viewmodel.triggerFlash(adsBlend);
       // While ADSing, push tracer start further downrange so it doesn't flash across the reticle
       if (adsBlend > 0.35) {
         const dx = ex - sx, dy = ey - sy, dz = ez - sz;
@@ -649,75 +613,28 @@ export class ArenaRenderer {
       this.camera.position.set(px, py + eyeH, pz);
       this.camera.rotation.y = liveYaw;
       this.camera.rotation.x = Math.max(-1.48, Math.min(1.48, livePitch + (player.recoilPunchPitch || 0)));
-      this.camera.rotation.z = player.recoilPunchRoll || 0;
+      this.camera.rotation.z = (player.recoilPunchRoll || 0) * 0.35;
     }
 
-    // Dynamic FOV (only call updateProjectionMatrix when FOV meaningfully changed)
+    // 2. Viewmodel owns its camera/FOV; update it first so the world ADS zoom follows its eased blend.
     const weapon = WEAPONS[player.weaponId];
     const speed = Math.hypot(player.vel.x, player.vel.z);
+    this.viewmodel.update(player, weapon, dt, speed);
+
+    // Dynamic FOV (only call updateProjectionMatrix when FOV meaningfully changed)
     const speedFovBoost = Math.max(0, (speed - 6.0) * 1.35);
+    const nonAdsFov = this.baseFov + speedFovBoost;
+    const adsFov = this.baseFov * this.viewmodel.cfg.worldAdsZoom;
+    const adsEase = this.viewmodel.adsEase;
     const targetFov = spectating
       ? this.baseFov
-      : (this.baseFov + speedFovBoost) * (1 - player.adsBlend * (1 - weapon.adsFovMult));
+      : nonAdsFov * (1 - adsEase) + adsFov * adsEase;
     const prevFov = this.camera.fov;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 16);
     if (Math.abs(this.camera.fov - prevFov) > 0.005) {
       this.camera.updateProjectionMatrix();
     }
-
-    // 2. Update First-Person Viewmodel (adapts shape & accent per weapon!)
-    this.vmRoot.visible = player.alive;
-    if (player.alive) {
-      const bScale = weapon.barrelScale || 1.0;
-      this.vmBarrel.scale.y = bScale;
-      this.vmBarrel.position.z = -0.22 - bScale * 0.11;
-      const st = weapon.modelStyle || 'smg';
-      if (st === 'revolver') {
-        this.vmReceiver.scale.set(0.72, 1.18, 0.56);
-      } else if (st === 'shotgun') {
-        this.vmReceiver.scale.set(1.38, 1.08, 1.08);
-      } else if (st === 'heavy_ar') {
-        this.vmReceiver.scale.set(1.2, 1.04, 1.02);
-      } else if (st === 'pdw') {
-        this.vmReceiver.scale.set(1.12, 1.15, 0.85);
-      } else {
-        this.vmReceiver.scale.set(1.0, 1.0, 1.0);
-      }
-      // Shotgun rail brightens to electric white-cyan as Precision Choke charges!
-      if (st === 'shotgun' && player.chokeCharge > 0.15) {
-        this.vmAccentMat.color.setHex(player.chokeCharge > 0.85 ? 0xe0f2fe : 0x38bdf8);
-      } else {
-        this.vmAccentMat.color.setHex(weapon.accentColor || 0xff8c38);
-      }
-
-      if (player.grounded && speed > 0.8 && !player.sliding) {
-        this.bobPhase += dt * (speed * 1.45);
-      }
-      const bobAmp = (1 - player.adsBlend * 0.85) * Math.min(1, speed / 7);
-      const bobX = Math.cos(this.bobPhase) * 0.011 * bobAmp;
-      const bobY = Math.abs(Math.sin(this.bobPhase)) * 0.012 * bobAmp;
-
-      const hipX = 0.22, hipY = -0.21, hipZ = -0.44;
-      const adsX = 0.0, adsY = -0.102, adsZ = -0.34;
-      const x = hipX + (adsX - hipX) * player.adsBlend + bobX;
-      const y = hipY + (adsY - hipY) * player.adsBlend - bobY - (player.reloadTimer > 0 ? 0.14 : 0);
-      const z = hipZ + (adsZ - hipZ) * player.adsBlend + player.recoilKick * 0.045;
-
-      this.vmRoot.position.set(x, y, z);
-      const targetRoll = (player.sliding ? -0.34 : 0) + (player.recoilPunchRoll || 0) * 2.2;
-      const reloadPitch = player.reloadTimer > 0 ? -0.42 : 0;
-      this.vmRoot.rotation.z += (targetRoll - this.vmRoot.rotation.z) * Math.min(1, dt * 14);
-      this.vmRoot.rotation.x = player.recoilKick * 0.13 + (player.recoilPunchPitch || 0) * 1.6 + reloadPitch;
-
-      if (this.vmFlashTimer > 0 && player.adsBlend < 0.35) {
-        this.vmFlashTimer -= dt;
-        this.vmFlashMesh.visible = this.vmFlashTimer > 0;
-        this.vmFlashMesh.scale.setScalar(1 - player.adsBlend * 0.8);
-      } else {
-        this.vmFlashTimer = 0;
-        if (this.vmFlashMesh.visible) this.vmFlashMesh.visible = false;
-      }
-    }
+    this._drawViewmodel = !spectating;
 
     // 3. Interpolated Enemy & Friendly Teammate 3D Rigs
     const enemies = Array.isArray(enemiesOrBot) ? enemiesOrBot : [enemiesOrBot];
@@ -755,12 +672,21 @@ export class ArenaRenderer {
       }
     }
 
+    this._drawFrame(this._drawViewmodel && this.viewmodel.visible);
+  }
+
+  /** World pass, then viewmodel pass on a cleared depth buffer so the weapon never clips into geometry. */
+  _drawFrame(withViewmodel) {
     this.renderer.render(this.scene, this.camera);
+    if (withViewmodel) {
+      this.renderer.clearDepth();
+      this.renderer.render(this.viewmodel.scene, this.viewmodel.camera);
+    }
   }
 
   _renderSpectator(spectator, dt, alpha) {
     const { botA, botB, intentA, intentB, camMode = 0 } = spectator;
-    this.vmRoot.visible = false;
+    this.viewmodel.root.visible = false;
 
     // Render Blue Bot (teammateRig) vs Red Bot (enemyRigs[0]), hide second enemy rig
     this._updateCombatantRig(this.teammateRig, botA, intentA || '', dt, alpha);
@@ -862,6 +788,6 @@ export class ArenaRenderer {
       }
     }
 
-    this.renderer.render(this.scene, this.camera);
+    this._drawFrame(false);
   }
 }

@@ -4,13 +4,13 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209p" />
+  <link rel="stylesheet" href="./styles.css?v=20261209aa" />
   <script type="importmap">
   {
     "imports": {
       "./src/sim/constants.js": "./src/sim/constants.js?v=20261209p",
       "./src/sim/arena.js": "./src/sim/arena.js?v=20261209p",
-      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209p",
+      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209q",
       "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209p",
       "./src/ai/profile.js": "./src/ai/profile.js?v=20261209p",
       "./src/ai/bot.js": "./src/ai/bot.js?v=20261209p",
@@ -19,10 +19,13 @@
       "./src/net/p2p.js": "./src/net/p2p.js?v=20261209p",
       "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209p",
       "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209p",
-      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209p",
-      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209p",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209p",
-      "./src/main.js": "./src/main.js?v=20261209p"
+      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209q",
+      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209af",
+      "./src/render/viewmodel.js": "./src/render/viewmodel.js?v=20261209ak",
+      "./src/render/viewmodelConfig.js": "./src/render/viewmodelConfig.js?v=20261209aj",
+      "./src/ui/viewmodelDevPanel.js": "./src/ui/viewmodelDevPanel.js?v=20261209ae",
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209ab",
+      "./src/main.js": "./src/main.js?v=20261209s"
     }
   }
   </script>
@@ -64,7 +67,7 @@
 
     <!-- Enemy Mini Status Strips (1 in 1v1, 2 side-by-side in 2v2 Co-op) -->
     <div id="enemy-strips-wrap">
-      <div id="bot-hp-strip" class="enemy-strip">
+      <div id="bot-hp-strip" class="enemy-strip hidden">
         <div class="strip-label" id="opp-strip-label">ECHO BOT</div>
         <div class="strip-bars">
           <div class="bar-track"><div id="bot-shield-bar" class="bar-fill shield"></div></div>
@@ -90,6 +93,12 @@
       <div id="hitmarker">
         <span></span><span></span><span></span><span></span>
       </div>
+    </div>
+
+    <!-- 1x Scope / Crosshair & Hitmarker -->
+    <div id="scope-reticle" aria-hidden="true">
+      <div class="scope-ring"></div>
+      <div class="scope-dot"></div>
     </div>
 
     <!-- Center Action Progress (Reload / Shield Cell) -->
@@ -140,7 +149,7 @@
       <div class="ammo-readout">
         <span id="ammo-curr">27</span><span class="ammo-sep">/</span><span id="ammo-max">27</span>
       </div>
-      <div class="hint-strip">[R] Reload · [Q/4] Shield Cell · [ESC] Menu / DNA</div>
+      <div class="hint-strip">[R] Reload · [Q/4] Shield Cell · [P] Freeze for Screenshots · [ESC] Menu / DNA</div>
     </div>
 
     <!-- Spectator Broadcast Controls (Bot vs Bot 1v1 Mode) -->
@@ -174,8 +183,8 @@
             <li><kbd>Shift</kbd> + <kbd>Space</kbd> moving forward → <strong>Slide-Jump</strong></li>
             <li><kbd>Space</kbd> Jump / airborne near wall → <strong>Wall-Bounce</strong></li>
             <li><kbd>LMB</kbd> Fire · <kbd>RMB</kbd> ADS · <kbd>1</kbd>/<kbd>2</kbd> Switch Gun</li>
-            <li><kbd>R</kbd> Reload · <kbd>Q</kbd> or <kbd>4</kbd> Shield Cell (+50 Shield/HP)</li>
-            <li class="ctrl-note"><strong>Controller (GameSir/Xbox):</strong> <kbd>RT/LT</kbd> Fire/ADS · <kbd>A</kbd> Jump · <kbd>B/R3</kbd> Slide · <kbd>X/Y</kbd> Reload/Swap · <kbd>LB/↑</kbd> Cell · <kbd>Start</kbd> Menu</li>
+            <li><kbd>R</kbd> Reload · <kbd>Q</kbd> or <kbd>4</kbd> Shield Cell (+25)</li>
+            <li class="ctrl-note"><strong>Controller:</strong> <kbd>Left Stick</kbd> Move/Jog/Sprint · <kbd>L3</kbd> Toggle Fast Sprint · <kbd>Right Stick</kbd> Aim · <kbd>RT/LT</kbd> Fire/ADS · <kbd>A</kbd> Jump · <kbd>B</kbd> Toggle Crouch/Slide · <kbd>X/Y</kbd> Reload/Cycle Weapons · <kbd>Up D-Pad</kbd> Health · <kbd>Start/Back</kbd> Play/Menu</li>
           </ul>
           <div class="loadout-box">
             <h3>Weapon Loadout</h3>
@@ -220,23 +229,27 @@
           </div>
           <div class="slider-pair">
             <label class="slider-row">
-              <span>Controller Look <strong id="gp-sens-val">1.00</strong></span>
-              <input id="gp-sens-slider" type="range" min="0.2" max="3.0" step="0.05" value="1.0" />
+              <span>Controller Look <strong id="gp-sens-val">1.30</strong></span>
+              <input id="gp-sens-slider" type="range" min="0.2" max="3.0" step="0.05" value="1.3" />
             </label>
             <label class="slider-row">
-              <span>Controller ADS <strong id="gp-ads-sens-val">0.55</strong></span>
-              <input id="gp-ads-sens-slider" type="range" min="0.15" max="3.0" step="0.05" value="0.55" />
+              <span>Controller ADS <strong id="gp-ads-sens-val">1.20</strong></span>
+              <input id="gp-ads-sens-slider" type="range" min="0.15" max="3.0" step="0.05" value="1.2" />
             </label>
           </div>
           <label class="slider-row">
-            <span>Right Stick Deadzone <strong id="gp-dz-val">5%</strong></span>
-            <input id="gp-dz-slider" type="range" min="0" max="25" step="1" value="5" />
+            <span>Right Stick Deadzone <strong id="gp-dz-val">0%</strong></span>
+            <input id="gp-dz-slider" type="range" min="0" max="25" step="1" value="0" />
+          </label>
+          <label class="slider-row">
+            <span>Aim Assist Strength <strong id="gp-aim-assist-strength-val">75%</strong></span>
+            <input id="gp-aim-assist-strength" type="range" min="0" max="100" step="1" value="75" />
           </label>
           <div class="gp-row">
             <span id="gp-status" class="gp-pill">Controller: Press any button</span>
             <div class="gp-toggles">
               <label class="checkbox-inline" title="Linear (1.0) vs Apex Classic curve">
-                <input id="gp-linear" type="checkbox" />
+                <input id="gp-linear" type="checkbox" checked />
                 <span>Linear</span>
               </label>
               <label class="checkbox-inline">
@@ -246,14 +259,14 @@
             </div>
           </div>
           <label class="slider-row">
-            <span>Field of View <strong id="fov-val">100°</strong></span>
-            <input id="fov-slider" type="range" min="80" max="115" step="1" value="100" />
+            <span>Field of View <strong id="fov-val">110°</strong></span>
+            <input id="fov-slider" type="range" min="80" max="115" step="1" value="110" />
           </label>
           <label class="select-row">
             <span>Crouch Mode (Shift / B / R3)</span>
             <select id="crouch-mode-select">
-              <option value="hold" selected>Hold to Crouch / Slide</option>
-              <option value="toggle">Toggle Crouch / Slide</option>
+              <option value="hold">Hold to Crouch / Slide</option>
+              <option value="toggle" selected>Toggle Crouch / Slide</option>
             </select>
           </label>
           <label class="select-row">
@@ -526,6 +539,6 @@
   </div>
 
   <script src="./vendor/peerjs.min.js?v=20261209p"></script>
-  <script type="module" src="./src/main.js?v=20261209p"></script>
+  <script type="module" src="./src/main.js?v=20261209s"></script>
 </body>
 </html>

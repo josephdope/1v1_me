@@ -33,8 +33,9 @@ export class SoundEngine {
 
   playShot(weaponId, isBot = false) {
     if (this.muted || !this.ctx) return;
+    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
     const now = this.ctx.currentTime;
-    const gainScale = isBot ? 0.16 : 0.28;
+    const gainScale = isBot ? 0.22 : 0.42;
 
     const profiles = {
       viper9: { type: 'triangle', startFreq: 225, endFreq: 52, filterFreq: 2500, dur: 0.068, boost: 1.0 },
@@ -99,7 +100,7 @@ export class SoundEngine {
     const freq = isHeadshot ? 1480 : hitShield ? 920 : 520;
     osc.frequency.setValueAtTime(freq, now);
     osc.frequency.exponentialRampToValueAtTime(freq * 0.72, now + (isHeadshot ? 0.09 : 0.045));
-    g.gain.setValueAtTime(isHeadshot ? 0.24 : 0.16, now);
+    g.gain.setValueAtTime(isHeadshot ? 0.34 : 0.24, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + (isHeadshot ? 0.1 : 0.055));
     osc.connect(g).connect(this.ctx.destination);
     osc.start(now);

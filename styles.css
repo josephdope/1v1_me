@@ -225,16 +225,21 @@ html, body {
 }
 
 .enemy-strip {
-  width: 195px;
-  background: rgba(15, 23, 38, 0.72);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  padding: 5px 8px;
+  position: fixed;
+  z-index: 18;
+  width: 112px;
+  pointer-events: none;
+  background: rgba(8, 13, 24, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 5px;
+  padding: 4px 6px;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.38);
+  transition: opacity 70ms linear;
 }
 
-.strip-label { font-size: 10px; font-weight: 700; letter-spacing: 0.1em; color: var(--muted); margin-bottom: 4px; }
-.strip-bars { display: flex; flex-direction: column; gap: 3px; }
-.bar-track { height: 5px; background: rgba(255, 255, 255, 0.12); border-radius: 3px; overflow: hidden; }
+.strip-label { font-size: 8px; font-weight: 800; line-height: 1; letter-spacing: 0.08em; color: #d7e2f3; margin-bottom: 3px; }
+.strip-bars { gap: 2px; }
+.bar-track { height: 4px; }
 .bar-fill { height: 100%; width: 100%; transition: width 0.08s linear; }
 .bar-fill.shield { background: var(--shield); }
 .bar-fill.hp { background: #f43f5e; }
@@ -1324,8 +1329,29 @@ kbd {
   color: #cbd5e1;
 }
 
-@media (max-width: 820px) {
-  .menu-grid, .round-columns, .perf-grid, .profile-coach-grid { grid-template-columns: 1fr; }
-  .round-stats-row { grid-template-columns: repeat(3, 1fr); }
-  .profile-stats-grid { grid-template-columns: repeat(2, 1fr); }
+/* Crosshair */
+#scope-reticle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 8px;
+  height: 8px;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 80ms ease;
+  z-index: 12;
+}
+#scope-reticle.active { opacity: 1; }
+.scope-ring { display: none; }
+.scope-dot {
+  position: absolute;
+  width: 4px;
+  height: 4px;
+  left: 50%;
+  top: 50%;
+  border-radius: 50%;
+  background: rgba(255, 68, 68, 1);
+  box-shadow: 0 0 5px rgba(255, 68, 68, 0.9);
+  transform: translate(-50%, -50%);
 }

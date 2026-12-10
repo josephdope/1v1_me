@@ -34,7 +34,33 @@ CONTROLS & MOVEMENT TECH
   1 / 2 or Scroll   Switch loadout weapons (Viper-9, Pulse-30, Anvil-47, Stalker-5, Hawk-45, Shatter-11)
   R                 Reload
   Q or 4            Use Shield Cell (+50 Shield / overflow HP)
-  ESC               Pause / Mouse Sensitivity / FOV / Reset Bot Memory
+  P                 Freeze / Resume gameplay for screenshots
+  `  (backquote)    Viewmodel tuning panel (hip/ADS pose, sight size, FOV)
+  ESC               Open menu / Mouse Sensitivity / FOV / Reset Bot Memory
+
+CONTROLLER CONTROLS (STANDARD / XBOX MODE)
+--------------------------------------------
+  Left Stick        Move / Jog / Sprint
+  Press Left Stick  Toggle Fast Sprint (L3)
+  Right Stick       Aim
+  Right Trigger     Fire
+  Left Trigger      Aim Down Sights (ADS)
+  A                 Jump
+  B                 Toggle Crouch; slide only while sprinting
+  X                 Reload
+  Y                 Cycle Weapons
+  Up Direction Pad  Use Health Item
+  Start             Start / Replay
+  Back / View       Open Menu
+
+SPRINT + CROUCH BEHAVIOR
+------------------------
+  Partial forward left-stick movement: jog speed
+  Full forward left-stick movement: fast sprint
+  L3 press: toggles fast-sprint mode while engaged
+  Releasing or reducing forward stick engagement: returns to jog
+  B press while sprinting: starts a slide at sufficient horizontal speed
+  Slide-jump, then press B in air: re-engage crouch for another slide on landing
 
 HOW ECHO BOT WORKS
 ------------------

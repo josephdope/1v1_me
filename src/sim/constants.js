@@ -5,6 +5,7 @@ export const FIXED_DT = 1 / 60;
 export const PHYSICS = {
   GRAVITY: 22.5,
   WALK_SPEED: 5.6,
+  JOG_SPEED: 6.5,
   SPRINT_SPEED: 7.7,
   CROUCH_SPEED: 3.1,
   SLIDE_INITIAL_BOOST: 11.4,

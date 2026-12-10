@@ -14,6 +14,7 @@ export class HUDController {
       oppScoreLabel: document.getElementById('opp-score-label'),
       oppStripLabel: document.getElementById('opp-strip-label'),
       opp2StripLabel: document.getElementById('opp2-strip-label'),
+      botStrip: document.getElementById('bot-hp-strip'),
       bot2Strip: document.getElementById('bot2-hp-strip'),
       roundTitle: document.getElementById('round-title'),
       botGenPill: document.getElementById('bot-gen-pill'),
@@ -28,6 +29,7 @@ export class HUDController {
       tmShieldBar: document.getElementById('tm-shield-bar'),
       tmHpBar: document.getElementById('tm-hp-bar'),
       crosshair: document.getElementById('crosshair'),
+      scopeReticle: document.getElementById('scope-reticle'),
       hitmarker: document.getElementById('hitmarker'),
       actionProgress: document.getElementById('action-progress'),
       actionLabel: document.getElementById('action-label'),
@@ -115,6 +117,8 @@ export class HUDController {
       gpLinear: document.getElementById('gp-linear'),
       gpStatus: document.getElementById('gp-status'),
       gpAimAssist: document.getElementById('gp-aim-assist'),
+      gpAimAssistStrength: document.getElementById('gp-aim-assist-strength'),
+      gpAimAssistStrengthVal: document.getElementById('gp-aim-assist-strength-val'),
       fovSlider: document.getElementById('fov-slider'),
       fovVal: document.getElementById('fov-val'),
       crouchModeSelect: document.getElementById('crouch-mode-select'),
@@ -171,6 +175,7 @@ export class HUDController {
       this._createOverheadNode(false),
       this._createOverheadNode(true),
     ];
+    this.enemyVitalsTimers = [0, 0];
   }
 
   _createOverheadNode(isFriendly) {
@@ -495,7 +500,7 @@ export class HUDController {
       this._cache.chGap = gapKey;
       this.el.crosshair.style.setProperty('--gap', gapKey);
     }
-    const chOp = player.adsBlend > 0.75 ? '0.88' : '0.95';
+    const chOp = player.adsBlend > 0.55 ? '0' : '0.95';
     if (this._cache.chOp !== chOp) {
       this._cache.chOp = chOp;
       this.el.crosshair.style.opacity = chOp;
@@ -524,6 +529,36 @@ export class HUDController {
       this._setText('moveTagTxt', this.el.moveTag, player.lastMoveTag);
     }
     this._setToggle('moveTagHidden', this.el.moveTag, 'hidden', !showTag);
+
+    const aiming = player.adsBlend > 0.55;
+    this._setToggle('scopeActive', this.el.scopeReticle, 'active', false);
+    if (this.el.crosshair) {
+      this.el.crosshair.style.display = aiming ? 'none' : 'block';
+    }
+
+    for (let i = 0; i < this.enemyVitalsTimers.length; i++) {
+      this.enemyVitalsTimers[i] = Math.max(0, this.enemyVitalsTimers[i] - dt);
+      const enemy = enemies[i];
+      const strip = i === 0 ? this.el.botStrip : this.el.bot2Strip;
+      const visible = this.enemyVitalsTimers[i] > 0 && enemy?.alive && this.renderer;
+
+      strip.classList.toggle('hidden', !visible);
+      if (visible) {
+        const headPos = {
+          x: enemy.pos.x,
+          y: enemy.pos.y + enemy.currentHeight + 0.34,
+          z: enemy.pos.z,
+        };
+        const screenPos = this.renderer.projectToScreen(headPos);
+        if (screenPos) {
+          strip.style.left = `${screenPos.x}px`;
+          strip.style.top = `${screenPos.y - 12}px`;
+          strip.style.transform = 'translate(-50%, -100%)';
+        } else {
+          strip.classList.add('hidden');
+        }
+      }
+    }
   }
 
   setCountdown(text) {
@@ -1179,5 +1214,14 @@ export class HUDController {
       this.el.roPvpStatus.textContent = 'Spawn sides will swap next round. Click Ready (or press Space) to lock in.';
       this.el.btnNextRound.textContent = 'READY FOR NEXT ROUND (SPACE)';
     }
+  }
+
+  setRenderer(renderer) {
+    this.renderer = renderer;
+  }
+
+  showEnemyVitals(index = 0, duration = 0.5) {
+    if (index < 0 || index > 1) return;
+    this.enemyVitalsTimers[index] = duration;
   }
 }

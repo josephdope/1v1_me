@@ -16,6 +16,7 @@ export function createEmptyInput() {
     jumpPressed: false,
     crouch: false,
     sprint: false,
+    speedTier: 0, // 0 walk, 1 jog, 2 sprint
     fire: false,
     ads: false,
     reload: false,
@@ -183,8 +184,8 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
   if (fighter.lastMoveTagTimer > 0) fighter.lastMoveTagTimer = Math.max(0, fighter.lastMoveTagTimer - dt);
   if (fighter.shieldBrokenRecently > 0) fighter.shieldBrokenRecently = Math.max(0, fighter.shieldBrokenRecently - dt);
   fighter.recoilKick = Math.max(0, fighter.recoilKick - dt * 9.0);
-  fighter.recoilPunchPitch += (0 - fighter.recoilPunchPitch) * Math.min(1, dt * 18);
-  fighter.recoilPunchRoll += (0 - fighter.recoilPunchRoll) * Math.min(1, dt * 16);
+  fighter.recoilPunchPitch += (0 - fighter.recoilPunchPitch) * Math.min(1, dt * 24);
+  fighter.recoilPunchRoll += (0 - fighter.recoilPunchRoll) * Math.min(1, dt * 22);
 
   // Track player-driven aim rotation rate (used for authentic Apex Recoil Smoothing)
   const fallbackYawRate = Math.abs(wrapAngle(input.yaw - fighter.yaw)) * (180 / Math.PI) / dt;
@@ -254,6 +255,7 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
   // ADS blend & shotgun precision choke charge
   const wantAds = input.ads && fighter.reloadTimer <= 0 && fighter.healingTimer <= 0 && !fighter.climbing;
   fighter.adsBlend += ((wantAds ? 1 : 0) - fighter.adsBlend) * Math.min(1, dt * 16);
+  fighter.adsActive = wantAds; // Read by the viewmodel for its own time-based ADS blend.
   if (weapon.chokeDuration > 0 && wantAds && fighter.fireCooldown <= 0.12) {
     fighter.chokeCharge = Math.min(1, fighter.chokeCharge + dt / weapon.chokeDuration);
   } else {
@@ -278,7 +280,7 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
   const canSprint = input.sprint && input.moveForward > 0.35 && !wantAds && !input.fire && fighter.healingTimer <= 0;
 
   // Slide initiation & maintenance
-  if (fighter.grounded && input.crouch) {
+  if (fighter.grounded && input.crouch && canSprint) {
     if (!fighter.sliding) {
       if (horizSpeed >= PHYSICS.SLIDE_MIN_ENTRY_SPEED) {
         fighter.sliding = true;
@@ -366,7 +368,11 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
     } else {
       // Standard ground movement
       applyFriction(fighter.vel, PHYSICS.GROUND_FRICTION, dt);
-      let wishSpeed = canSprint ? PHYSICS.SPRINT_SPEED : PHYSICS.WALK_SPEED;
+      let wishSpeed = input.speedTier === 2
+        ? PHYSICS.SPRINT_SPEED
+        : input.speedTier === 1
+          ? PHYSICS.JOG_SPEED
+          : PHYSICS.WALK_SPEED;
       if (fighter.crouching) wishSpeed = PHYSICS.CROUCH_SPEED;
       if (wantAds) wishSpeed *= weapon.adsMoveMult;
       if (fighter.healingTimer > 0) wishSpeed *= HEALTH.CELL_MOVE_MULT;
@@ -517,8 +523,8 @@ function fireShot(fighter, weapon, yawRateDeg, arena, opponent, events) {
   const pitchDeg = patPitch * vertMult + (Math.random() - 0.5) * jitter;
 
   const punch = (weapon.cameraPunch ?? 1.0) * (1 - smoothRatio * 0.35);
-  fighter.recoilPunchPitch = Math.min(0.055, fighter.recoilPunchPitch + 0.0085 * punch);
-  fighter.recoilPunchRoll = Math.max(-0.025, Math.min(0.025, fighter.recoilPunchRoll + (patYaw >= 0 ? 1 : -1) * 0.0045 * punch));
+  fighter.recoilPunchPitch = Math.min(0.018, fighter.recoilPunchPitch + 0.0028 * punch);
+  fighter.recoilPunchRoll = Math.max(-0.008, Math.min(0.008, fighter.recoilPunchRoll + (patYaw >= 0 ? 1 : -1) * 0.0014 * punch));
 
   const recoilYawRad = (yawDeg * Math.PI) / 180;
   const recoilPitchRad = (pitchDeg * Math.PI) / 180;
