@@ -15,14 +15,14 @@
       "./src/ai/profile.js": "./src/ai/profile.js?v=20261209ad",
       "./src/ai/bot.js": "./src/ai/bot.js?v=20261209ad",
       "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209ad",
-      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209ae",
+      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209af",
       "./src/net/p2p.js": "./src/net/p2p.js?v=20261209ad",
       "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209ad",
       "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209ad",
       "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209ad",
       "./src/render/renderer.js": "./src/render/renderer.js?v=20261209ad",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209ae",
-      "./src/main.js": "./src/main.js?v=20261209ae"
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209af",
+      "./src/main.js": "./src/main.js?v=20261209af"
     }
   }
   </script>
@@ -234,7 +234,7 @@
             <li><kbd>Space</kbd> Jump / airborne near wall → <strong>Wall-Bounce</strong></li>
             <li><kbd>LMB</kbd> Fire · <kbd>RMB</kbd> ADS · <kbd>1</kbd>/<kbd>2</kbd> Switch Gun</li>
             <li><kbd>R</kbd> Reload · <kbd>Q</kbd> or <kbd>4</kbd> Shield Cell (+50 Shield/HP)</li>
-            <li class="ctrl-note"><strong>Controller (GameSir/Xbox):</strong> <kbd>RT/LT</kbd> Fire/ADS · <kbd>A</kbd> Jump · <kbd>B/R3</kbd> Slide · <kbd>X/Y</kbd> Reload/Swap · <kbd>LB/↑</kbd> Cell · <kbd>Start</kbd> Menu</li>
+            <li class="ctrl-note"><strong>Controller (GameSir/Xbox):</strong> <kbd>RT/LT</kbd> Fire/ADS · <kbd>A</kbd> Jump · <kbd>B/R3</kbd> Slide · <kbd>L3</kbd> Sprint (Auto-Run off) · <kbd>X/Y</kbd> Reload/Swap · <kbd>LB/↑</kbd> Cell · <kbd>Start</kbd> Menu</li>
           </ul>
           <div class="loadout-box">
             <h3>Weapon Loadout</h3>
@@ -333,6 +333,10 @@
               <label class="checkbox-inline">
                 <input id="gp-aim-assist" type="checkbox" checked />
                 <span>Aim Assist</span>
+              </label>
+              <label class="checkbox-inline" title="On: stick forward sprints. Off: click L3 to sprint.">
+                <input id="gp-autorun" type="checkbox" checked />
+                <span>Auto-Run</span>
               </label>
             </div>
           </div>
@@ -658,6 +662,6 @@
   </div>
 
   <script src="./vendor/peerjs.min.js?v=20261209ad"></script>
-  <script type="module" src="./src/main.js?v=20261209ae"></script>
+  <script type="module" src="./src/main.js?v=20261209af"></script>
 </body>
 </html>

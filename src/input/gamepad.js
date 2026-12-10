@@ -23,6 +23,7 @@ export class GamepadManager {
     this.responseCurve = 1.85; // 1.0 = Linear, 1.85 = Apex Classic
     this.aimAssist = true;
     this.aimAssistStrength = 0.75; // 0..1, scales slowdown and rotational pull
+    this.autoRun = true;       // true: stick forward sprints; false: click L3 to sprint
     // Previous button states for one-shot press detection
     this._prevButtons = new Array(20).fill(false);
 
@@ -109,6 +110,7 @@ export class GamepadManager {
         jumpPressed: false,
         crouch: false,
         crouchPressed: false,
+        sprintPressed: false,
         reloadPressed: false,
         switchPressed: false,
         healPressed: false,
@@ -131,6 +133,7 @@ export class GamepadManager {
     const startDown = this._btnDown(gp, 9);      // Start/Menu: Pause
     const r3Down = this._btnDown(gp, 11);        // R3: Crouch / Slide (Button Puncher!)
     const dpadUpDown = this._btnDown(gp, 12);    // D-Pad Up: Shield Cell
+    const l3Down = this._btnDown(gp, 10);        // L3: Sprint (toggle when Auto-Run is off)
 
     const pressed = (idx, curr) => {
       const was = this._prevButtons[idx];
@@ -146,11 +149,12 @@ export class GamepadManager {
     const startPressed = pressed(9, startDown);
     const r3Pressed = pressed(11, r3Down);
     const dpadUpPressed = pressed(12, dpadUpDown);
+    const l3Pressed = pressed(10, l3Down);
 
     const hasInput =
       ls.mag > 0.01 ||
       rs.mag > 0.01 ||
-      aDown || bDown || xDown || yDown || lbDown || ltDown || rtDown || startDown || r3Down || dpadUpDown;
+      aDown || bDown || xDown || yDown || lbDown || ltDown || rtDown || startDown || r3Down || dpadUpDown || l3Down;
 
     const now = performance.now() * 0.001;
     if (hasInput) {
@@ -173,6 +177,7 @@ export class GamepadManager {
       jumpPressed: aPressed,
       crouch: bDown || r3Down,
       crouchPressed: bPressed || r3Pressed,
+      sprintPressed: l3Pressed,
       reloadPressed: xPressed,
       switchPressed: yPressed,
       healPressed: lbPressed || dpadUpPressed,

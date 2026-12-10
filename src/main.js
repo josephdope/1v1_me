@@ -199,6 +199,8 @@ class Echo1v1Game {
     this.pendingJumpPress = false;
     this.pendingCrouchPress = false;
     this.crouchToggled = false;
+    this.pendingSprintPress = false;
+    this.sprintToggled = false;
     this.crouchMode = 'hold';
     try {
       const savedCrouch = localStorage.getItem('echo_1v1_crouch_mode');
@@ -253,6 +255,8 @@ class Echo1v1Game {
       if (savedAA !== null) this.gamepad.aimAssist = savedAA === '1';
       const savedAAStrength = parseFloat(localStorage.getItem('echo_1v1_gp_aa_strength'));
       if (!Number.isNaN(savedAAStrength)) this.gamepad.aimAssistStrength = Math.max(0, Math.min(1, savedAAStrength));
+      const savedAutoRun = localStorage.getItem('echo_1v1_gp_autorun');
+      if (savedAutoRun !== null) this.gamepad.autoRun = savedAutoRun === '1';
     } catch {}
     if (this.hud.el.gpSensSlider) {
       this.hud.el.gpSensSlider.value = String(this.gamepad.sensitivity);
@@ -272,6 +276,9 @@ class Echo1v1Game {
     }
     if (this.hud.el.gpAimAssist) {
       this.hud.el.gpAimAssist.checked = this.gamepad.aimAssist;
+    }
+    if (this.hud.el.gpAutoRun) {
+      this.hud.el.gpAutoRun.checked = this.gamepad.autoRun;
     }
     if (this.hud.el.gpAimAssistStrengthSlider) {
       const aaPct = Math.round(this.gamepad.aimAssistStrength * 100);
@@ -1053,6 +1060,8 @@ class Echo1v1Game {
     this.pendingJumpPress = false;
     this.pendingCrouchPress = false;
     this.crouchToggled = false;
+    this.pendingSprintPress = false;
+    this.sprintToggled = false;
     this.pendingWeaponSlot = 0;
     this.pendingReload = false;
     this.pendingHeal = false;
@@ -1804,6 +1813,12 @@ class Echo1v1Game {
       try { localStorage.setItem('echo_1v1_gp_aa_strength', String(this.gamepad.aimAssistStrength)); } catch {}
     });
 
+    this.hud.el.gpAutoRun?.addEventListener('change', (e) => {
+      this.gamepad.autoRun = Boolean(e.target.checked);
+      this.sprintToggled = false;
+      try { localStorage.setItem('echo_1v1_gp_autorun', this.gamepad.autoRun ? '1' : '0'); } catch {}
+    });
+
     this.hud.el.fovSlider.addEventListener('input', (e) => {
       const fov = parseInt(e.target.value, 10);
       this.hud.el.fovVal.textContent = `${fov}°`;
@@ -1912,6 +1927,14 @@ class Echo1v1Game {
     inp.aimYawRateDeg = this.smoothAimYawRateDeg;
     inp.jump = this.keys.has('Space') || Boolean(gp && gp.jump);
     inp.jumpPressed = this.pendingJumpPress;
+
+    // L3 sprint: toggles sprint when Auto-Run is off, and a started sprint stands you out of a toggled crouch.
+    const sprintPress = this.pendingSprintPress;
+    this.pendingSprintPress = false;
+    if (inp.moveForward <= 0.35) this.sprintToggled = false;
+    if (sprintPress && !this.gamepad.autoRun) this.sprintToggled = !this.sprintToggled;
+    if (sprintPress && (this.gamepad.autoRun || this.sprintToggled)) this.crouchToggled = false;
+
     if (this.crouchMode === 'toggle') {
       if (this.pendingCrouchPress) {
         this.crouchToggled = !this.crouchToggled;
@@ -1923,7 +1946,7 @@ class Echo1v1Game {
     } else {
       inp.crouch = this.keys.has('ShiftLeft') || this.keys.has('ShiftRight') || Boolean(gp && gp.crouch);
     }
-    inp.sprint = inp.moveForward > 0.35;
+    inp.sprint = inp.moveForward > 0.35 && (!gpMoving || this.gamepad.autoRun || this.sprintToggled);
     inp.fire = this.mouseButtons.has(0) || Boolean(gp && gp.fire);
     inp.ads = this.mouseButtons.has(2) || Boolean(gp && gp.ads);
     inp.reload = this.pendingReload;
@@ -2415,6 +2438,7 @@ class Echo1v1Game {
       }
       if (gp.jumpPressed) this.pendingJumpPress = true;
       if (gp.crouchPressed) this.pendingCrouchPress = true;
+      if (gp.sprintPressed) this.pendingSprintPress = true;
       if (gp.reloadPressed) this.pendingReload = true;
       if (gp.healPressed) this.pendingHeal = true;
       if (gp.switchPressed) this.pendingWeaponSlot = this.player.activeSlot === 0 ? 2 : 1;

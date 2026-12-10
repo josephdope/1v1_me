@@ -117,6 +117,7 @@ export class HUDController {
       gpLinear: document.getElementById('gp-linear'),
       gpStatus: document.getElementById('gp-status'),
       gpAimAssist: document.getElementById('gp-aim-assist'),
+      gpAutoRun: document.getElementById('gp-autorun'),
       gpAimAssistStrengthSlider: document.getElementById('gp-aa-strength-slider'),
       gpAimAssistStrengthVal: document.getElementById('gp-aa-strength-val'),
       fovSlider: document.getElementById('fov-slider'),
