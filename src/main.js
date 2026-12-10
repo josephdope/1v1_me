@@ -1,4 +1,4 @@
-import { FIXED_DT, SCOPES, WEAPONS, normalizeScopeId, normalizeWeaponId } from './sim/constants.js';
+import { FIXED_DT, HEALTH, SCOPES, WEAPONS, normalizeScopeId, normalizeWeaponId } from './sim/constants.js';
 import { createArena, hasLineOfSight, pickNextMapId } from './sim/arena.js';
 import { createEmptyInput, createFighter, getEyePosition, resetFighter, stepFighter, wrapAngle } from './sim/fighter.js';
 import { RoundTelemetry, loadCareerProfile, recordCareerRound, resetCareerProfile } from './ai/telemetry.js';
@@ -184,6 +184,8 @@ class Echo1v1Game {
       winsBot: 0,
       profile: createPracticeBotProfile(savedPracticeSkill, savedPracticeWeapon),
     };
+    // Movement Lab: free-roam sandbox, no enemy, never touches Echo Bot training data.
+    this.sandbox = { speed: 0, peak: 0, slides: 0, slideJumps: 0, wallBounces: 0 };
     this._syncPracticeUI();
     this._lbFilteredCache = [];
     this._syncLocalBotToLeaderboard();
@@ -331,6 +333,7 @@ class Echo1v1Game {
       practiceLabel: this.mode === 'practice'
         ? `${this.practice.skillPct}% ${getPracticeTierLabel(this.practice.skillPct)}`
         : null,
+      sandbox: this.mode === 'sandbox',
     });
   }
 
@@ -414,7 +417,7 @@ class Echo1v1Game {
     this.botBrain.setProfile(this.profile);
     this.coopBrains[0].setProfile(this.profile);
     this.roundNumber = (this.profile.roundsLearned || 0) + 1;
-    if (this.mode === 'bot' || this.mode === 'challenger' || this.mode === 'practice') {
+    if (this.mode === 'bot' || this.mode === 'challenger' || this.mode === 'practice' || this.mode === 'sandbox') {
       this.mode = 'bot';
       this.hasActiveRound = false;
     }
@@ -1189,6 +1192,49 @@ class Echo1v1Game {
     this.hud.showCoopRoundSummary(completedRound, humansWon, metrics, this.profile, insights, this.pvp, scoreboard);
   }
 
+  _startSandbox() {
+    this.sfx.unlock();
+    this.mode = 'sandbox';
+    this.hasActiveRound = true;
+    this._beginSandbox(true);
+  }
+
+  _beginSandbox(newMap) {
+    if (newMap) this._switchMap(pickNextMapId(this.currentMapId));
+    resetFighter(this.player, this.arena.spawns.player, this.loadout);
+    // The unused bot stays dead so it is neither rendered nor targeted.
+    resetFighter(this.bot, this.arena.spawns.bot, 'viper9');
+    this.bot.isRemote = false;
+    this.bot.alive = false;
+    Object.assign(this.sandbox, { speed: 0, peak: 0, slides: 0, slideJumps: 0, wallBounces: 0 });
+    this._resetLocalInputForSpawn(this.arena.spawns.player);
+    this.phase = 'playing';
+    this.hud.hideOverlays();
+    this.hud.setCountdown('');
+    this._requestLock();
+  }
+
+  _stepSandbox(humanInput, dt, events) {
+    const p = this.player;
+    const sb = this.sandbox;
+    const labEvents = {
+      ...events,
+      onSlide: (f) => { if (f === p) sb.slides += 1; events.onSlide?.(f); },
+      onSlideJump: (f) => { if (f === p) sb.slideJumps += 1; events.onSlideJump?.(f); },
+      onWallBounce: (f) => { if (f === p) sb.wallBounces += 1; events.onWallBounce?.(f); },
+    };
+    stepFighter(p, humanInput, dt, this.arena, null, labEvents);
+    p.hp = HEALTH.MAX_HP;
+    p.shield = HEALTH.MAX_SHIELD;
+    p.ammo[p.weaponId] = WEAPONS[p.weaponId].magSize;
+    sb.speed = Math.hypot(p.vel.x, p.vel.z);
+    sb.peak = Math.max(sb.peak, sb.speed);
+  }
+
+  _canResume() {
+    return this.hasActiveRound && this.player.alive && (this.bot.alive || this.mode === 'sandbox');
+  }
+
   _startPractice1v1() {
     this.sfx.unlock();
     this.mode = 'practice';
@@ -1482,6 +1528,10 @@ class Echo1v1Game {
       }
 
       this.keys.add(code);
+      if (this.mode === 'sandbox' && this.phase === 'playing') {
+        if (code === 'KeyT') { this._beginSandbox(false); return; }
+        if (code === 'KeyN') { this._switchMap(pickNextMapId(this.currentMapId)); this._beginSandbox(false); return; }
+      }
       if (code === 'Space') this.pendingJumpPress = true;
       if (code === 'ShiftLeft' || code === 'ShiftRight') this.pendingCrouchPress = true;
       if (code === 'Digit1') this.pendingWeaponSlot = 1;
@@ -1540,7 +1590,7 @@ class Echo1v1Game {
         this.hud.hideOverlays();
         return;
       }
-      if (this.hasActiveRound && this.player.alive && this.bot.alive) {
+      if (this._canResume()) {
         this.resumeRound();
       } else {
         this.startNewRound();
@@ -1572,6 +1622,9 @@ class Echo1v1Game {
     });
     this.hud.el.btnPlayPractice?.addEventListener('click', () => {
       this._startPractice1v1();
+    });
+    this.hud.el.btnPlaySandbox?.addEventListener('click', () => {
+      this._startSandbox();
     });
 
     this.hud.el.btnOpenMenu.addEventListener('click', () => {
@@ -2321,6 +2374,11 @@ class Echo1v1Game {
 
     const humanInput = this._sampleHumanInput();
 
+    if (this.mode === 'sandbox') {
+      this._stepSandbox(humanInput, dt, events);
+      return;
+    }
+
     if (this.mode === 'coop') {
       if (this.player.alive) {
         stepFighter(this.player, humanInput, dt, this.arena, this.coopBots, events);
@@ -2425,7 +2483,7 @@ class Echo1v1Game {
         if ((this.mode === 'pvp' || this.mode === 'coop') && this.pvp.connected) {
           if (this.hasActiveRound) this.resumeRound();
           else this._readyUpOnline();
-        } else if (this.hasActiveRound && this.player.alive && this.bot.alive) {
+        } else if (this._canResume()) {
           this.resumeRound();
         } else {
           this.startNewRound();
@@ -2621,11 +2679,13 @@ class Echo1v1Game {
       this.roundNumber,
       intents[0],
       frameDt,
-      onlineHudInfo,
+      this.mode === 'sandbox' ? { active: true, onlineMode: 'sandbox' } : onlineHudInfo,
       teammateArg,
       this.arena.name,
       this.lookYaw
     );
+    const inLab = this.mode === 'sandbox' && this.phase === 'playing';
+    this.hud.updateLabPanel(inLab, this.player, this.sandbox);
 
     // Update 3D-projected overhead health & shield bars (enemies only when visible; teammate always visible)
     this.combatIndicators.update(this.paused ? 0 : frameDt, {

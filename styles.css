@@ -1626,6 +1626,50 @@ kbd {
   background: rgba(56, 189, 248, 0.28);
   color: #fff;
 }
+.sandbox-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  align-items: center;
+}
+
+/* Movement Lab live readout */
+#lab-panel {
+  position: absolute;
+  left: 18px;
+  top: 50%;
+  transform: translateY(-50%);
+  min-width: 190px;
+  padding: 10px 12px;
+  background: rgba(15, 23, 38, 0.72);
+  border: 1px solid var(--cyan);
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+}
+#lab-panel.hidden { display: none; }
+.lab-title {
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: var(--cyan);
+  margin-bottom: 6px;
+}
+.lab-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 13px;
+  margin: 2px 0;
+}
+.lab-row span { color: var(--muted); }
+.lab-row strong { font-weight: 800; }
+.lab-keys {
+  margin-top: 7px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+}
+
 .practice-ro-row {
   display: flex;
   align-items: center;

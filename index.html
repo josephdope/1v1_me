@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209ai" />
+  <link rel="stylesheet" href="./styles.css?v=20261209an" />
   <script type="importmap">
   {
     "imports": {
@@ -28,8 +28,8 @@
       "./src/ui/viewmodelDevPanel.js": "./src/ui/viewmodelDevPanel.js?v=20261209al",
       "./src/ui/combatIndicators.js": "./src/ui/combatIndicators.js?v=20261209ai",
       "./src/ui/combatIndicatorConfig.js": "./src/ui/combatIndicatorConfig.js?v=20261209ai",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209al",
-      "./src/main.js": "./src/main.js?v=20261209al"
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209an",
+      "./src/main.js": "./src/main.js?v=20261209an"
     }
   }
   </script>
@@ -67,6 +67,18 @@
     <div id="perf-strip">
       <div id="ping-counter" class="hidden">-- ms</div>
       <div id="fps-counter">-- FPS</div>
+    </div>
+
+    <!-- Movement Lab live readout (sandbox mode only) -->
+    <div id="lab-panel" class="hidden">
+      <div class="lab-title">MOVEMENT LAB</div>
+      <div class="lab-row"><span>Speed</span><strong><span id="lab-speed">0.0</span> m/s</strong></div>
+      <div class="lab-row"><span>Peak</span><strong><span id="lab-peak">0.0</span> m/s</strong></div>
+      <div class="lab-row"><span>State</span><strong id="lab-state">IDLE</strong></div>
+      <div class="lab-row"><span>Slides</span><strong id="lab-slides">0</strong></div>
+      <div class="lab-row"><span>Slide-jumps</span><strong id="lab-slide-jumps">0</strong></div>
+      <div class="lab-row"><span>Wall bounces</span><strong id="lab-wall-bounces">0</strong></div>
+      <div class="lab-keys">T respawn &middot; N next arena &middot; ESC menu</div>
     </div>
 
     <!-- Enemy Mini Status Strips (1 in 1v1, 2 side-by-side in 2v2 Co-op) -->
@@ -417,6 +429,16 @@
         </div>
       </div>
 
+      <div class="practice-box">
+        <div class="pvp-header">
+          <h3>Movement Lab (Sandbox &middot; No Enemies &middot; Doesn't Train Your Echo Bot)</h3>
+        </div>
+        <div class="sandbox-row">
+          <div class="practice-preview">Free-roam to practice slides, slide-jumps and wall bounces. No damage, infinite ammo, live speed readout. In the lab: T respawns, N cycles arenas.</div>
+          <button id="btn-play-sandbox" type="button" class="btn secondary practice-btn">Enter Movement Lab</button>
+        </div>
+      </div>
+
       <div class="pvp-box">
         <div class="pvp-header">
           <h3>Play With a Friend (Live P2P)</h3>
@@ -669,6 +691,6 @@
   </div>
 
   <script src="./vendor/peerjs.min.js?v=20261209ad"></script>
-  <script type="module" src="./src/main.js?v=20261209al"></script>
+  <script type="module" src="./src/main.js?v=20261209an"></script>
 </body>
 </html>

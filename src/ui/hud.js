@@ -138,6 +138,15 @@ export class HUDController {
       practiceSkillPreview: document.getElementById('practice-skill-preview'),
       practiceWeaponSelect: document.getElementById('practice-weapon-select'),
       btnPlayPractice: document.getElementById('btn-play-practice'),
+      btnPlaySandbox: document.getElementById('btn-play-sandbox'),
+      enemyStripsWrap: document.getElementById('enemy-strips-wrap'),
+      labPanel: document.getElementById('lab-panel'),
+      labSpeed: document.getElementById('lab-speed'),
+      labPeak: document.getElementById('lab-peak'),
+      labState: document.getElementById('lab-state'),
+      labSlides: document.getElementById('lab-slides'),
+      labSlideJumps: document.getElementById('lab-slide-jumps'),
+      labWallBounces: document.getElementById('lab-wall-bounces'),
       roPracticeTuner: document.getElementById('ro-practice-tuner'),
       roPracticeSkillSlider: document.getElementById('ro-practice-skill-slider'),
       roPracticeSkillVal: document.getElementById('ro-practice-skill-val'),
@@ -378,6 +387,25 @@ export class HUDController {
     }
   }
 
+  /** Movement Lab readout: live and peak horizontal speed, current movement state and technique counters. */
+  updateLabPanel(show, player, stats) {
+    this._setToggle('labHidden', this.el.labPanel, 'hidden', !show);
+    if (!show) return;
+    let state = 'IDLE';
+    if (player.climbing) state = 'CLIMB';
+    else if (player.sliding) state = 'SLIDE';
+    else if (!player.grounded) state = 'AIR';
+    else if (player.crouching) state = 'CROUCH';
+    else if (stats.speed > 6.8) state = 'SPRINT';
+    else if (stats.speed > 0.3) state = 'WALK';
+    this._setText('labSpeed', this.el.labSpeed, stats.speed.toFixed(1));
+    this._setText('labPeak', this.el.labPeak, stats.peak.toFixed(1));
+    this._setText('labState', this.el.labState, state);
+    this._setText('labSlides', this.el.labSlides, String(stats.slides));
+    this._setText('labSlideJumps', this.el.labSlideJumps, String(stats.slideJumps));
+    this._setText('labWallBounces', this.el.labWallBounces, String(stats.wallBounces));
+  }
+
   triggerHitmarker({ isHeadshot, hitShield }) {
     const color = isHeadshot ? '#facc15' : hitShield ? '#38bdf8' : '#fb7185';
     this.el.hitmarker.style.setProperty('--hm-color', color);
@@ -494,6 +522,7 @@ export class HUDController {
     const bot2 = enemies[1] || null;
 
     // Scoreboard & Mode labels (dirty-checked to avoid unnecessary DOM layout writes)
+    this._setToggle('stripsHidden', this.el.enemyStripsWrap, 'hidden', Boolean(pvpInfo && pvpInfo.onlineMode === 'sandbox'));
     if (pvpInfo && pvpInfo.active && pvpInfo.onlineMode === 'bot_duel') {
       const b1Name = (pvpInfo.botNames?.[0] || 'BLUE BOT').toUpperCase();
       const b2Name = (pvpInfo.botNames?.[1] || 'RED BOT').toUpperCase();
@@ -542,6 +571,15 @@ export class HUDController {
       this._setText('roundTitle', this.el.roundTitle, `CHALLENGE R${pvpInfo.round} · ${arenaName}`);
       this._setText('botGen', this.el.botGenPill, `LADDER #${pvpInfo.rank || '?'} · ${oppName}`);
       this._setText('botIntent', this.el.botIntentPill, `STATE: ${botIntent}`);
+    } else if (pvpInfo && pvpInfo.active && pvpInfo.onlineMode === 'sandbox') {
+      this._setText('youLbl', this.el.youScoreLabel, 'YOU');
+      this._setText('scoreYou', this.el.scoreYou, '-');
+      this._setText('scoreBot', this.el.scoreBot, '-');
+      this._setText('oppLbl', this.el.oppScoreLabel, 'NO ENEMY');
+      this._setToggle('bot2Hidden', this.el.bot2Strip, 'hidden', true);
+      this._setText('roundTitle', this.el.roundTitle, `MOVEMENT LAB · ${arenaName}`);
+      this._setText('botGen', this.el.botGenPill, 'SANDBOX · NO DAMAGE · INFINITE AMMO');
+      this._setText('botIntent', this.el.botIntentPill, 'T RESPAWN · N NEXT ARENA');
     } else if (pvpInfo && pvpInfo.active) {
       const myLbl = (pvpInfo.myName || 'YOU').toUpperCase();
       const friendLbl = (pvpInfo.friendName || 'FRIEND').toUpperCase();
@@ -709,6 +747,8 @@ export class HUDController {
       } else {
         this.el.btnPlay.textContent = isPaused ? `RESUME 1v1 vs ${opp}` : `READY UP & FIGHT ${opp}`;
       }
+    } else if (isPaused && rosterInfo?.sandbox) {
+      this.el.btnPlay.textContent = 'RESUME MOVEMENT LAB';
     } else if (isPaused && rosterInfo?.practiceLabel) {
       this.el.btnPlay.textContent = `RESUME PRACTICE 1v1 (${rosterInfo.practiceLabel})`;
     } else if (isPaused && rosterInfo?.challengerName) {
