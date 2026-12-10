@@ -4,25 +4,25 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209w" />
+  <link rel="stylesheet" href="./styles.css?v=20261209x" />
   <script type="importmap">
   {
     "imports": {
-      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209w",
-      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209w",
-      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209w",
-      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209w",
-      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209w",
-      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209w",
-      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209w",
-      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209w",
-      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209w",
-      "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209w",
-      "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209w",
-      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209w",
-      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209w",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209w",
-      "./src/main.js": "./src/main.js?v=20261209w"
+      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209x",
+      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209x",
+      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209x",
+      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209x",
+      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209x",
+      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209x",
+      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209x",
+      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209x",
+      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209x",
+      "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209x",
+      "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209x",
+      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209x",
+      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209x",
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209x",
+      "./src/main.js": "./src/main.js?v=20261209x"
     }
   }
   </script>
@@ -328,6 +328,35 @@
         </div>
       </div>
 
+      <div class="practice-box">
+        <div class="pvp-header">
+          <h3>Practice Bot 1v1 (Sparring · Doesn't Train Your Echo Bot)</h3>
+          <span id="practice-tier-pill" class="practice-tier-pill">50% · GOLD</span>
+        </div>
+        <div class="practice-controls">
+          <div class="practice-slider-wrap">
+            <label class="slider-row" style="margin-bottom: 4px;">
+              <span>Bot Skill Level (Aim, Movement &amp; Tactics) <strong id="practice-skill-val">50%</strong></span>
+              <input id="practice-skill-slider" type="range" min="0" max="100" step="5" value="50" />
+            </label>
+            <div id="practice-skill-preview" class="practice-preview">Track 5.8° · React 395ms · Strafe 1.9 Hz · Crouch 19% · Tech 31%</div>
+          </div>
+          <label class="select-row practice-gun-select">
+            <span>Bot Weapon</span>
+            <select id="practice-weapon-select">
+              <option value="random" selected>Random Gun</option>
+              <option value="viper9">Viper-9 SMG</option>
+              <option value="pulse30">Pulse-30 Carbine</option>
+              <option value="anvil47">Anvil-47 Heavy</option>
+              <option value="stalker5">Stalker-5 PDW</option>
+              <option value="hawk45">Hawk-45 Revolver</option>
+              <option value="shatter11">Shatter-11 Shotgun</option>
+            </select>
+          </label>
+          <button id="btn-play-practice" type="button" class="btn secondary practice-btn">Fight Practice Bot</button>
+        </div>
+      </div>
+
       <div class="pvp-box">
         <div class="pvp-header">
           <h3>Play With a Friend (Live P2P)</h3>
@@ -439,6 +468,18 @@
         <div class="panel">
           <h3>Bot's Current Learned "Player DNA"</h3>
           <div id="ro-dna-bars" class="dna-bars"></div>
+        </div>
+      </div>
+
+      <div class="panel hidden" id="ro-practice-tuner" style="margin-bottom: 14px;">
+        <div class="practice-ro-row">
+          <div class="practice-slider-wrap">
+            <label class="slider-row" style="margin-bottom: 3px;">
+              <span>Adjust Practice Bot Skill for Next Round <strong id="ro-practice-skill-val">50% · GOLD</strong></span>
+              <input id="ro-practice-skill-slider" type="range" min="0" max="100" step="5" value="50" />
+            </label>
+            <div id="ro-practice-skill-preview" class="practice-preview"></div>
+          </div>
         </div>
       </div>
 
@@ -567,7 +608,7 @@
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209w"></script>
-  <script type="module" src="./src/main.js?v=20261209w"></script>
+  <script src="./vendor/peerjs.min.js?v=20261209x"></script>
+  <script type="module" src="./src/main.js?v=20261209x"></script>
 </body>
 </html>

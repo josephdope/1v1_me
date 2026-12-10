@@ -1,4 +1,4 @@
-import { WEAPONS, normalizeWeaponId } from '../sim/constants.js';
+import { WEAPONS, WEAPON_LIST, normalizeWeaponId } from '../sim/constants.js';
 
 /**
  * Persistent "Player DNA" Style Profile with Multi-Bot Registration & Gradual Training.
@@ -344,6 +344,70 @@ function buildInsights(prev, curr, m, prevSyncPct, newSyncPct) {
 
 function clamp(v, min, max) {
   return Math.max(min, Math.min(max, v));
+}
+
+export function getPracticeTierLabel(skillPct) {
+  const s = Math.max(0, Math.min(100, Math.round(Number(skillPct) || 0)));
+  if (s < 15) return 'ROOKIE';
+  if (s < 30) return 'BRONZE';
+  if (s < 45) return 'SILVER';
+  if (s < 60) return 'GOLD';
+  if (s < 75) return 'PLATINUM';
+  if (s < 90) return 'DIAMOND';
+  return 'PREDATOR';
+}
+
+/**
+ * Generate a standalone Practice Bot profile from a 0..100 skill slider.
+ * Scales aim precision, reaction time, flick speed, headshot bias, strafe speed/cadence,
+ * anti-mirror dodging, crouch-strafing, slide-jumping, wall-bouncing, and tactical IQ.
+ */
+export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random') {
+  const s = Math.max(0, Math.min(100, Number(skillPct) || 0));
+  const t = s / 100;
+  // Slightly curved ramp for advanced mechanics so 0-30 feels approachable and 80-100 feels cracked!
+  const adv = Math.pow(t, 1.35);
+  const lerp = (a, b, f) => a + (b - a) * f;
+  const tier = getPracticeTierLabel(s);
+  const chosenWeapon = weaponChoice === 'random'
+    ? WEAPON_LIST[Math.floor(Math.random() * WEAPON_LIST.length)]
+    : normalizeWeaponId(weaponChoice);
+
+  return {
+    ...createBaselineProfile(`PRACTICE-${tier}`, 'Practice'),
+    id: 'practice_bot',
+    isPractice: true,
+    skillPct: Math.round(s),
+    tierLabel: tier,
+    generation: Math.max(1, Math.round(1 + t * 14)),
+    roundsLearned: Math.round(t * 15),
+    syncLevel: t,
+
+    // Aiming skill scaling
+    reactionTime: lerp(0.66, 0.13, t),            // 660ms -> 130ms
+    trackingErrorDeg: lerp(13.2, 1.35, Math.pow(t, 0.85)), // 13.2° -> 1.35°
+    flickSpeedDeg: lerp(95, 530, t),              // 95 -> 530 deg/s
+    headshotBias: lerp(0.02, 0.38, adv),          // 2% -> 38%
+    adsCloseRate: lerp(0.15, 0.32, t),
+    adsMidRate: lerp(0.28, 0.88, t),
+
+    // Movement skill scaling
+    strafeSwitchHz: lerp(0.85, 3.0, t),           // 0.85 -> 3.0 Hz
+    mirrorBias: lerp(0.54, 0.24, t),              // Balanced -> evasive anti-mirror
+    crouchFireRate: lerp(0.0, 0.48, adv),         // 0% -> 48% crouch-strafing
+    slideJumpRate: lerp(0.0, 0.78, adv),          // 0% -> 78% slide-jump peeks
+    wallBounceRate: lerp(0.0, 0.46, Math.pow(t, 1.6)), // 0% -> 46% wall-bounces
+    combatJumpRate: lerp(0.0, 0.24, adv),
+
+    // Tactical IQ scaling
+    preferredRange: lerp(15.5, 10.8, t),
+    coverUsage: lerp(0.08, 0.40, t),
+    aggressionOnCrack: lerp(0.16, 0.88, t),
+    retreatOnCracked: lerp(0.10, 0.72, t),
+    healTendency: lerp(0.04, 0.58, adv),
+    preferredWeapon: chosenWeapon,
+    strafeClips: [],
+  };
 }
 
 export function packProfileForSync(p) {

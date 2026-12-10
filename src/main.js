@@ -4,7 +4,9 @@ import { createEmptyInput, createFighter, getEyePosition, resetFighter, stepFigh
 import { RoundTelemetry, loadCareerProfile, recordCareerRound, resetCareerProfile } from './ai/telemetry.js';
 import {
   createBaselineProfile,
+  createPracticeBotProfile,
   getActiveBotId,
+  getPracticeTierLabel,
   loadRegisteredBots,
   packProfileForSync,
   resetProfileStorage,
@@ -112,6 +114,7 @@ class Echo1v1Game {
     if (this.hud.el.loadout2) this.hud.el.loadout2.value = this.loadout[1];
     this._syncRecoilSlidersUI();
     this._syncScopePickersUI();
+    this._syncPracticeUI();
 
     // Mode: 'bot' (solo) | 'pvp' (1v1 vs friend) | 'coop' (2v2 with friend vs Echo Bots) | 'bot_duel'
     this.mode = 'bot';
@@ -159,6 +162,24 @@ class Echo1v1Game {
       round: 1,
       winsYou: 0,
       winsBot: 0,
+    };
+
+    // Standalone Practice Bot state (skill-slider sparring bot — never trains or mutates your Echo Bot)
+    let savedPracticeSkill = 50;
+    let savedPracticeWeapon = 'random';
+    try {
+      const sk = parseInt(localStorage.getItem('echo_1v1_practice_skill') || '', 10);
+      if (!Number.isNaN(sk)) savedPracticeSkill = Math.max(0, Math.min(100, sk));
+      const pw = localStorage.getItem('echo_1v1_practice_weapon');
+      if (pw === 'random' || (pw && WEAPONS[pw])) savedPracticeWeapon = pw;
+    } catch {}
+    this.practice = {
+      skillPct: savedPracticeSkill,
+      weaponId: savedPracticeWeapon,
+      round: 1,
+      winsYou: 0,
+      winsBot: 0,
+      profile: createPracticeBotProfile(savedPracticeSkill, savedPracticeWeapon),
     };
     this._lbFilteredCache = [];
     this._syncLocalBotToLeaderboard();
@@ -264,11 +285,34 @@ class Echo1v1Game {
 
   _showMenuOverlay(isPaused = false) {
     this._syncLocalBotToLeaderboard();
+    this._syncPracticeUI();
     this.hud.showMenu(this.profile, isPaused, this.pvp, {
       bots: this.registeredBots,
       rank: this.leaderboard.getRankOf(this.profile.id),
       challengerName: this.mode === 'challenger' ? this.challenger.name : null,
+      practiceLabel: this.mode === 'practice'
+        ? `${this.practice.skillPct}% ${getPracticeTierLabel(this.practice.skillPct)}`
+        : null,
     });
+  }
+
+  _syncPracticeUI() {
+    const pct = Math.max(0, Math.min(100, Math.round(this.practice.skillPct)));
+    const tier = getPracticeTierLabel(pct);
+    const sample = createPracticeBotProfile(pct, this.practice.weaponId === 'random' ? 'viper9' : this.practice.weaponId);
+    const techPct = Math.round((sample.slideJumpRate * 0.7 + sample.wallBounceRate * 0.3) * 100);
+    const preview =
+      `Track ${sample.trackingErrorDeg.toFixed(1)}° · React ${Math.round(sample.reactionTime * 1000)}ms · ` +
+      `Strafe ${sample.strafeSwitchHz.toFixed(1)} Hz · Crouch ${Math.round(sample.crouchFireRate * 100)}% · Tech ${techPct}%`;
+
+    if (this.hud.el.practiceSkillSlider) this.hud.el.practiceSkillSlider.value = String(pct);
+    if (this.hud.el.practiceSkillVal) this.hud.el.practiceSkillVal.textContent = `${pct}%`;
+    if (this.hud.el.practiceTierPill) this.hud.el.practiceTierPill.textContent = `${pct}% · ${tier}`;
+    if (this.hud.el.practiceSkillPreview) this.hud.el.practiceSkillPreview.textContent = preview;
+    if (this.hud.el.practiceWeaponSelect) this.hud.el.practiceWeaponSelect.value = this.practice.weaponId;
+    if (this.hud.el.roPracticeSkillSlider) this.hud.el.roPracticeSkillSlider.value = String(pct);
+    if (this.hud.el.roPracticeSkillVal) this.hud.el.roPracticeSkillVal.textContent = `${pct}% · ${tier}`;
+    if (this.hud.el.roPracticeSkillPreview) this.hud.el.roPracticeSkillPreview.textContent = preview;
   }
 
   _syncLocalBotToLeaderboard(pushToCloud = false) {
@@ -331,7 +375,7 @@ class Echo1v1Game {
     this.botBrain.setProfile(this.profile);
     this.coopBrains[0].setProfile(this.profile);
     this.roundNumber = (this.profile.roundsLearned || 0) + 1;
-    if (this.mode === 'bot' || this.mode === 'challenger') {
+    if (this.mode === 'bot' || this.mode === 'challenger' || this.mode === 'practice') {
       this.mode = 'bot';
       this.hasActiveRound = false;
     }
@@ -885,6 +929,7 @@ class Echo1v1Game {
     this.player.shotsInBurst = 0;
     this._syncRecoilSlidersUI();
     this._syncScopePickersUI();
+    this._syncPracticeUI();
     try { localStorage.setItem('echo_1v1_loadout', JSON.stringify(this.loadout)); } catch {}
   }
 
@@ -1100,6 +1145,53 @@ class Echo1v1Game {
       : this._buildCoopScoreboard(this.pvp.role);
 
     this.hud.showCoopRoundSummary(completedRound, humansWon, metrics, this.profile, insights, this.pvp, scoreboard);
+  }
+
+  _startPractice1v1() {
+    this.sfx.unlock();
+    this.mode = 'practice';
+    this.practice.round = 1;
+    this.practice.winsYou = 0;
+    this.practice.winsBot = 0;
+    this._beginPracticeRound();
+  }
+
+  _beginPracticeRound() {
+    this.mode = 'practice';
+    this.hasActiveRound = true;
+    this.practice.profile = createPracticeBotProfile(this.practice.skillPct, this.practice.weaponId);
+    this._switchMap(pickNextMapId(this.currentMapId));
+
+    resetFighter(this.player, this.arena.spawns.player, this.loadout);
+    resetFighter(this.bot, this.arena.spawns.bot, normalizeWeaponId(this.practice.profile.preferredWeapon));
+    this.bot.isRemote = false;
+    this.botBrain.setProfile(this.practice.profile);
+    this.botBrain.reset();
+    this.telemetry.reset();
+
+    this._resetLocalInputForSpawn(this.arena.spawns.player);
+    this.phase = 'countdown';
+    this.countdownTimer = 1.6;
+    this.hud.hideOverlays();
+    this._requestLock();
+  }
+
+  _finishPracticeRound(playerWon) {
+    this.phase = 'round_over';
+    this.hasActiveRound = false;
+    this.sfx.playRoundEnd(playerWon);
+    if (document.pointerLockElement === this.canvas) {
+      document.exitPointerLock?.();
+    }
+    if (playerWon) this.practice.winsYou += 1;
+    else this.practice.winsBot += 1;
+    this.practice.round += 1;
+
+    const metrics = this.telemetry.summarize();
+    const tier = this.practice.profile?.tierLabel || getPracticeTierLabel(this.practice.skillPct);
+    recordCareerRound(this.career, metrics, playerWon, 'practice', `PRACTICE ${tier}`);
+    this._syncPracticeUI();
+    this.hud.showPracticeRoundSummary(this.practice, playerWon, metrics, this.practice.profile);
   }
 
   _startChallenger1v1(botId) {
@@ -1326,7 +1418,8 @@ class Echo1v1Game {
 
       if (this.phase === 'round_over' && !lbOpen && !profOpen && (code === 'Space' || code === 'Enter')) {
         e.preventDefault();
-        if (this.mode === 'challenger') this._beginChallengerRound();
+        if (this.mode === 'practice') this._beginPracticeRound();
+        else if (this.mode === 'challenger') this._beginChallengerRound();
         else if (this.mode === 'bot_duel' && !this.botDuel.isOnline) this._beginSoloBotDuelRound();
         else if (this.mode === 'pvp' || this.mode === 'coop' || this.mode === 'bot_duel') this._readyUpOnline();
         else this.startNewRound();
@@ -1414,10 +1507,29 @@ class Echo1v1Game {
 
     this.hud.el.btnNextRound.addEventListener('click', () => {
       this.sfx.unlock();
-      if (this.mode === 'challenger') this._beginChallengerRound();
+      if (this.mode === 'practice') this._beginPracticeRound();
+      else if (this.mode === 'challenger') this._beginChallengerRound();
       else if (this.mode === 'bot_duel' && !this.botDuel.isOnline) this._beginSoloBotDuelRound();
       else if (this.mode === 'pvp' || this.mode === 'coop' || this.mode === 'bot_duel') this._readyUpOnline();
       else this.startNewRound();
+    });
+
+    // Practice Bot skill slider, weapon selector & launch button
+    const onPracticeSkillInput = (e) => {
+      this.practice.skillPct = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
+      this._syncPracticeUI();
+      try { localStorage.setItem('echo_1v1_practice_skill', String(this.practice.skillPct)); } catch {}
+    };
+    this.hud.el.practiceSkillSlider?.addEventListener('input', onPracticeSkillInput);
+    this.hud.el.roPracticeSkillSlider?.addEventListener('input', onPracticeSkillInput);
+    this.hud.el.practiceWeaponSelect?.addEventListener('change', (e) => {
+      const val = e.target.value;
+      this.practice.weaponId = (val === 'random' || WEAPONS[val]) ? val : 'random';
+      this._syncPracticeUI();
+      try { localStorage.setItem('echo_1v1_practice_weapon', this.practice.weaponId); } catch {}
+    });
+    this.hud.el.btnPlayPractice?.addEventListener('click', () => {
+      this._startPractice1v1();
     });
 
     this.hud.el.btnOpenMenu.addEventListener('click', () => {
@@ -2195,10 +2307,12 @@ class Echo1v1Game {
     this.telemetry.recordTick(this.player, this.bot, humanInput, dt, this.arena);
 
     if (!this.bot.alive) {
-      if (this.mode === 'challenger') this._finishChallengerRound(true);
+      if (this.mode === 'practice') this._finishPracticeRound(true);
+      else if (this.mode === 'challenger') this._finishChallengerRound(true);
       else this._finishBotRound(true);
     } else if (!this.player.alive) {
-      if (this.mode === 'challenger') this._finishChallengerRound(false);
+      if (this.mode === 'practice') this._finishPracticeRound(false);
+      else if (this.mode === 'challenger') this._finishChallengerRound(false);
       else this._finishBotRound(false);
     }
   }
@@ -2246,7 +2360,8 @@ class Echo1v1Game {
         return;
       }
       if (this.phase === 'round_over') {
-        if (this.mode === 'challenger') this._beginChallengerRound();
+        if (this.mode === 'practice') this._beginPracticeRound();
+        else if (this.mode === 'challenger') this._beginChallengerRound();
         else if (this.mode === 'bot_duel' && !this.botDuel.isOnline) this._beginSoloBotDuelRound();
         else if (this.mode === 'pvp' || this.mode === 'coop' || this.mode === 'bot_duel') this._readyUpOnline();
         else this.startNewRound();
@@ -2384,33 +2499,44 @@ class Echo1v1Game {
           roomCode: this.botDuel.isOnline ? this.pvp.roomCode : '',
           statusText: `${this.botDuel.nameA} vs ${this.botDuel.nameB}`,
         }
-      : (this.mode === 'challenger'
+      : (this.mode === 'practice'
           ? {
               active: true,
-              onlineMode: 'challenger',
-              friendName: this.challenger.name,
-              rank: this.challenger.rank,
-              myWins: this.challenger.winsYou,
-              friendWins: this.challenger.winsBot,
-              round: this.challenger.round,
-              statusText: `CHALLENGE #${this.challenger.rank}`,
+              onlineMode: 'practice',
+              friendName: `PRACTICE-${this.practice.profile?.tierLabel || getPracticeTierLabel(this.practice.skillPct)}`,
+              skillPct: this.practice.profile?.skillPct ?? this.practice.skillPct,
+              tierLabel: this.practice.profile?.tierLabel || getPracticeTierLabel(this.practice.skillPct),
+              myWins: this.practice.winsYou,
+              friendWins: this.practice.winsBot,
+              round: this.practice.round,
             }
-          : ((this.mode === 'pvp' || this.mode === 'coop') && this.pvp.connected
+          : (this.mode === 'challenger'
               ? {
                   active: true,
-                  onlineMode: this.pvp.onlineMode,
-                  myName: this.pvp.myName || 'YOU',
-                  friendName: this.pvp.friendName || 'FRIEND',
-                  botNames: isCoop ? this._getOnlineBotNames() : null,
-                  myWins: this.pvp.myWins,
-                  friendWins: this.pvp.friendWins,
-                  round: this.pvp.round,
-                  roomCode: this.pvp.roomCode,
-                  statusText: this.pvp.pingMs !== null
-                    ? `${isCoop ? 'CO-OP' : 'P2P'} · ${this.pvp.pingMs}ms`
-                    : `${isCoop ? 'CO-OP' : 'P2P'} ACTIVE`,
+                  onlineMode: 'challenger',
+                  friendName: this.challenger.name,
+                  rank: this.challenger.rank,
+                  myWins: this.challenger.winsYou,
+                  friendWins: this.challenger.winsBot,
+                  round: this.challenger.round,
+                  statusText: `CHALLENGE #${this.challenger.rank}`,
                 }
-              : null));
+              : ((this.mode === 'pvp' || this.mode === 'coop') && this.pvp.connected
+                  ? {
+                      active: true,
+                      onlineMode: this.pvp.onlineMode,
+                      myName: this.pvp.myName || 'YOU',
+                      friendName: this.pvp.friendName || 'FRIEND',
+                      botNames: isCoop ? this._getOnlineBotNames() : null,
+                      myWins: this.pvp.myWins,
+                      friendWins: this.pvp.friendWins,
+                      round: this.pvp.round,
+                      roomCode: this.pvp.roomCode,
+                      statusText: this.pvp.pingMs !== null
+                        ? `${isCoop ? 'CO-OP' : 'P2P'} · ${this.pvp.pingMs}ms`
+                        : `${isCoop ? 'CO-OP' : 'P2P'} ACTIVE`,
+                    }
+                  : null)));
 
     this.hud.update(
       this.player,
@@ -2438,9 +2564,11 @@ class Echo1v1Game {
         ? this._getOnlineBotNames()
         : [this.mode === 'pvp'
             ? (this.pvp.friendName || 'FRIEND').toUpperCase()
-            : (this.mode === 'challenger'
-                ? this.challenger.name
-                : (this.profile.botName || 'ECHO BOT').toUpperCase())];
+            : (this.mode === 'practice'
+                ? `PRACTICE · ${this.practice.profile?.tierLabel || getPracticeTierLabel(this.practice.skillPct)} (${this.practice.profile?.skillPct ?? this.practice.skillPct}%)`
+                : (this.mode === 'challenger'
+                    ? this.challenger.name
+                    : (this.profile.botName || 'ECHO BOT').toUpperCase()))];
 
       const buildOverhead = (fighter, label, isFriendly) => {
         if (!fighter || !fighter.alive) return null;

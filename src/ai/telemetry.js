@@ -715,6 +715,7 @@ export function createEmptyCareerProfile() {
     totalShieldCracks: 0,
     modeStats: {
       bot: { w: 0, l: 0 },
+      practice: { w: 0, l: 0 },
       challenger: { w: 0, l: 0 },
       pvp: { w: 0, l: 0 },
       coop: { w: 0, l: 0 },
@@ -738,6 +739,7 @@ export function loadCareerProfile() {
       ...parsed,
       modeStats: {
         bot: { w: 0, l: 0, ...(parsed.modeStats?.bot || {}) },
+        practice: { w: 0, l: 0, ...(parsed.modeStats?.practice || {}) },
         challenger: { w: 0, l: 0, ...(parsed.modeStats?.challenger || {}) },
         pvp: { w: 0, l: 0, ...(parsed.modeStats?.pvp || {}) },
         coop: { w: 0, l: 0, ...(parsed.modeStats?.coop || {}) },
@@ -1222,7 +1224,7 @@ export function buildCareerCoachReport(career) {
     });
   }
 
-  const modeLabels = { bot: 'Bot Training', challenger: 'Ladder 1v1', pvp: 'Friend 1v1', coop: '2v2 Co-op' };
+  const modeLabels = { bot: 'Bot Training', practice: 'Practice 1v1', challenger: 'Ladder 1v1', pvp: 'Friend 1v1', coop: '2v2 Co-op' };
   const modeSummary = Object.entries(c.modeStats || {})
     .map(([k, st]) => ({
       label: modeLabels[k] || k,
