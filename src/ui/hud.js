@@ -748,7 +748,7 @@ export class HUDController {
     if (this.el.btnPlayRange) {
       this.el.btnPlayRange.textContent = (isPaused && rosterInfo?.inRange)
         ? 'Exit Range → Train Bot'
-        : '🎯 Firing Range';
+        : '🌴 Firing Range';
     }
 
     const clips = (profile.strafeClips || []).length;

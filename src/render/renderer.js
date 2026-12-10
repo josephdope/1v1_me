@@ -30,7 +30,7 @@ export class ArenaRenderer {
     this.scene.background = new THREE.Color(0x0f1624);
     this.scene.fog = new THREE.Fog(0x0f1624, 34, 76);
 
-    this.camera = new THREE.PerspectiveCamera(this.baseFov, window.innerWidth / window.innerHeight, 0.08, 220);
+    this.camera = new THREE.PerspectiveCamera(this.baseFov, window.innerWidth / window.innerHeight, 0.08, 360);
     this.camera.rotation.order = 'YXZ';
     this.scene.add(this.camera);
 
@@ -88,6 +88,7 @@ export class ArenaRenderer {
 
   _setupLighting() {
     const hemi = new THREE.HemisphereLight(0xbbe0ff, 0x263244, 0.98);
+    this.hemiLight = hemi;
     this.scene.add(hemi);
 
     const sun = new THREE.DirectionalLight(0xfff4e0, 1.3);
@@ -107,7 +108,71 @@ export class ArenaRenderer {
 
     const rim = new THREE.DirectionalLight(0x46b3ff, 0.42);
     rim.position.set(-18, 12, -16);
+    this.rimLight = rim;
     this.scene.add(rim);
+  }
+
+  _makeSandTexture(repeatX = 16, repeatY = 16) {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#ebd3a2';
+    ctx.fillRect(0, 0, 256, 256);
+
+    // Gentle wind-swept beach sand ripples
+    for (let y = 0; y < 256; y += 16) {
+      ctx.strokeStyle = y % 32 === 0 ? 'rgba(205, 168, 108, 0.28)' : 'rgba(255, 246, 220, 0.28)';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      for (let x = 0; x <= 256; x += 32) {
+        const wy = y + Math.sin((x / 256) * Math.PI * 2) * 3.5;
+        if (x === 0) ctx.moveTo(x, wy);
+        else ctx.lineTo(x, wy);
+      }
+      ctx.stroke();
+    }
+
+    // Fine warm sand grain & tiny shell flecks
+    for (let i = 0; i < 420; i++) {
+      const rx = (i * 73) % 256;
+      const ry = (i * 151) % 256;
+      ctx.fillStyle = i % 7 === 0
+        ? 'rgba(255, 250, 238, 0.42)'
+        : (i % 3 === 0 ? 'rgba(188, 149, 88, 0.22)' : 'rgba(224, 190, 128, 0.25)');
+      ctx.fillRect(rx, ry, i % 11 === 0 ? 3 : 2, 2);
+    }
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+    tex.anisotropy = 4;
+    return tex;
+  }
+
+  _makeWoodDeckTexture(repeatX = 4, repeatY = 4) {
+    const c = document.createElement('canvas');
+    c.width = 256;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    ctx.fillStyle = '#b9834e';
+    ctx.fillRect(0, 0, 256, 256);
+    const tones = ['#c48e57', '#b27c47', '#ca965f', '#a97340'];
+    for (let i = 0; i < 8; i++) {
+      ctx.fillStyle = tones[i % tones.length];
+      ctx.fillRect(0, i * 32, 256, 30);
+      ctx.fillStyle = '#734b26';
+      ctx.fillRect(0, i * 32 + 30, 256, 2);
+      ctx.fillStyle = 'rgba(255,235,205,0.12)';
+      ctx.fillRect(0, i * 32 + 3, 256, 4);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.wrapS = THREE.RepeatWrapping;
+    tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(repeatX, repeatY);
+    tex.anisotropy = 4;
+    return tex;
   }
 
   _makeGridTexture(baseHex, lineHex, accentHex = null, repeatX = 1, repeatY = repeatX) {
@@ -169,21 +234,35 @@ export class ArenaRenderer {
       this.arenaGroup.remove(this.arenaGroup.children[0]);
     }
 
+    this._tropicalAnim = null;
     const theme = arena.theme;
+    const isTropical = Boolean(theme?.tropical);
     if (theme) {
       this.scene.background.setHex(theme.sky);
       this.scene.fog.color.setHex(theme.fog);
       const isLongRange = arena.halfD > 20;
-      this.scene.fog.near = isLongRange ? 98 : 34;
-      this.scene.fog.far = isLongRange ? 195 : 76;
+      this.scene.fog.near = isTropical ? 120 : (isLongRange ? 98 : 34);
+      this.scene.fog.far = isTropical ? 290 : (isLongRange ? 195 : 76);
+    }
+    if (this.hemiLight) {
+      this.hemiLight.color.setHex(isTropical ? 0xdff6ff : 0xbbe0ff);
+      this.hemiLight.groundColor.setHex(isTropical ? 0xe8c98e : 0x263244);
+      this.hemiLight.intensity = isTropical ? 1.08 : 0.98;
+    }
+    if (this.rimLight) {
+      this.rimLight.color.setHex(isTropical ? 0x2dd4bf : 0x46b3ff);
+      this.rimLight.intensity = isTropical ? 0.36 : 0.42;
     }
     if (this.sunLight) {
       const isLongRange = arena.halfD > 20;
+      this.sunLight.color.setHex(isTropical ? 0xfff6d9 : 0xfff4e0);
+      this.sunLight.intensity = isTropical ? 1.52 : 1.3;
+      this.sunLight.position.set(isTropical ? 28 : 16, isTropical ? 40 : 28, isTropical ? -24 : 14);
       this.sunLight.shadow.camera.left = isLongRange ? -56 : -22;
       this.sunLight.shadow.camera.right = isLongRange ? 56 : 22;
       this.sunLight.shadow.camera.top = isLongRange ? 56 : 22;
       this.sunLight.shadow.camera.bottom = isLongRange ? -56 : -22;
-      this.sunLight.shadow.camera.far = isLongRange ? 135 : 72;
+      this.sunLight.shadow.camera.far = isLongRange ? 145 : 72;
       this.sunLight.shadow.camera.updateProjectionMatrix();
     }
     this._buildArenaMeshes(arena);
@@ -201,57 +280,80 @@ export class ArenaRenderer {
       ramp: ['#2b3648', '#4b5f7d', '#fbbf24'],
     };
 
+    const isTropical = Boolean(th.tropical);
+
     // Lightweight MeshLambertMaterial for fast static arena shading
-    const floorTex = this._makeGridTexture(
-      th.floorBase,
-      th.floorLine,
-      null,
-      Math.max(12, Math.round(arena.halfW)),
-      Math.max(12, Math.round(arena.halfD))
-    );
+    const floorTex = isTropical
+      ? this._makeSandTexture(Math.round(arena.halfW * 0.45), Math.round(arena.halfD * 0.45))
+      : this._makeGridTexture(
+          th.floorBase,
+          th.floorLine,
+          null,
+          Math.max(12, Math.round(arena.halfW)),
+          Math.max(12, Math.round(arena.halfD))
+        );
     const floorMat = new THREE.MeshLambertMaterial({ map: floorTex });
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(arena.halfW * 2, arena.halfD * 2), floorMat);
+    const floor = new THREE.Mesh(
+      new THREE.PlaneGeometry(arena.halfW * 2 + (isTropical ? 10 : 0), arena.halfD * 2 + (isTropical ? 10 : 0)),
+      floorMat
+    );
     floor.rotation.x = -Math.PI / 2;
     floor.receiveShadow = true;
     this.arenaGroup.add(floor);
 
-    // Center duel line stripe (or 360° compass crosshair lines in Aim Lab)
-    const lineMat = new THREE.MeshBasicMaterial({ color: th.wallAccent, transparent: true, opacity: 0.36 });
-    const midLineEW = new THREE.Mesh(new THREE.PlaneGeometry(arena.halfW * 2, 0.14), lineMat);
-    midLineEW.rotation.x = -Math.PI / 2;
-    midLineEW.position.y = 0.01;
-    this.arenaGroup.add(midLineEW);
-    if (arena.id === 'aim_lab') {
-      const midLineNS = new THREE.Mesh(new THREE.PlaneGeometry(0.14, arena.halfD * 2), lineMat);
-      midLineNS.rotation.x = -Math.PI / 2;
-      midLineNS.position.y = 0.01;
-      this.arenaGroup.add(midLineNS);
+    // Center duel line stripe (or wooden Tiki Boardwalk Deck on the Tropical Island!)
+    if (isTropical) {
+      const deckTex = this._makeWoodDeckTexture(3, 3);
+      const deckMat = new THREE.MeshLambertMaterial({ map: deckTex });
+      const tikiDeck = new THREE.Mesh(new THREE.PlaneGeometry(12.2, 12.2), deckMat);
+      tikiDeck.rotation.x = -Math.PI / 2;
+      tikiDeck.position.y = 0.015;
+      tikiDeck.receiveShadow = true;
+      this.arenaGroup.add(tikiDeck);
+    } else {
+      const lineMat = new THREE.MeshBasicMaterial({ color: th.wallAccent, transparent: true, opacity: 0.36 });
+      const midLineEW = new THREE.Mesh(new THREE.PlaneGeometry(arena.halfW * 2, 0.14), lineMat);
+      midLineEW.rotation.x = -Math.PI / 2;
+      midLineEW.position.y = 0.01;
+      this.arenaGroup.add(midLineEW);
     }
 
-    // Outer perimeter walls
-    const wallTex = this._makeGridTexture(th.wallBase, th.wallLine, th.wallAccent, 6);
-    const wallMat = new THREE.MeshLambertMaterial({ map: wallTex });
-    const walls = [
-      { w: arena.halfW * 2, h: arena.wallH, d: 0.6, x: 0, y: arena.wallH / 2, z: -arena.halfD - 0.3 },
-      { w: arena.halfW * 2, h: arena.wallH, d: 0.6, x: 0, y: arena.wallH / 2, z: arena.halfD + 0.3 },
-      { w: 0.6, h: arena.wallH, d: arena.halfD * 2, x: -arena.halfW - 0.3, y: arena.wallH / 2, z: 0 },
-      { w: 0.6, h: arena.wallH, d: arena.halfD * 2, x: arena.halfW + 0.3, y: arena.wallH / 2, z: 0 },
-    ];
-    for (const w of walls) {
-      const m = new THREE.Mesh(new THREE.BoxGeometry(w.w, w.h, w.d), wallMat);
-      m.position.set(w.x, w.y, w.z);
-      m.receiveShadow = true;
-      this.arenaGroup.add(m);
+    // Outer perimeter walls (standard arenas) OR open-air Tropical Island Ocean & Paradise scenery!
+    if (isTropical) {
+      this._buildTropicalParadise(arena);
+    } else {
+      const wallTex = this._makeGridTexture(th.wallBase, th.wallLine, th.wallAccent, 6);
+      const wallMat = new THREE.MeshLambertMaterial({ map: wallTex });
+      const walls = [
+        { w: arena.halfW * 2, h: arena.wallH, d: 0.6, x: 0, y: arena.wallH / 2, z: -arena.halfD - 0.3 },
+        { w: arena.halfW * 2, h: arena.wallH, d: 0.6, x: 0, y: arena.wallH / 2, z: arena.halfD + 0.3 },
+        { w: 0.6, h: arena.wallH, d: arena.halfD * 2, x: -arena.halfW - 0.3, y: arena.wallH / 2, z: 0 },
+        { w: 0.6, h: arena.wallH, d: arena.halfD * 2, x: arena.halfW + 0.3, y: arena.wallH / 2, z: 0 },
+      ];
+      for (const w of walls) {
+        const m = new THREE.Mesh(new THREE.BoxGeometry(w.w, w.h, w.d), wallMat);
+        m.position.set(w.x, w.y, w.z);
+        m.receiveShadow = true;
+        this.arenaGroup.add(m);
+      }
     }
 
-    // Style-coded cover materials (Lambert for high FPS)
-    const mats = {
-      pillar: new THREE.MeshLambertMaterial({ map: this._makeGridTexture(...th.pillar, 1) }),
-      cover: new THREE.MeshLambertMaterial({ map: this._makeGridTexture(...th.cover, 1) }),
-      crate: new THREE.MeshLambertMaterial({ map: this._makeGridTexture(...th.crate, 1) }),
-      bounce: new THREE.MeshLambertMaterial({ map: this._makeGridTexture(...th.bounce, 2) }),
-      deck: new THREE.MeshLambertMaterial({ map: this._makeGridTexture(...th.deck, 2) }),
-    };
+    // Style-coded cover materials (warm teak/wood/reef tones in Tropical mode, sci-fi grid in combat arenas)
+    const mats = isTropical
+      ? {
+          pillar: new THREE.MeshLambertMaterial({ map: this._makeWoodDeckTexture(1, 2) }),
+          cover: new THREE.MeshLambertMaterial({ map: this._makeWoodDeckTexture(2, 1) }),
+          crate: new THREE.MeshLambertMaterial({ color: 0xe86f51 }),
+          bounce: new THREE.MeshLambertMaterial({ color: 0x14b8a6 }),
+          deck: new THREE.MeshLambertMaterial({ map: this._makeWoodDeckTexture(2, 2) }),
+        }
+      : {
+          pillar: new THREE.MeshLambertMaterial({ map: this._makeGridTexture(...th.pillar, 1) }),
+          cover: new THREE.MeshLambertMaterial({ map: this._makeGridTexture(...th.cover, 1) }),
+          crate: new THREE.MeshLambertMaterial({ map: this._makeGridTexture(...th.crate, 1) }),
+          bounce: new THREE.MeshLambertMaterial({ map: this._makeGridTexture(...th.bounce, 2) }),
+          deck: new THREE.MeshLambertMaterial({ map: this._makeGridTexture(...th.deck, 2) }),
+        };
 
     for (const b of arena.boxes) {
       const w = b.maxX - b.minX;
@@ -301,6 +403,275 @@ export class ArenaRenderer {
       mesh.castShadow = true;
       mesh.receiveShadow = true;
       this.arenaGroup.add(mesh);
+    }
+  }
+
+  _buildTropicalParadise(arena) {
+    const hw = arena.halfW;
+    const hd = arena.halfD;
+    const palms = [];
+    const clouds = [];
+
+    // 1. Endless Deep Caribbean Ocean & Bright Turquoise Lagoon Shallows
+    const deepOceanMat = new THREE.MeshLambertMaterial({ color: 0x0284c7 });
+    const deepOcean = new THREE.Mesh(new THREE.PlaneGeometry(660, 660), deepOceanMat);
+    deepOcean.rotation.x = -Math.PI / 2;
+    deepOcean.position.y = -0.36;
+    this.arenaGroup.add(deepOcean);
+
+    const lagoonMat = new THREE.MeshLambertMaterial({ color: 0x22d3ee });
+    const lagoon = new THREE.Mesh(new THREE.PlaneGeometry(hw * 2 + 54, hd * 2 + 54), lagoonMat);
+    lagoon.rotation.x = -Math.PI / 2;
+    lagoon.position.y = -0.14;
+    this.arenaGroup.add(lagoon);
+
+    // Gentle animated white surf-foam ring lapping around the sandy beach edge
+    const foamGroup = new THREE.Group();
+    const foamMat = new THREE.MeshBasicMaterial({ color: 0xe6fbff, transparent: true, opacity: 0.72 });
+    const shore = hw + 5.6;
+    const foamLen = shore * 2 + 2.6;
+    const foamStrips = [
+      { w: foamLen, d: 2.6, x: 0, z: -shore },
+      { w: foamLen, d: 2.6, x: 0, z: shore },
+      { w: 2.6, d: foamLen, x: -shore, z: 0 },
+      { w: 2.6, d: foamLen, x: shore, z: 0 },
+    ];
+    for (const s of foamStrips) {
+      const m = new THREE.Mesh(new THREE.PlaneGeometry(s.w, s.d), foamMat);
+      m.rotation.x = -Math.PI / 2;
+      m.position.set(s.x, -0.05, s.z);
+      foamGroup.add(m);
+    }
+    this.arenaGroup.add(foamGroup);
+
+    // 2. Thatched Tiki Cabana Roofs crowning the 4 outer corner watchtowers
+    const thatchMat = new THREE.MeshLambertMaterial({ color: 0xd9a441 });
+    const thatchTrimMat = new THREE.MeshLambertMaterial({ color: 0x8b5a2b });
+    const roofGeom = new THREE.ConeGeometry(3.5, 2.35, 4);
+    const trimGeom = new THREE.BoxGeometry(3.4, 0.25, 3.4);
+    const corners = [
+      [-50, -50], [50, -50], [-50, 50], [50, 50],
+    ];
+    for (const [cx, cz] of corners) {
+      const roof = new THREE.Mesh(roofGeom, thatchMat);
+      roof.position.set(cx, 7.65, cz);
+      roof.rotation.y = Math.PI / 4;
+      roof.castShadow = true;
+      this.arenaGroup.add(roof);
+      const trim = new THREE.Mesh(trimGeom, thatchTrimMat);
+      trim.position.set(cx, 6.55, cz);
+      this.arenaGroup.add(trim);
+    }
+
+    // 3. 16 Swaying Palm Trees framing the entire 360° beach shoreline (strictly outside all bot paths!)
+    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x8c5c32 });
+    const frondMat = new THREE.MeshLambertMaterial({ color: 0x22a34a });
+    const frondDarkMat = new THREE.MeshLambertMaterial({ color: 0x16803c });
+    const cocoMat = new THREE.MeshLambertMaterial({ color: 0x5c3618 });
+    const segGeom = new THREE.CylinderGeometry(0.24, 0.34, 2.1, 6);
+    const frondGeom = new THREE.BoxGeometry(0.68, 0.12, 3.6);
+    const cocoGeom = new THREE.SphereGeometry(0.22, 6, 5);
+
+    const palmCoords = [
+      [-34, -54], [-14, -55], [14, -55], [34, -54],
+      [-34,  54], [-14,  55], [14,  55], [34,  54],
+      [-54, -34], [-55, -14], [-55, 14], [-54,  34],
+      [ 54, -34], [ 55, -14], [ 55, 14], [ 54,  34],
+    ];
+    for (let i = 0; i < palmCoords.length; i++) {
+      const [px, pz] = palmCoords[i];
+      const tree = new THREE.Group();
+      tree.position.set(px, 0, pz);
+      const scale = 0.88 + ((i * 37) % 10) * 0.038;
+      tree.scale.setScalar(scale);
+
+      // Lean slightly inward toward the sun/beach for natural tropical silhouette
+      const leanAngle = Math.atan2(-px, -pz) + ((i % 3) - 1) * 0.45;
+      tree.rotation.y = leanAngle;
+
+      let cy = 0.95;
+      let cz = 0;
+      for (let s = 0; s < 4; s++) {
+        const seg = new THREE.Mesh(segGeom, trunkMat);
+        const tilt = 0.06 + s * 0.055;
+        seg.position.set(0, cy, cz);
+        seg.rotation.x = tilt;
+        seg.scale.set(1 - s * 0.14, 1, 1 - s * 0.14);
+        seg.castShadow = true;
+        tree.add(seg);
+        cy += 1.9;
+        cz += Math.sin(tilt) * 1.65;
+      }
+
+      const crown = new THREE.Group();
+      crown.position.set(0, cy - 0.35, cz + 0.15);
+      for (let f = 0; f < 7; f++) {
+        const a = (f / 7) * Math.PI * 2;
+        const holder = new THREE.Group();
+        holder.rotation.y = a;
+        const frond = new THREE.Mesh(frondGeom, f % 2 === 0 ? frondMat : frondDarkMat);
+        frond.position.set(0, -0.18, 1.75);
+        frond.rotation.x = 0.38 + (f % 2) * 0.12;
+        holder.add(frond);
+        crown.add(holder);
+      }
+      for (let c = 0; c < 3; c++) {
+        const ca = (c / 3) * Math.PI * 2;
+        const coco = new THREE.Mesh(cocoGeom, cocoMat);
+        coco.position.set(Math.cos(ca) * 0.32, -0.34, Math.sin(ca) * 0.32);
+        crown.add(coco);
+      }
+      tree.add(crown);
+      this.arenaGroup.add(tree);
+      palms.push({ crown, phase: i * 0.73 });
+    }
+
+    // 4. 8 Colorful Beach Umbrellas & Lounge Chairs along the sunny shoreline
+    const poleMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9 });
+    const chairWoodMat = new THREE.MeshLambertMaterial({ color: 0xc9965b });
+    const poleGeom = new THREE.CylinderGeometry(0.06, 0.06, 2.7, 6);
+    const canopyGeom = new THREE.ConeGeometry(2.05, 0.72, 8);
+    const chairGeom = new THREE.BoxGeometry(0.92, 0.24, 2.15);
+    const backGeom = new THREE.BoxGeometry(0.92, 0.16, 0.85);
+    const umbrellaColors = [0xff5a5f, 0x06b6d4, 0xfacc15, 0xec4899, 0xf97316, 0x10b981, 0x38bdf8, 0xf43f5e];
+    const towelColors = [0x38bdf8, 0xfde047, 0xff6b6b, 0x4ade80, 0xf472b6, 0xfbbf24, 0xfb7185, 0x2dd4bf];
+    const umbrellaSpots = [
+      [-24, -52.5], [24, -52.5], [-24, 52.5], [24, 52.5],
+      [-52.5, -24], [-52.5, 24], [52.5, -24], [52.5, 24],
+    ];
+    for (let i = 0; i < umbrellaSpots.length; i++) {
+      const [ux, uz] = umbrellaSpots[i];
+      const spot = new THREE.Group();
+      spot.position.set(ux, 0, uz);
+      spot.rotation.y = Math.atan2(-ux, -uz);
+
+      const uGroup = new THREE.Group();
+      uGroup.rotation.z = 0.14;
+      const pole = new THREE.Mesh(poleGeom, poleMat);
+      pole.position.y = 1.35;
+      const canopy = new THREE.Mesh(canopyGeom, new THREE.MeshLambertMaterial({ color: umbrellaColors[i % umbrellaColors.length] }));
+      canopy.position.y = 2.75;
+      canopy.castShadow = true;
+      uGroup.add(pole, canopy);
+      spot.add(uGroup);
+
+      // Matching lounge chair & beach towel beside umbrella
+      const chair = new THREE.Mesh(chairGeom, chairWoodMat);
+      chair.position.set(1.25, 0.3, 0.2);
+      const back = new THREE.Mesh(backGeom, chairWoodMat);
+      back.position.set(1.25, 0.62, -0.78);
+      back.rotation.x = 0.68;
+      const towel = new THREE.Mesh(
+        new THREE.BoxGeometry(0.84, 0.05, 1.55),
+        new THREE.MeshLambertMaterial({ color: towelColors[i % towelColors.length] })
+      );
+      towel.position.set(1.25, 0.44, 0.25);
+      spot.add(chair, back, towel);
+      this.arenaGroup.add(spot);
+    }
+
+    // 5. 4 Vibrant Surfboards planted upright in the beach sand near the outer corners
+    const boardGeom = new THREE.BoxGeometry(0.68, 2.85, 0.11);
+    const boardSpots = [
+      { x: -45.5, z: -51.5, color: 0x06b6d4, ry: 0.45 },
+      { x:  45.5, z: -51.5, color: 0xf43f5e, ry: -0.45 },
+      { x: -45.5, z:  51.5, color: 0xfacc15, ry: 2.7 },
+      { x:  45.5, z:  51.5, color: 0x22c55e, ry: -2.7 },
+    ];
+    for (const bs of boardSpots) {
+      const board = new THREE.Mesh(boardGeom, new THREE.MeshLambertMaterial({ color: bs.color }));
+      board.position.set(bs.x, 1.32, bs.z);
+      board.rotation.y = bs.ry;
+      board.rotation.z = 0.12;
+      board.castShadow = true;
+      this.arenaGroup.add(board);
+    }
+
+    // 6. Radiant Tropical Sun + Glowing Halo high in the NE sky
+    const sunOrb = new THREE.Mesh(
+      new THREE.SphereGeometry(14, 16, 12),
+      new THREE.MeshBasicMaterial({ color: 0xfff7b8, fog: false })
+    );
+    sunOrb.position.set(125, 86, -125);
+    this.arenaGroup.add(sunOrb);
+
+    const sunHalo = new THREE.Mesh(
+      new THREE.SphereGeometry(22, 14, 10),
+      new THREE.MeshBasicMaterial({ color: 0xffe484, transparent: true, opacity: 0.28, fog: false })
+    );
+    sunHalo.position.copy(sunOrb.position);
+    this.arenaGroup.add(sunHalo);
+
+    // 7. Fluffy White Vacation Clouds drifting across the blue sky
+    const cloudMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.92, fog: false });
+    const puffGeom = new THREE.SphereGeometry(5.5, 8, 6);
+    const cloudSpecs = [
+      { x: -95, y: 58, z: -110, s: 1.3 },
+      { x:  25, y: 64, z: -135, s: 1.5 },
+      { x: 110, y: 55, z:  -35, s: 1.2 },
+      { x:  90, y: 62, z:   95, s: 1.4 },
+      { x: -20, y: 66, z:  130, s: 1.35 },
+      { x: -115, y: 56, z:  75, s: 1.25 },
+      { x: -125, y: 60, z: -25, s: 1.15 },
+      { x:  15, y: 72, z:   15, s: 1.1 },
+    ];
+    for (let i = 0; i < cloudSpecs.length; i++) {
+      const cs = cloudSpecs[i];
+      const cg = new THREE.Group();
+      cg.position.set(cs.x, cs.y, cs.z);
+      cg.scale.set(cs.s * 1.5, cs.s * 0.65, cs.s);
+      const p1 = new THREE.Mesh(puffGeom, cloudMat);
+      const p2 = new THREE.Mesh(puffGeom, cloudMat);
+      p2.position.set(-4.5, -0.8, 0.8);
+      p2.scale.setScalar(0.78);
+      const p3 = new THREE.Mesh(puffGeom, cloudMat);
+      p3.position.set(4.8, -0.6, -0.6);
+      p3.scale.setScalar(0.82);
+      cg.add(p1, p2, p3);
+      this.arenaGroup.add(cg);
+      clouds.push({ group: cg, baseX: cs.x, speed: 0.85 + (i % 3) * 0.35, phase: i * 1.4 });
+    }
+
+    // 8. 4 Lush Distant Volcanic Islands rising from the Caribbean horizon
+    const peakMat = new THREE.MeshLambertMaterial({ color: 0x2f855a });
+    const rimSandMat = new THREE.MeshLambertMaterial({ color: 0xe6cb94 });
+    const distantIslands = [
+      { x: -155, z: -145, r: 42, h: 36 },
+      { x:  165, z: -120, r: 36, h: 28 },
+      { x:  150, z:  160, r: 46, h: 40 },
+      { x: -165, z:  135, r: 38, h: 32 },
+    ];
+    for (const isl of distantIslands) {
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(isl.r * 0.72, isl.r, 2.2, 10), rimSandMat);
+      base.position.set(isl.x, 0.5, isl.z);
+      const peak = new THREE.Mesh(new THREE.ConeGeometry(isl.r * 0.66, isl.h, 8), peakMat);
+      peak.position.set(isl.x, isl.h * 0.5 + 1.0, isl.z);
+      this.arenaGroup.add(base, peak);
+    }
+
+    this._tropicalAnim = { palms, foam: foamGroup, clouds, time: 0 };
+  }
+
+  _stepTropicalAnim(dt) {
+    const anim = this._tropicalAnim;
+    if (!anim) return;
+    anim.time += dt;
+    const t = anim.time;
+    // Gentle tropical ocean breeze swaying palm crowns
+    for (let i = 0; i < anim.palms.length; i++) {
+      const p = anim.palms[i];
+      p.crown.rotation.z = Math.sin(t * 1.35 + p.phase) * 0.055;
+      p.crown.rotation.x = Math.cos(t * 1.05 + p.phase) * 0.04;
+    }
+    // Gentle rolling sea-foam surf
+    if (anim.foam) {
+      const wave = 1 + Math.sin(t * 1.5) * 0.012;
+      anim.foam.scale.set(wave, 1, wave);
+    }
+    // Slow lazy cloud drift across the sky
+    for (let i = 0; i < anim.clouds.length; i++) {
+      const c = anim.clouds[i];
+      c.group.position.x = c.baseX + Math.sin(t * 0.045 * c.speed + c.phase) * 18;
     }
   }
 
@@ -799,6 +1170,7 @@ export class ArenaRenderer {
       }
     }
 
+    this._stepTropicalAnim(dt);
     this.renderer.render(this.scene, this.camera);
   }
 
@@ -906,6 +1278,7 @@ export class ArenaRenderer {
       }
     }
 
+    this._stepTropicalAnim(dt);
     this.renderer.render(this.scene, this.camera);
   }
 }
