@@ -212,11 +212,58 @@ const MAP_DEFS = {
       { x: -10.0, z: 3.4 }, { x: 10.0, z: 3.4 },
     ],
   },
+
+  aim_lab: {
+    id: 'aim_lab',
+    name: 'FIRING RANGE LAB',
+    halfW: 18,
+    halfD: 24,
+    wallH: 7.5,
+    playerBounds: { minX: -8.1, maxX: 8.1, minZ: 18.65, maxZ: 23.2 },
+    theme: {
+      sky: 0x0d1522,
+      fog: 0x0d1522,
+      floorBase: '#1b2332', floorLine: '#2c3a52',
+      wallBase: '#151e2d', wallLine: '#27364f', wallAccent: '#38bdf8',
+      pillar: ['#263247', '#3f5373', '#38bdf8'],
+      cover: ['#2a3548', '#475975', '#fbbf24'],
+      crate: ['#333f52', '#52637d', '#ff5a36'],
+      bounce: ['#1e334a', '#38bdf8', '#38bdf8'],
+      deck: ['#222c3d', '#3a4b68', '#fbbf24'],
+      ramp: ['#293446', '#465a78', '#fbbf24'],
+    },
+    boxes: [
+      // Waist-low firing counter across the entire bay (0.84m tall = crystal-clear sightline standing & crouched!)
+      { id: 'range_counter', minX: -18.0, maxX: 18.0, minY: 0, maxY: 0.84, minZ: 17.55, maxZ: 18.2, style: 'cover' },
+      // Shooting bay left & right framing walls
+      { id: 'bay_wall_l', minX: -9.6, maxX: -8.75, minY: 0, maxY: 2.8, minZ: 17.6, maxZ: 24.0, style: 'pillar' },
+      { id: 'bay_wall_r', minX: 8.75, maxX: 9.6, minY: 0, maxY: 2.8, minZ: 17.6, maxZ: 24.0, style: 'pillar' },
+      // 10m Close Range distance markers (left/right pylons + low floor strip)
+      { id: 'mark_10_l', minX: -16.8, maxX: -15.4, minY: 0, maxY: 2.6, minZ: 9.4, maxZ: 10.6, style: 'bounce' },
+      { id: 'mark_10_r', minX: 15.4, maxX: 16.8, minY: 0, maxY: 2.6, minZ: 9.4, maxZ: 10.6, style: 'bounce' },
+      { id: 'curb_10', minX: -15.0, maxX: 15.0, minY: 0, maxY: 0.08, minZ: 11.4, maxZ: 11.65, style: 'bounce' },
+      // 20m Mid Range distance markers
+      { id: 'mark_20_l', minX: -16.8, maxX: -15.4, minY: 0, maxY: 3.1, minZ: -0.6, maxZ: 0.6, style: 'cover' },
+      { id: 'mark_20_r', minX: 15.4, maxX: 16.8, minY: 0, maxY: 3.1, minZ: -0.6, maxZ: 0.6, style: 'cover' },
+      { id: 'curb_20', minX: -15.0, maxX: 15.0, minY: 0, maxY: 0.08, minZ: 2.1, maxZ: 2.35, style: 'cover' },
+      // 32m Long Range distance markers
+      { id: 'mark_32_l', minX: -16.8, maxX: -15.4, minY: 0, maxY: 3.6, minZ: -11.6, maxZ: -10.4, style: 'crate' },
+      { id: 'mark_32_r', minX: 15.4, maxX: 16.8, minY: 0, maxY: 3.6, minZ: -11.6, maxZ: -10.4, style: 'crate' },
+      { id: 'curb_32', minX: -15.0, maxX: 15.0, minY: 0, maxY: 0.08, minZ: -9.5, maxZ: -9.25, style: 'crate' },
+      // Far target range backstop berm
+      { id: 'backstop_l', minX: -14.5, maxX: -8.5, minY: 0, maxY: 2.4, minZ: -21.0, maxZ: -19.2, style: 'deck' },
+      { id: 'backstop_r', minX: 8.5, maxX: 14.5, minY: 0, maxY: 2.4, minZ: -21.0, maxZ: -19.2, style: 'deck' },
+    ],
+    ramps: [],
+    coverSpots: [
+      { x: 0, z: 21.0 },
+    ],
+  },
 };
 
 export function createArena(mapId = 'firing_range') {
   const def = MAP_DEFS[mapId] || MAP_DEFS.firing_range;
-  const zSpawn = def.halfD - 3.2;
+  const zSpawn = def.id === 'aim_lab' ? 21.0 : (def.halfD - 3.2);
   return {
     id: def.id,
     name: def.name,
@@ -224,6 +271,7 @@ export function createArena(mapId = 'firing_range') {
     halfW: def.halfW,
     halfD: def.halfD,
     wallH: def.wallH,
+    playerBounds: def.playerBounds || null,
     boxes: def.boxes,
     ramps: def.ramps,
     coverSpots: def.coverSpots,

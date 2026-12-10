@@ -173,6 +173,8 @@ export class ArenaRenderer {
     if (theme) {
       this.scene.background.setHex(theme.sky);
       this.scene.fog.color.setHex(theme.fog);
+      this.scene.fog.near = arena.halfD > 18 ? 44 : 34;
+      this.scene.fog.far = arena.halfD > 18 ? 98 : 76;
     }
     this._buildArenaMeshes(arena);
   }
@@ -363,23 +365,15 @@ export class ArenaRenderer {
   }
 
   _buildCombatantMeshes() {
-    // ENEMY TEAM = Bold Crimson Red & Blaze Orange full armor
-    this.enemyRigs = [
-      this._createCombatantRig({
-        armorColor: 0xc81e3a,
-        legColor: 0x7f1d1d,
-        trimColor: 0xff4d6d,
-        trimEmissive: 0x6b0f1a,
-        visorColor: 0xfacc15,
-      }),
-      this._createCombatantRig({
-        armorColor: 0xd9480f,
-        legColor: 0x7c2d12,
-        trimColor: 0xff8c24,
-        trimEmissive: 0x6b2805,
-        visorColor: 0xfef08a,
-      }),
+    // ENEMY TEAM = Bold Crimson Red & Blaze Orange full armor (5 pooled rigs for 1v1, 2v2 Co-op & Firing Range Lab!)
+    const enemyPalettes = [
+      { armorColor: 0xc81e3a, legColor: 0x7f1d1d, trimColor: 0xff4d6d, trimEmissive: 0x6b0f1a, visorColor: 0xfacc15 },
+      { armorColor: 0xd9480f, legColor: 0x7c2d12, trimColor: 0xff8c24, trimEmissive: 0x6b2805, visorColor: 0xfef08a },
+      { armorColor: 0xb91c1c, legColor: 0x6b1515, trimColor: 0xf87171, trimEmissive: 0x5c1111, visorColor: 0xfde047 },
+      { armorColor: 0xea580c, legColor: 0x7c2d12, trimColor: 0xfb923c, trimEmissive: 0x6b2805, visorColor: 0xfef08a },
+      { armorColor: 0xbe123c, legColor: 0x701a32, trimColor: 0xfb7185, trimEmissive: 0x5e0f24, visorColor: 0xfacc15 },
     ];
+    this.enemyRigs = enemyPalettes.map((pal) => this._createCombatantRig(pal));
     // FRIENDLY TEAM = Bold Cobalt Blue & Electric Cyan full armor
     this.teammateRig = this._createCombatantRig({
       armorColor: 0x1d70d6,

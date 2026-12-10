@@ -14,6 +14,7 @@ export class HUDController {
       oppScoreLabel: document.getElementById('opp-score-label'),
       oppStripLabel: document.getElementById('opp-strip-label'),
       opp2StripLabel: document.getElementById('opp2-strip-label'),
+      bot1Strip: document.getElementById('bot-hp-strip'),
       bot2Strip: document.getElementById('bot2-hp-strip'),
       roundTitle: document.getElementById('round-title'),
       botGenPill: document.getElementById('bot-gen-pill'),
@@ -95,6 +96,7 @@ export class HUDController {
       profCoachingList: document.getElementById('prof-coaching-list'),
       menuDnaSummary: document.getElementById('menu-dna-summary'),
       btnPlay: document.getElementById('btn-play'),
+      btnPlayRange: document.getElementById('btn-play-range'),
       btnNextRound: document.getElementById('btn-next-round'),
       btnOpenMenu: document.getElementById('btn-open-menu'),
       btnResetDna: document.getElementById('btn-reset-dna'),
@@ -188,6 +190,9 @@ export class HUDController {
       this._createOverheadNode(false),
       this._createOverheadNode(false),
       this._createOverheadNode(true),
+      this._createOverheadNode(false),
+      this._createOverheadNode(false),
+      this._createOverheadNode(false),
     ];
 
     // Pooled directional incoming damage arcs (zero allocation per hit, live camera-tracking rotation)
@@ -491,7 +496,18 @@ export class HUDController {
     const bot2 = enemies[1] || null;
 
     // Scoreboard & Mode labels (dirty-checked to avoid unnecessary DOM layout writes)
-    if (pvpInfo && pvpInfo.active && pvpInfo.onlineMode === 'bot_duel') {
+    this._setToggle('bot1Hidden', this.el.bot1Strip, 'hidden', Boolean(pvpInfo && pvpInfo.active && pvpInfo.onlineMode === 'range'));
+    if (pvpInfo && pvpInfo.active && pvpInfo.onlineMode === 'range') {
+      const accText = pvpInfo.shotsFired > 0 ? `${Math.round((pvpInfo.shotsHit / pvpInfo.shotsFired) * 100)}%` : '—';
+      this._setText('youLbl', this.el.youScoreLabel, 'ELIMS');
+      this._setText('scoreYou', this.el.scoreYou, String(pvpInfo.elims || 0));
+      this._setText('scoreBot', this.el.scoreBot, accText);
+      this._setText('oppLbl', this.el.oppScoreLabel, 'ACC');
+      this._setToggle('bot2Hidden', this.el.bot2Strip, 'hidden', true);
+      this._setText('roundTitle', this.el.roundTitle, `FIRING RANGE · ${pvpInfo.damageDealt || 0} DMG`);
+      this._setText('botGen', this.el.botGenPill, `HITS ${pvpInfo.shotsHit || 0}/${pvpInfo.shotsFired || 0} · HS ${pvpInfo.headshots || 0}`);
+      this._setText('botIntent', this.el.botIntentPill, 'PRESS ESC / START TO TUNE SENS, SCOPES & RECOIL');
+    } else if (pvpInfo && pvpInfo.active && pvpInfo.onlineMode === 'bot_duel') {
       const b1Name = (pvpInfo.botNames?.[0] || 'BLUE BOT').toUpperCase();
       const b2Name = (pvpInfo.botNames?.[1] || 'RED BOT').toUpperCase();
       this._setText('youLbl', this.el.youScoreLabel, b1Name);
@@ -704,6 +720,8 @@ export class HUDController {
       } else {
         this.el.btnPlay.textContent = isPaused ? `RESUME 1v1 vs ${opp}` : `READY UP & FIGHT ${opp}`;
       }
+    } else if (isPaused && rosterInfo?.inRange) {
+      this.el.btnPlay.textContent = 'RESUME FIRING RANGE';
     } else if (isPaused && rosterInfo?.practiceLabel) {
       this.el.btnPlay.textContent = `RESUME PRACTICE 1v1 (${rosterInfo.practiceLabel})`;
     } else if (isPaused && rosterInfo?.challengerName) {
@@ -728,6 +746,12 @@ export class HUDController {
       if (this.el.menuSyncStage) this.el.menuSyncStage.textContent = `${stage} · ${syncPct}% SYNCED TO YOU`;
       if (this.el.menuSyncRank) this.el.menuSyncRank.textContent = rosterInfo.rank ? `Leaderboard #${rosterInfo.rank}` : 'Unranked';
       if (this.el.menuSyncFill) this.el.menuSyncFill.style.width = `${Math.max(2, syncPct)}%`;
+    }
+
+    if (this.el.btnPlayRange) {
+      this.el.btnPlayRange.textContent = (isPaused && rosterInfo?.inRange)
+        ? 'Exit Range → Train Bot'
+        : '🎯 Firing Range';
     }
 
     const clips = (profile.strafeClips || []).length;
