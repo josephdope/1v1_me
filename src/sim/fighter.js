@@ -258,6 +258,7 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
   // ADS blend & shotgun precision choke charge
   const wantAds = input.ads && fighter.reloadTimer <= 0 && fighter.healingTimer <= 0 && !fighter.climbing;
   fighter.adsBlend += ((wantAds ? 1 : 0) - fighter.adsBlend) * Math.min(1, dt * 16);
+  fighter.adsActive = wantAds; // Read by the viewmodel for its own time-based ADS blend.
   if (weapon.chokeDuration > 0 && wantAds && fighter.fireCooldown <= 0.12) {
     fighter.chokeCharge = Math.min(1, fighter.chokeCharge + dt / weapon.chokeDuration);
   } else {
