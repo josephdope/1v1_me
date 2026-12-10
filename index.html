@@ -15,14 +15,14 @@
       "./src/ai/profile.js": "./src/ai/profile.js?v=20261209ad",
       "./src/ai/bot.js": "./src/ai/bot.js?v=20261209ad",
       "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209ad",
-      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209ad",
+      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209ae",
       "./src/net/p2p.js": "./src/net/p2p.js?v=20261209ad",
       "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209ad",
       "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209ad",
       "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209ad",
       "./src/render/renderer.js": "./src/render/renderer.js?v=20261209ad",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209ad",
-      "./src/main.js": "./src/main.js?v=20261209ad"
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209ae",
+      "./src/main.js": "./src/main.js?v=20261209ae"
     }
   }
   </script>
@@ -318,6 +318,10 @@
           <label class="slider-row">
             <span>Right Stick Deadzone <strong id="gp-dz-val">5%</strong></span>
             <input id="gp-dz-slider" type="range" min="0" max="25" step="1" value="5" />
+          </label>
+          <label class="slider-row">
+            <span>Aim Assist Strength <strong id="gp-aa-strength-val">75%</strong></span>
+            <input id="gp-aa-strength-slider" type="range" min="0" max="100" step="1" value="75" />
           </label>
           <div class="gp-row">
             <span id="gp-status" class="gp-pill">Controller: Press any button</span>
@@ -654,6 +658,6 @@
   </div>
 
   <script src="./vendor/peerjs.min.js?v=20261209ad"></script>
-  <script type="module" src="./src/main.js?v=20261209ad"></script>
+  <script type="module" src="./src/main.js?v=20261209ae"></script>
 </body>
 </html>

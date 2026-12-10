@@ -22,7 +22,7 @@ export class GamepadManager {
     this.rightDeadzone = 0.05; // 0.00 .. 0.25 (great for Hall-Effect / TMR sticks)
     this.responseCurve = 1.85; // 1.0 = Linear, 1.85 = Apex Classic
     this.aimAssist = true;
-
+    this.aimAssistStrength = 0.75; // 0..1, scales slowdown and rotational pull
     // Previous button states for one-shot press detection
     this._prevButtons = new Array(20).fill(false);
 
@@ -194,7 +194,7 @@ export class GamepadManager {
     let assistYawDelta = 0;
     let assistPitchDelta = 0;
 
-    if (this.aimAssist && opponent && player && player.alive && arena) {
+    if (this.aimAssist && this.aimAssistStrength > 0 && opponent && player && player.alive && arena) {
       const targets = Array.isArray(opponent) ? opponent : [opponent];
       const pEye = getEyePosition(player);
       let bestErrDeg = Infinity;
@@ -213,7 +213,7 @@ export class GamepadManager {
         const dy = oChest.y - pEye.y;
         const dz = oChest.z - pEye.z;
         const horiz = Math.hypot(dx, dz) || 0.01;
-        if (horiz >= 28 || !hasLineOfSight(arena, pEye, oChest)) continue;
+        if (horiz >= 32 || !hasLineOfSight(arena, pEye, oChest)) continue;
 
         const targetYaw = Math.atan2(-dx, -dz);
         const targetPitch = Math.atan2(dy, horiz);
@@ -228,19 +228,25 @@ export class GamepadManager {
       }
 
       if (bestErrDeg < Infinity) {
-        // 1. Aim slowdown cone (5.8 degrees)
+        const strength = this.aimAssistStrength;
+
+        // 1. Aim slowdown cone (5.8 degrees); the 75% default keeps the original slowdown
         if (bestErrDeg < 5.8) {
           const factor = 1 - bestErrDeg / 5.8;
-          slowdownMult = 1 - factor * (0.36 + player.adsBlend * 0.14);
+          const slowScale = Math.min(1.25, strength / 0.75);
+          slowdownMult = 1 - factor * (0.36 + player.adsBlend * 0.14) * slowScale;
         }
 
-        // 2. Subtle rotational assist (Apex PC ~0.35 strength, requires stick engagement)
+        // 2. Rotational assist inside a 12 degree cone, requires stick engagement
+        const assistRadiusDeg = 12;
         const stickEngaged = Math.hypot(state.moveForward, state.moveRight) > 0.15 || state.lookMag > 0.05;
-        if (stickEngaged && bestErrDeg < 4.6) {
-          const cone = 1 - bestErrDeg / 4.6;
-          const pullRate = (3.4 + player.adsBlend * 1.4) * cone * dt;
-          assistYawDelta = bestYawErr * Math.min(0.28, pullRate);
-          assistPitchDelta = bestPitchErr * Math.min(0.22, pullRate * 0.75);
+        if (stickEngaged && bestErrDeg < assistRadiusDeg) {
+          const cone = 1 - bestErrDeg / assistRadiusDeg;
+          const eased = Math.pow(strength, 0.78);
+          const yawPull = 31.7 * eased * cone * dt;
+          const pitchPull = 23.9 * eased * cone * dt;
+          assistYawDelta = bestYawErr * Math.min(0.42, yawPull);
+          assistPitchDelta = bestPitchErr * Math.min(0.34, pitchPull);
         }
       }
     }

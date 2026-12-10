@@ -251,6 +251,8 @@ class Echo1v1Game {
       if (savedLinear !== null) this.gamepad.responseCurve = savedLinear === '1' ? 1.0 : 1.85;
       const savedAA = localStorage.getItem('echo_1v1_gp_aa');
       if (savedAA !== null) this.gamepad.aimAssist = savedAA === '1';
+      const savedAAStrength = parseFloat(localStorage.getItem('echo_1v1_gp_aa_strength'));
+      if (!Number.isNaN(savedAAStrength)) this.gamepad.aimAssistStrength = Math.max(0, Math.min(1, savedAAStrength));
     } catch {}
     if (this.hud.el.gpSensSlider) {
       this.hud.el.gpSensSlider.value = String(this.gamepad.sensitivity);
@@ -270,6 +272,11 @@ class Echo1v1Game {
     }
     if (this.hud.el.gpAimAssist) {
       this.hud.el.gpAimAssist.checked = this.gamepad.aimAssist;
+    }
+    if (this.hud.el.gpAimAssistStrengthSlider) {
+      const aaPct = Math.round(this.gamepad.aimAssistStrength * 100);
+      this.hud.el.gpAimAssistStrengthSlider.value = String(aaPct);
+      this.hud.el.gpAimAssistStrengthVal.textContent = `${aaPct}%`;
     }
 
     this.accum = 0;
@@ -1788,6 +1795,13 @@ class Echo1v1Game {
     this.hud.el.gpAimAssist?.addEventListener('change', (e) => {
       this.gamepad.aimAssist = Boolean(e.target.checked);
       try { localStorage.setItem('echo_1v1_gp_aa', this.gamepad.aimAssist ? '1' : '0'); } catch {}
+    });
+
+    this.hud.el.gpAimAssistStrengthSlider?.addEventListener('input', (e) => {
+      const pct = parseInt(e.target.value, 10);
+      this.gamepad.aimAssistStrength = pct / 100;
+      this.hud.el.gpAimAssistStrengthVal.textContent = `${pct}%`;
+      try { localStorage.setItem('echo_1v1_gp_aa_strength', String(this.gamepad.aimAssistStrength)); } catch {}
     });
 
     this.hud.el.fovSlider.addEventListener('input', (e) => {
