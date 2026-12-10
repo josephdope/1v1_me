@@ -118,7 +118,7 @@ export class AdaptiveBotBrain {
     if (oppCracked) scorePush += p.aggressionOnCrack * 0.95;
     if (myCracked) scorePush -= 0.35;
 
-    let scoreDuel = 0.45 + (Math.abs(horizDist - p.preferredRange) < 5 ? 0.32 : 0) + (los ? 0.25 : -0.35);
+    let scoreDuel = 0.56 + (Math.abs(horizDist - p.preferredRange) < 5.5 ? 0.34 : 0) + (los ? 0.34 : -0.35);
 
     let scoreCover = 0.20 + p.coverUsage * 0.72 + (needReload ? 0.65 : 0);
     if (myCracked) scoreCover += p.retreatOnCracked * 0.6;
@@ -213,8 +213,17 @@ export class AdaptiveBotBrain {
       const sdz = spot.z - bot.pos.z;
       const sDist = Math.hypot(sdx, sdz);
       if (sDist > 1.1) {
-        desiredX = sdx / sDist;
-        desiredZ = sdz / sDist;
+        const toSpotX = sdx / sDist;
+        const toSpotZ = sdz / sDist;
+        if (los) {
+          // Weave laterally while moving to cover under fire instead of running in a straight line
+          this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
+          desiredX = toSpotX * 0.72 + (-toOppZ * this.strafeDir) * 0.68;
+          desiredZ = toSpotZ * 0.72 + (toOppX * this.strafeDir) * 0.68;
+        } else {
+          desiredX = toSpotX;
+          desiredZ = toSpotZ;
+        }
         input.sprint = !los && sDist > 3.2;
       } else {
         // At cover: peek or heal
@@ -223,7 +232,7 @@ export class AdaptiveBotBrain {
           input.crouch = true;
         } else {
           // Micro jiggle peek around cover
-          this.updateProceduralStrafe(bot, opponent, dt, horizDist);
+          this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
           desiredX = rightX * this.strafeDir;
           desiredZ = rightZ * this.strafeDir;
         }
@@ -233,8 +242,8 @@ export class AdaptiveBotBrain {
       const flankSign = this.strafeDir || 1;
       const perpX = -toOppZ * flankSign;
       const perpZ = toOppX * flankSign;
-      desiredX = toOppX * 0.55 + perpX * 0.84;
-      desiredZ = toOppZ * 0.55 + perpZ * 0.84;
+      desiredX = toOppX * 0.48 + perpX * 0.88;
+      desiredZ = toOppZ * 0.48 + perpZ * 0.88;
       input.sprint = true;
       this.slideIntentTimer -= dt;
       const speed = Math.hypot(bot.vel.x, bot.vel.z);
@@ -247,12 +256,13 @@ export class AdaptiveBotBrain {
         this.wantSlideJump = false;
       }
     } else if (this.state === 'PUSH') {
-      // Push forward while weaving with player's strafe cadence
-      this.updateProceduralStrafe(bot, opponent, dt, horizDist);
-      const approach = horizDist > Math.max(4.5, p.preferredRange * 0.65) ? 0.85 : 0.25;
-      desiredX = toOppX * approach + (-toOppZ * this.strafeDir) * 0.65;
-      desiredZ = toOppZ * approach + (toOppX * this.strafeDir) * 0.65;
-      input.sprint = !los || horizDist > 11;
+      // Push forward while actively zig-zag strafing in fights
+      this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
+      const approach = horizDist > Math.max(5.0, p.preferredRange * 0.72) ? 0.62 : 0.22;
+      const lateral = los ? 0.92 : 0.68;
+      desiredX = toOppX * approach + (-toOppZ * this.strafeDir) * lateral;
+      desiredZ = toOppZ * approach + (toOppX * this.strafeDir) * lateral;
+      input.sprint = !los || horizDist > 12;
       if (input.sprint && Math.hypot(bot.vel.x, bot.vel.z) > 6.5 && p.slideJumpRate > 0.35 && bot.slideBoostCooldown <= 0 && Math.random() < dt * p.slideJumpRate * 1.4) {
         input.crouch = true;
       }
@@ -277,9 +287,13 @@ export class AdaptiveBotBrain {
           this.activeClip = null;
         } else {
           const step = this.activeClip[this.clipIndex];
-          const rangePull = horizDist > p.preferredRange + 2.5 ? 0.35 : horizDist < p.preferredRange - 3 ? -0.35 : 0;
-          const localR = step.r * this.clipMirror;
-          const localF = Math.max(-1, Math.min(1, step.f * 0.45 + rangePull));
+          const rangePull = horizDist > p.preferredRange + 2.5 ? 0.32 : horizDist < p.preferredRange - 3 ? -0.32 : 0;
+          let localR = step.r * this.clipMirror;
+          if (Math.abs(localR) < 0.25) {
+            this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
+            localR = this.strafeDir * 0.85;
+          }
+          const localF = Math.max(-1, Math.min(1, step.f * 0.40 + rangePull));
           desiredX = fwdX * localF + rightX * localR;
           desiredZ = fwdZ * localF + rightZ * localR;
           if (step.c) input.crouch = true;
@@ -291,10 +305,10 @@ export class AdaptiveBotBrain {
       }
 
       if (!this.activeClip) {
-        this.updateProceduralStrafe(bot, opponent, dt, horizDist);
-        const rangePull = horizDist > p.preferredRange + 2.0 ? 0.42 : horizDist < p.preferredRange - 2.5 ? -0.38 : 0.0;
-        desiredX = toOppX * rangePull + (-toOppZ * this.strafeDir) * 0.92;
-        desiredZ = toOppZ * rangePull + (toOppX * this.strafeDir) * 0.92;
+        this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
+        const rangePull = horizDist > p.preferredRange + 2.5 ? 0.34 : horizDist < p.preferredRange - 2.5 ? -0.32 : 0.0;
+        desiredX = toOppX * rangePull + (-toOppZ * this.strafeDir) * 1.0;
+        desiredZ = toOppZ * rangePull + (toOppX * this.strafeDir) * 1.0;
       }
     }
 
@@ -332,31 +346,57 @@ export class AdaptiveBotBrain {
       desiredZ = steered.z;
 
       // Project world desired vector onto bot's local WASD axes
-      // Rookies move more hesitantly until they learn your strafe rhythm
-      const syncMove = p.syncLevel !== undefined ? (0.62 + p.syncLevel * 0.38) : 1.0;
+      // Keep natural strafe speed active even at low sync, scaling smoothly to full speed
+      const syncMove = p.syncLevel !== undefined ? (0.82 + p.syncLevel * 0.18) : 1.0;
       input.moveForward = clamp((desiredX * fwdX + desiredZ * fwdZ) * syncMove, -1, 1);
       input.moveRight = clamp((desiredX * rightX + desiredZ * rightZ) * syncMove, -1, 1);
     }
   }
 
-  updateProceduralStrafe(bot, opponent, dt, horizDist) {
+  updateProceduralStrafe(bot, opponent, dt, horizDist, arena = null) {
     const p = this.profile;
+    const perpX = -(opponent.pos.z - bot.pos.z) / horizDist;
+    const perpZ = (opponent.pos.x - bot.pos.x) / horizDist;
+
+    // Immediately reverse strafe if the bot is about to run into a wall or cover on its strafe side
+    if (arena) {
+      const origin = { x: bot.pos.x, y: bot.pos.y + 0.7, z: bot.pos.z };
+      const strafeHit = raycastArena(
+        arena,
+        origin,
+        { x: perpX * this.strafeDir, y: 0, z: perpZ * this.strafeDir },
+        1.75
+      );
+      if (strafeHit) {
+        this.strafeDir = -this.strafeDir;
+        this.strafeTimer = 0.35 + Math.random() * 0.35;
+        return;
+      }
+    }
+
     this.strafeTimer -= dt;
     if (this.strafeTimer <= 0) {
-      const basePeriod = 1 / Math.max(0.45, p.strafeSwitchHz);
-      this.strafeTimer = basePeriod * (0.6 + Math.random() * 0.8);
+      // Natural human combat strafe cadence floor (~1.25 Hz) scaling up with learned strafeSwitchHz
+      const effectiveHz = Math.max(1.25, (p.strafeSwitchHz || 1.2) * 1.15);
+      const basePeriod = 1 / effectiveHz;
+      // Vary short-cuts and slightly longer swings so movement feels organic, not robotic
+      const swingShape = Math.random() < 0.35 ? (0.45 + Math.random() * 0.35) : (0.65 + Math.random() * 0.65);
+      this.strafeTimer = Math.max(0.20, Math.min(0.95, basePeriod * swingShape));
 
       // Compute opponent lateral velocity relative to line-of-sight
-      const perpX = -(opponent.pos.z - bot.pos.z) / horizDist;
-      const perpZ = (opponent.pos.x - bot.pos.x) / horizDist;
       const oppLat = opponent.vel.x * perpX + opponent.vel.z * perpZ;
+      const prevDir = this.strafeDir;
 
-      if (Math.abs(oppLat) > 1.2) {
+      if (Math.abs(oppLat) > 1.2 && Math.random() < 0.65) {
         const oppSign = oppLat > 0 ? 1 : -1;
         // Mirror moves same lateral sign; anti-mirror moves opposite
         this.strafeDir = Math.random() < p.mirrorBias ? oppSign : -oppSign;
+        // Avoid drifting in the exact same direction too long — force natural counter-cuts
+        if (this.strafeDir === prevDir && Math.random() < 0.65) {
+          this.strafeDir = -prevDir;
+        }
       } else {
-        this.strafeDir = -this.strafeDir;
+        this.strafeDir = -prevDir;
       }
     }
   }
