@@ -1359,10 +1359,12 @@ export class ArenaRenderer {
     const { botA, botB, intentA, intentB, camMode = 0 } = spectator;
     this.vmRoot.visible = false;
 
-    // Render Blue Bot (teammateRig) vs Red Bot (enemyRigs[0]), hide second enemy rig
+    // Render Blue Bot (teammateRig) vs Red Bot (enemyRigs[0]), hide all remaining enemy rigs
     this._updateCombatantRig(this.teammateRig, botA, intentA || '', dt, alpha);
     this._updateCombatantRig(this.enemyRigs[0], botB, intentB || '', dt, alpha);
-    this.enemyRigs[1].group.visible = false;
+    for (let i = 1; i < this.enemyRigs.length; i++) {
+      this.enemyRigs[i].group.visible = false;
+    }
 
     const interpPos = (f) => ({
       x: f.prevPos.x + (f.pos.x - f.prevPos.x) * alpha,

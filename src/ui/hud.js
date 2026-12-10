@@ -1005,26 +1005,34 @@ export class HUDController {
       const wrap = document.createElement('div');
       wrap.className = 'lb-actions';
 
-      // Every bot on the leaderboard can be challenged 1v1 directly!
+      // Every bot on the leaderboard can be challenged 1v1 by YOU...
       const fightBtn = document.createElement('button');
       fightBtn.type = 'button';
       fightBtn.className = 'lb-fight-btn';
       fightBtn.textContent = 'Fight 1v1';
+      fightBtn.title = `Play 1v1 yourself against ${entry.name}`;
       fightBtn.addEventListener('click', () => callbacks.onFightBot(entry.id));
       wrap.appendChild(fightBtn);
 
-      if (!isActive) {
-        const secBtn = document.createElement('button');
-        secBtn.type = 'button';
-        secBtn.className = 'lb-watch-btn';
-        if (entry.source === 'you') {
-          secBtn.textContent = 'Train';
-          secBtn.addEventListener('click', () => callbacks.onSelectTrainBot(entry.id));
-        } else {
-          secBtn.textContent = 'Watch 1v1';
-          secBtn.addEventListener('click', () => callbacks.onWatchBot(entry.id));
-        }
-        wrap.appendChild(secBtn);
+      // ...AND every bot on the leaderboard can be fought by your ACTIVE Echo Bot in live Spectator 1v1!
+      const watchBtn = document.createElement('button');
+      watchBtn.type = 'button';
+      watchBtn.className = 'lb-watch-btn';
+      watchBtn.textContent = isActive ? 'Mirror 1v1' : 'Watch Bot 1v1';
+      watchBtn.title = isActive
+        ? `Watch your active bot (${entry.name}) fight a mirror clone of itself`
+        : `Watch your active Echo Bot fight ${entry.name} live 1v1`;
+      watchBtn.addEventListener('click', () => callbacks.onWatchBot(entry.id));
+      wrap.appendChild(watchBtn);
+
+      if (!isActive && entry.source === 'you') {
+        const trainBtn = document.createElement('button');
+        trainBtn.type = 'button';
+        trainBtn.className = 'lb-train-btn';
+        trainBtn.textContent = 'Train';
+        trainBtn.title = `Switch ${entry.name} to your active bot for training`;
+        trainBtn.addEventListener('click', () => callbacks.onSelectTrainBot(entry.id));
+        wrap.appendChild(trainBtn);
       }
       tdAct.appendChild(wrap);
 

@@ -1414,8 +1414,9 @@ class Echo1v1Game {
     this.botDuel.isOnline = false;
     this.botDuel.botAId = this.profile.id;
     this.botDuel.botBId = rival.id;
+    const isMirror = rival.id === this.profile.id;
     this.botDuel.nameA = (this.profile.botName || 'ECHO-YOU').toUpperCase();
-    this.botDuel.nameB = rival.name;
+    this.botDuel.nameB = isMirror ? `${rival.name} (CLONE)` : rival.name;
     this.botDuel.profileA = this.profile;
     this.botDuel.profileB = rival.profile;
     this.botDuel.round = 1;
@@ -1514,15 +1515,17 @@ class Echo1v1Game {
     if (winnerIdx === 0) this.botDuel.winsA += 1;
     else this.botDuel.winsB += 1;
 
-    // Update Leaderboard Elo & Bot Duel W-L (and sync to global leaderboard)!
+    // Update Leaderboard Elo & Bot Duel W-L (skip for self-mirror exhibition matches!)
     const winId = winnerIdx === 0 ? this.botDuel.botAId : this.botDuel.botBId;
     const loseId = winnerIdx === 0 ? this.botDuel.botBId : this.botDuel.botAId;
-    this.leaderboard.recordBotDuelResult(winId, loseId);
-    if (this.cloudLb?.isConfigured()) {
-      const wEntry = this.leaderboard.getById(winId);
-      const lEntry = this.leaderboard.getById(loseId);
-      if (wEntry) this.cloudLb.upsertBotEntry(wEntry).catch(() => {});
-      if (lEntry) this.cloudLb.upsertBotEntry(lEntry).catch(() => {});
+    if (winId && loseId && winId !== loseId) {
+      this.leaderboard.recordBotDuelResult(winId, loseId);
+      if (this.cloudLb?.isConfigured()) {
+        const wEntry = this.leaderboard.getById(winId);
+        const lEntry = this.leaderboard.getById(loseId);
+        if (wEntry) this.cloudLb.upsertBotEntry(wEntry).catch(() => {});
+        if (lEntry) this.cloudLb.upsertBotEntry(lEntry).catch(() => {});
+      }
     }
 
     const completedRound = this.botDuel.round;
