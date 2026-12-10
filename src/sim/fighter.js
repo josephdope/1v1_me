@@ -298,7 +298,12 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
           const useVel = horizSpeed > 0.5;
           const boostDirX = useVel ? fighter.vel.x / horizSpeed : (wishLen > 1e-4 ? wishX : forwardX);
           const boostDirZ = useVel ? fighter.vel.z / horizSpeed : (wishLen > 1e-4 ? wishZ : forwardZ);
-          const targetSpeed = Math.max(horizSpeed + 2.4, PHYSICS.SLIDE_INITIAL_BOOST);
+          let targetSpeed = Math.max(horizSpeed + 2.4, PHYSICS.SLIDE_INITIAL_BOOST);
+          if (horizSpeed < PHYSICS.SLIDE_MIN_ENTRY_SPEED) {
+            // Below sprint speed only the air-crouch rule got us here, so ramp the boost up from a small standstill slide.
+            const t = horizSpeed / PHYSICS.SLIDE_MIN_ENTRY_SPEED;
+            targetSpeed = PHYSICS.AIR_SLIDE_STANDSTILL_SPEED + (targetSpeed - PHYSICS.AIR_SLIDE_STANDSTILL_SPEED) * t * t;
+          }
           fighter.vel.x = boostDirX * targetSpeed;
           fighter.vel.z = boostDirZ * targetSpeed;
           fighter.slideBoostCooldown = PHYSICS.SLIDE_BOOST_COOLDOWN;
