@@ -1,4 +1,4 @@
-import { HEALTH, WEAPONS } from '../sim/constants.js';
+import { HEALTH, SCOPES, WEAPONS, normalizeScopeId } from '../sim/constants.js';
 import { getSyncStageLabel } from '../ai/profile.js';
 import { buildCareerCoachReport, buildPerformanceAnalysis } from '../ai/telemetry.js';
 
@@ -28,6 +28,7 @@ export class HUDController {
       tmShieldBar: document.getElementById('tm-shield-bar'),
       tmHpBar: document.getElementById('tm-hp-bar'),
       crosshair: document.getElementById('crosshair'),
+      scopeOverlay: document.getElementById('scope-overlay'),
       hitmarker: document.getElementById('hitmarker'),
       actionProgress: document.getElementById('action-progress'),
       actionLabel: document.getElementById('action-label'),
@@ -52,6 +53,7 @@ export class HUDController {
       ammoMax: document.getElementById('ammo-max'),
       damageLayer: document.getElementById('damage-layer'),
       overheadLayer: document.getElementById('overhead-layer'),
+      dirDmgLayer: document.getElementById('dir-dmg-layer'),
       damageVignette: document.getElementById('damage-vignette'),
       countdown: document.getElementById('countdown-banner'),
       fpsCounter: document.getElementById('fps-counter'),
@@ -125,6 +127,18 @@ export class HUDController {
       recoil1Val: document.getElementById('recoil-1-val'),
       recoil2Slider: document.getElementById('recoil-2-slider'),
       recoil2Val: document.getElementById('recoil-2-val'),
+      scopePicker1: document.getElementById('scope-picker-1'),
+      scopePicker2: document.getElementById('scope-picker-2'),
+      practiceSkillSlider: document.getElementById('practice-skill-slider'),
+      practiceSkillVal: document.getElementById('practice-skill-val'),
+      practiceTierPill: document.getElementById('practice-tier-pill'),
+      practiceSkillPreview: document.getElementById('practice-skill-preview'),
+      practiceWeaponSelect: document.getElementById('practice-weapon-select'),
+      btnPlayPractice: document.getElementById('btn-play-practice'),
+      roPracticeTuner: document.getElementById('ro-practice-tuner'),
+      roPracticeSkillSlider: document.getElementById('ro-practice-skill-slider'),
+      roPracticeSkillVal: document.getElementById('ro-practice-skill-val'),
+      roPracticeSkillPreview: document.getElementById('ro-practice-skill-preview'),
 
       // PvP Controls
       pvpStatus: document.getElementById('pvp-status'),
@@ -175,6 +189,32 @@ export class HUDController {
       this._createOverheadNode(false),
       this._createOverheadNode(true),
     ];
+
+    // Pooled directional incoming damage arcs (zero allocation per hit, live camera-tracking rotation)
+    this._dirDmgPool = [];
+    if (this.el.dirDmgLayer) {
+      for (let i = 0; i < 6; i++) {
+        const el = document.createElement('div');
+        el.className = 'dir-dmg-arc hp';
+        el.style.display = 'none';
+        el.innerHTML =
+          '<svg viewBox="0 0 240 240" aria-hidden="true">' +
+          '<path d="M 74 26 Q 120 4 166 26 L 157 42 Q 120 24 83 42 Z" />' +
+          '<path d="M 111 10 L 120 0 L 129 10 Z" />' +
+          '</svg>';
+        this.el.dirDmgLayer.appendChild(el);
+        this._dirDmgPool.push({
+          el,
+          active: false,
+          srcX: 0,
+          srcZ: 0,
+          timer: 0,
+          maxTimer: 0.62,
+          tone: 'hp',
+          scale: 1.0,
+        });
+      }
+    }
   }
 
   _createOverheadNode(isFriendly) {
@@ -342,10 +382,72 @@ export class HUDController {
     this.hitmarkerTimer = 0.14;
   }
 
-  triggerPlayerDamaged(hitShield) {
+  clearDirectionalDamage() {
+    for (const slot of this._dirDmgPool) {
+      slot.active = false;
+      slot.timer = 0;
+      slot.el.style.display = 'none';
+    }
+  }
+
+  triggerPlayerDamaged(hitShield, sourcePos = null, playerPos = null, playerYaw = 0, { brokeShield = false, damage = 15 } = {}) {
     this.el.damageVignette.classList.remove('hit-shield', 'hit-hp');
     this.el.damageVignette.classList.add(hitShield ? 'hit-shield' : 'hit-hp');
     this.vignetteTimer = 0.18;
+
+    if (!sourcePos || !playerPos || this._dirDmgPool.length === 0) return;
+
+    const tone = brokeShield ? 'crack' : (hitShield ? 'shield' : 'hp');
+    const maxTimer = brokeShield ? 0.78 : (damage >= 35 ? 0.70 : 0.58);
+    const scale = brokeShield ? 1.12 : (damage >= 35 ? 1.06 : 0.96);
+
+    // Compute world bearing from player -> attacker so repeated hits from the same direction pulse one crisp arc
+    const bearing = Math.atan2(sourcePos.x - playerPos.x, sourcePos.z - playerPos.z);
+    let slot = null;
+    for (const s of this._dirDmgPool) {
+      if (!s.active) continue;
+      const sb = Math.atan2(s.srcX - playerPos.x, s.srcZ - playerPos.z);
+      let diff = bearing - sb;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      if (Math.abs(diff) < 0.45) { // ~26 deg merge cone
+        slot = s;
+        break;
+      }
+    }
+    if (!slot) {
+      slot = this._dirDmgPool.find((s) => !s.active)
+        || this._dirDmgPool.reduce((oldest, cur) => (cur.timer < oldest.timer ? cur : oldest), this._dirDmgPool[0]);
+    }
+
+    slot.active = true;
+    slot.srcX = sourcePos.x;
+    slot.srcZ = sourcePos.z;
+    slot.timer = maxTimer;
+    slot.maxTimer = maxTimer;
+    slot.tone = tone;
+    slot.scale = scale;
+    slot.el.className = `dir-dmg-arc ${tone}`;
+    slot.el.style.display = 'block';
+    this._positionDirectionalArc(slot, playerPos, playerYaw);
+  }
+
+  _positionDirectionalArc(slot, playerPos, playerYaw) {
+    const dx = slot.srcX - playerPos.x;
+    const dz = slot.srcZ - playerPos.z;
+    // Forward = (-sin yaw, -cos yaw), Right = (cos yaw, -sin yaw)
+    const fwdX = -Math.sin(playerYaw);
+    const fwdZ = -Math.cos(playerYaw);
+    const rightX = Math.cos(playerYaw);
+    const rightZ = -Math.sin(playerYaw);
+    const localFwd = dx * fwdX + dz * fwdZ;
+    const localRight = dx * rightX + dz * rightZ;
+    // 0 deg = straight ahead (top), +90 = right, 180 = behind (bottom), -90 = left
+    const angleDeg = (Math.atan2(localRight, localFwd) * 180) / Math.PI;
+    const frac = Math.max(0, Math.min(1, slot.timer / slot.maxTimer));
+    const popScale = slot.scale * (1 + Math.max(0, frac - 0.75) * 0.45);
+    slot.el.style.opacity = (Math.pow(frac, 0.72)).toFixed(3);
+    slot.el.style.transform = `rotate(${angleDeg.toFixed(1)}deg) scale(${popScale.toFixed(3)})`;
   }
 
   spawnDamageNumber(screenPos, amount, { isHeadshot, hitShield }) {
@@ -359,7 +461,7 @@ export class HUDController {
     setTimeout(() => node.remove(), 660);
   }
 
-  update(player, enemiesOrBot, profile, roundNumber, botIntent, dt, pvpInfo = null, teammate = null, arenaName = 'FIRING RANGE') {
+  update(player, enemiesOrBot, profile, roundNumber, botIntent, dt, pvpInfo = null, teammate = null, arenaName = 'FIRING RANGE', liveYaw = null) {
     // Hitmarker & vignette fade
     if (this.hitmarkerTimer > 0) {
       this.hitmarkerTimer -= dt;
@@ -368,6 +470,20 @@ export class HUDController {
     if (this.vignetteTimer > 0) {
       this.vignetteTimer -= dt;
       if (this.vignetteTimer <= 0) this.el.damageVignette.classList.remove('hit-shield', 'hit-hp');
+    }
+
+    // Update live directional incoming hit indicators (track live camera rotation!)
+    const yawForDir = liveYaw !== null ? liveYaw : player.yaw;
+    const isSpec = Boolean(pvpInfo && pvpInfo.active && pvpInfo.onlineMode === 'bot_duel');
+    for (const slot of this._dirDmgPool) {
+      if (!slot.active) continue;
+      slot.timer -= dt;
+      if (slot.timer <= 0 || !player.alive || isSpec) {
+        slot.active = false;
+        slot.el.style.display = 'none';
+      } else {
+        this._positionDirectionalArc(slot, player.pos, yawForDir);
+      }
     }
 
     const enemies = Array.isArray(enemiesOrBot) ? enemiesOrBot : [enemiesOrBot];
@@ -401,6 +517,17 @@ export class HUDController {
       this._setText('roundTitle', this.el.roundTitle, `CO-OP R${pvpInfo.round} · ${arenaName}`);
       this._setText('botGen', this.el.botGenPill, `2v2 CO-OP · ${pvpInfo.roomCode}`);
       this._setText('botIntent', this.el.botIntentPill, pvpInfo.statusText);
+    } else if (pvpInfo && pvpInfo.active && pvpInfo.onlineMode === 'practice') {
+      const oppName = (pvpInfo.friendName || 'PRACTICE BOT').toUpperCase();
+      this._setText('youLbl', this.el.youScoreLabel, 'YOU');
+      this._setText('scoreYou', this.el.scoreYou, String(pvpInfo.myWins));
+      this._setText('scoreBot', this.el.scoreBot, String(pvpInfo.friendWins));
+      this._setText('oppLbl', this.el.oppScoreLabel, oppName);
+      this._setText('oppStripLbl', this.el.oppStripLabel, `${oppName} · ${pvpInfo.skillPct}%`);
+      this._setToggle('bot2Hidden', this.el.bot2Strip, 'hidden', true);
+      this._setText('roundTitle', this.el.roundTitle, `PRACTICE R${pvpInfo.round} · ${arenaName}`);
+      this._setText('botGen', this.el.botGenPill, `PRACTICE · ${pvpInfo.tierLabel} (${pvpInfo.skillPct}%)`);
+      this._setText('botIntent', this.el.botIntentPill, `STATE: ${botIntent}`);
     } else if (pvpInfo && pvpInfo.active && pvpInfo.onlineMode === 'challenger') {
       const oppName = (pvpInfo.friendName || 'CHALLENGER').toUpperCase();
       this._setText('youLbl', this.el.youScoreLabel, 'YOU');
@@ -472,18 +599,40 @@ export class HUDController {
     const w2 = WEAPONS[player.loadout?.[1]] || WEAPONS.pulse30;
     this._setToggle('slot1Act', this.el.slot1, 'active', player.activeSlot === 0);
     this._setToggle('slot2Act', this.el.slot2, 'active', player.activeSlot === 1);
-    const s1Key = `1 ${w1.shortName}`;
+    const sc1 = normalizeScopeId(player.weaponScopes?.[w1.id]);
+    const sc2 = normalizeScopeId(player.weaponScopes?.[w2.id]);
+    const s1Key = `1 ${w1.shortName} ${sc1}`;
     if (this._cache.slot1Txt !== s1Key) {
       this._cache.slot1Txt = s1Key;
-      this.el.slot1.innerHTML = `<span>1</span> ${w1.shortName}`;
+      this.el.slot1.innerHTML = `<span>1</span> ${w1.shortName} <small style="opacity:0.72;margin-left:3px;">${sc1}</small>`;
     }
-    const s2Key = `2 ${w2.shortName}`;
+    const s2Key = `2 ${w2.shortName} ${sc2}`;
     if (this._cache.slot2Txt !== s2Key) {
       this._cache.slot2Txt = s2Key;
-      this.el.slot2.innerHTML = `<span>2</span> ${w2.shortName}`;
+      this.el.slot2.innerHTML = `<span>2</span> ${w2.shortName} <small style="opacity:0.72;margin-left:3px;">${sc2}</small>`;
     }
     this._setText('ammoCurr', this.el.ammoCurr, String(player.ammo[player.weaponId]));
     this._setText('ammoMax', this.el.ammoMax, String(w.magSize));
+
+    // Apex-Style HCOG Optic Overlay (2x Bruiser / 3x Ranger when ADS; 1x stays fully open)
+    const activeScope = normalizeScopeId(player.weaponScopes?.[player.weaponId]);
+    const showScope = player.alive && player.adsBlend > 0.35 && (activeScope === '2x' || activeScope === '3x');
+    if (this.el.scopeOverlay) {
+      this._setToggle('scHidden', this.el.scopeOverlay, 'hidden', !showScope);
+      if (showScope) {
+        const cls = `scope-${activeScope}`;
+        if (this._cache.scCls !== cls) {
+          this._cache.scCls = cls;
+          this.el.scopeOverlay.className = cls;
+        }
+        const op = String(Math.round(Math.min(1, (player.adsBlend - 0.35) / 0.45) * 100) / 100);
+        if (this._cache.scOp !== op) {
+          this._cache.scOp = op;
+          this.el.scopeOverlay.style.opacity = op;
+        }
+      }
+    }
+    this._setToggle('chHcog', this.el.crosshair, 'ch-ads-hcog', showScope && player.adsBlend > 0.58);
 
     // Dynamic Crosshair Spread (reflects shotgun width + ADS Precision Choke!)
     let gap;
@@ -555,6 +704,8 @@ export class HUDController {
       } else {
         this.el.btnPlay.textContent = isPaused ? `RESUME 1v1 vs ${opp}` : `READY UP & FIGHT ${opp}`;
       }
+    } else if (isPaused && rosterInfo?.practiceLabel) {
+      this.el.btnPlay.textContent = `RESUME PRACTICE 1v1 (${rosterInfo.practiceLabel})`;
     } else if (isPaused && rosterInfo?.challengerName) {
       this.el.btnPlay.textContent = `RESUME 1v1 vs ${rosterInfo.challengerName}`;
     } else {
@@ -902,12 +1053,73 @@ export class HUDController {
     if (this.el.roPerfTip) this.el.roPerfTip.textContent = analysis.focusTip;
   }
 
+  showPracticeRoundSummary(prState, playerWon, metrics, botProfile) {
+    this.el.menuOverlay.classList.add('hidden');
+    this.el.roundOverlay.classList.remove('hidden');
+    this.el.roBotColumns.classList.remove('hidden');
+    this.el.roCoopScoreboard?.classList.add('hidden');
+    this.el.roPvpPanel.classList.add('hidden');
+    this.el.roPracticeTuner?.classList.remove('hidden');
+    this.renderPerformanceAnalysis(metrics, playerWon);
+
+    const tier = botProfile.tierLabel || 'GOLD';
+    const pct = botProfile.skillPct ?? prState.skillPct;
+    const wName = WEAPONS[botProfile.preferredWeapon]?.shortName || 'VIPER-9';
+    this.el.roSubtitle.textContent = `PRACTICE BOT 1v1 · ROUND ${prState.round - 1} · ${metrics.duration.toFixed(1)}s`;
+    this.el.roWinner.textContent = playerWon
+      ? `YOU BEAT PRACTICE BOT (${tier})!`
+      : `PRACTICE BOT (${tier}) BEAT YOU`;
+    this.el.roWinner.style.color = playerWon ? '#38bdf8' : '#ff5a36';
+    this.el.roGenBadge.textContent = `SKILL ${pct}% ${tier} · YOU ${prState.winsYou} – ${prState.winsBot} BOT`;
+
+    const accPct = metrics.accuracy !== null ? `${Math.round(metrics.accuracy * 100)}%` : '—';
+    const hsPct = metrics.headshotRate !== null ? `${Math.round(metrics.headshotRate * 100)}%` : '—';
+    const stats = [
+      { lbl: 'Damage', val: metrics.damageDealt },
+      { lbl: 'Accuracy', val: accPct },
+      { lbl: 'Headshot %', val: hsPct },
+      { lbl: 'Slide-Jumps', val: metrics.slideJumpCount },
+      { lbl: 'Bot Skill', val: `${pct}%` },
+    ];
+    this.el.roStats.innerHTML = stats
+      .map((s) => `<div class="stat-chip"><div class="s-val">${s.val}</div><div class="s-lbl">${s.lbl}</div></div>`)
+      .join('');
+
+    this.el.roInsights.innerHTML = [
+      `Sparred against <strong>Practice Bot (${pct}% · ${tier})</strong> equipped with <strong>${wName}</strong>.`,
+      `Reaction: ${Math.round(botProfile.reactionTime * 1000)}ms · Tracking spread: ${botProfile.trackingErrorDeg.toFixed(1)}° · Strafe: ${botProfile.strafeSwitchHz.toFixed(1)} Hz.`,
+      `Your registered Echo Bot's training DNA was NOT modified — drag the Skill slider below to adjust difficulty for the next round!`,
+    ].map((line) => `<li>${line}</li>`).join('');
+
+    const precisionPct = Math.round(Math.max(2, Math.min(100, (1 - (botProfile.trackingErrorDeg - 1) / 12.5) * 100)));
+    const reactionPct = Math.round(Math.max(4, Math.min(100, (1 - (botProfile.reactionTime - 0.11) / 0.57) * 100)));
+    const strafePct = Math.round(Math.min(100, (botProfile.strafeSwitchHz / 3.2) * 100));
+    const crouchPct = Math.round(Math.min(100, botProfile.crouchFireRate * 140));
+    const techPct = Math.round(Math.min(100, (botProfile.slideJumpRate * 0.7 + botProfile.wallBounceRate * 0.3) * 100));
+    const aggroPct = Math.round(botProfile.aggressionOnCrack * 100);
+    const dnaRows = [
+      { name: 'Practice Bot Precision', valText: `${precisionPct}% (${botProfile.trackingErrorDeg.toFixed(1)}°)`, pct: precisionPct },
+      { name: 'Reaction Speed', valText: `${Math.round(botProfile.reactionTime * 1000)}ms`, pct: reactionPct },
+      { name: 'Strafe Cadence', valText: `${botProfile.strafeSwitchHz.toFixed(1)} Hz`, pct: strafePct },
+      { name: 'Crouch-Strafe', valText: `${Math.round(botProfile.crouchFireRate * 100)}%`, pct: crouchPct },
+      { name: 'Movement Tech', valText: `${techPct}%`, pct: techPct },
+      { name: 'Aggression & Cover', valText: `${aggroPct}% · ${Math.round(botProfile.coverUsage * 100)}% cov`, pct: aggroPct },
+    ];
+    this.el.roDnaBars.innerHTML = dnaRows
+      .map((r) => `<div class="dna-row"><div class="dna-meta"><span>${r.name}</span><span>${r.valText}</span></div><div class="dna-track"><div class="dna-fill" style="width:${r.pct}%"></div></div></div>`)
+      .join('');
+
+    this.el.btnNextRound.textContent = 'REMATCH PRACTICE BOT (SPACE)';
+    this.el.btnOpenMenu.textContent = 'Back to Menu';
+  }
+
   showChallengerRoundSummary(chState, playerWon, metrics, entry) {
     this.el.menuOverlay.classList.add('hidden');
     this.el.roundOverlay.classList.remove('hidden');
     this.el.roBotColumns.classList.remove('hidden');
     this.el.roCoopScoreboard?.classList.add('hidden');
     this.el.roPvpPanel.classList.add('hidden');
+    this.el.roPracticeTuner?.classList.add('hidden');
     this.renderPerformanceAnalysis(metrics, playerWon);
 
     this.el.roSubtitle.textContent = `LEADERBOARD 1v1 CHALLENGE · ROUND ${chState.round - 1} · ${metrics.duration.toFixed(1)}s`;
@@ -968,6 +1180,7 @@ export class HUDController {
     this.el.roundOverlay.classList.remove('hidden');
     this.el.roBotColumns.classList.add('hidden');
     this.el.roPvpPanel.classList.remove('hidden');
+    this.el.roPracticeTuner?.classList.add('hidden');
     this.el.roPerfPanel?.classList.add('hidden');
 
     const winnerName = winnerIdx === 0 ? duelState.nameA : duelState.nameB;
@@ -1029,6 +1242,7 @@ export class HUDController {
     this.el.roBotColumns.classList.remove('hidden');
     this.el.roCoopScoreboard?.classList.add('hidden');
     this.el.roPvpPanel.classList.add('hidden');
+    this.el.roPracticeTuner?.classList.add('hidden');
     this.renderPerformanceAnalysis(metrics, playerWon);
     this.el.btnNextRound.textContent = 'TRAIN NEXT ROUND (SPACE)';
     this.el.btnOpenMenu.textContent = 'Bot Roster / Settings';
@@ -1097,6 +1311,7 @@ export class HUDController {
     this.el.roBotColumns.classList.add('hidden');
     this.el.roCoopScoreboard?.classList.add('hidden');
     this.el.roPvpPanel.classList.remove('hidden');
+    this.el.roPracticeTuner?.classList.add('hidden');
     this.renderPerformanceAnalysis(metrics, playerWon);
 
     const myName = (pvpState.myName || 'YOU').toUpperCase();

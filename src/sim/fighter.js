@@ -108,10 +108,12 @@ export function resetFighter(fighter, spawn, weaponIdOrLoadout = fighter.loadout
     }
   }
   const prevRecoilMults = fighter.weaponRecoilMults || null;
+  const prevScopes = fighter.weaponScopes || null;
   const fresh = createFighter(fighter.id, spawn, loadout);
   fresh.activeSlot = activeSlot;
   fresh.weaponId = fresh.loadout[activeSlot];
   if (prevRecoilMults) fresh.weaponRecoilMults = prevRecoilMults;
+  if (prevScopes) fresh.weaponScopes = prevScopes;
   Object.assign(fighter, fresh);
 }
 
@@ -366,14 +368,21 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
         accelerate(fighter.vel, wishX, wishZ, 3.2, 2.2, dt);
       }
     } else {
-      // Standard ground movement
+      // Standard ground movement (with faster, snappier lateral side-strafing)
       applyFriction(fighter.vel, PHYSICS.GROUND_FRICTION, dt);
+      const rawMoveMag = Math.hypot(input.moveForward, input.moveRight);
+      const lateralFrac = rawMoveMag > 0.01 ? Math.abs(input.moveRight) / rawMoveMag : 0;
       let wishSpeed = canSprint ? PHYSICS.SPRINT_SPEED : PHYSICS.WALK_SPEED;
       if (fighter.crouching) wishSpeed = PHYSICS.CROUCH_SPEED;
+      if (!canSprint && lateralFrac > 0) {
+        wishSpeed *= 1 + (PHYSICS.STRAFE_SPEED_MULT - 1) * lateralFrac;
+      }
       if (wantAds) wishSpeed *= weapon.adsMoveMult;
       if (fighter.healingTimer > 0) wishSpeed *= HEALTH.CELL_MOVE_MULT;
       if (wishLen > 0.01) {
-        accelerate(fighter.vel, wishX, wishZ, wishSpeed, PHYSICS.GROUND_ACCEL, dt);
+        const analogMag = Math.min(1, rawMoveMag);
+        const accel = PHYSICS.GROUND_ACCEL * (1 + (PHYSICS.STRAFE_ACCEL_MULT - 1) * lateralFrac);
+        accelerate(fighter.vel, wishX, wishZ, wishSpeed * analogMag, accel, dt);
       }
     }
   } else {

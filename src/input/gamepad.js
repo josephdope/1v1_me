@@ -1,3 +1,4 @@
+import { SCOPES, normalizeScopeId } from '../sim/constants.js';
 import { getEyePosition, wrapAngle } from '../sim/fighter.js';
 import { hasLineOfSight } from '../sim/arena.js';
 
@@ -250,7 +251,8 @@ export class GamepadManager {
       // Outer-threshold extra yaw boost for snappy 180° turns
       const extraTurn = state.lookMag > 0.90 ? 1 + ((state.lookMag - 0.90) / 0.10) * 0.48 : 1.0;
       const adsT = player?.adsBlend || 0;
-      const effSens = this.sensitivity * (1 - adsT) + this.adsSensitivity * adsT;
+      const scopeScale = SCOPES[normalizeScopeId(player?.weaponScopes?.[player?.weaponId])]?.adsSensScale ?? 1.0;
+      const effSens = this.sensitivity * (1 - adsT) + (this.adsSensitivity * scopeScale) * adsT;
 
       const scaleX = (state.lookX / state.lookMag) * curvedMag;
       const scaleY = (state.lookY / state.lookMag) * curvedMag;

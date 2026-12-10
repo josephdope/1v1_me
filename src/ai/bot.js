@@ -39,10 +39,18 @@ export class AdaptiveBotBrain {
     // Strafe / movement state
     this.strafeDir = Math.random() < 0.5 ? -1 : 1;
     this.strafeTimer = 0.4;
+    this.moveDutyTimer = 0;
+    this.moveDutyActive = true;
     this.crouchPulseTimer = 0;
     this.crouchActive = false;
     this.slideIntentTimer = 0;
+    this.slideTechTimer = 0;
+    this.slideHoldTime = 0;
     this.wantSlideJump = false;
+    this.wallBouncePlanCd = 0.9;
+    this.wallBounceSeekTimer = 0;
+    this.wallBounceDir = null;
+    this._suppressFireForTech = false;
 
     // Active cloned player strafe clip
     this.activeClip = null;
@@ -108,6 +116,7 @@ export class AdaptiveBotBrain {
 
   chooseTacticalState(bot, opponent, horizDist, los, arena) {
     const p = this.profile;
+    const moveSkill = this._getMoveSkill();
     const myHpFrac = (bot.hp + bot.shield) / (HEALTH.MAX_HP + HEALTH.MAX_SHIELD);
     const oppCracked = opponent.shield <= 0;
     const myCracked = bot.shield <= 0;
@@ -118,12 +127,17 @@ export class AdaptiveBotBrain {
     if (oppCracked) scorePush += p.aggressionOnCrack * 0.95;
     if (myCracked) scorePush -= 0.35;
 
-    let scoreDuel = 0.45 + (Math.abs(horizDist - p.preferredRange) < 5 ? 0.32 : 0) + (los ? 0.25 : -0.35);
+    let scoreDuel = 0.56 + (Math.abs(horizDist - p.preferredRange) < 5.5 ? 0.34 : 0) + (los ? 0.34 : -0.35);
 
-    let scoreCover = 0.20 + p.coverUsage * 0.72 + (needReload ? 0.65 : 0);
-    if (myCracked) scoreCover += p.retreatOnCracked * 0.6;
+    let scoreCover = (moveSkill < 0.15 && los && !needReload)
+      ? 0
+      : (0.12 + p.coverUsage * 0.78 + (needReload ? 0.65 : 0));
+    if (myCracked && moveSkill >= 0.15) scoreCover += p.retreatOnCracked * 0.6;
 
-    let scoreSlidePeek = 0.25 + p.slideJumpRate * 0.75 + (!los ? 0.35 : 0);
+    // Low-skill bots (slideJumpRate < 0.15) don't slide-peek; high-skill bots slide-peek aggressively!
+    let scoreSlidePeek = p.slideJumpRate >= 0.15
+      ? (0.20 + p.slideJumpRate * 0.92 + (!los ? 0.35 : 0))
+      : 0;
 
     let scoreHeal = 0;
     if (bot.shield <= 55 && myHpFrac < 0.78) {
@@ -192,10 +206,18 @@ export class AdaptiveBotBrain {
     return bestSpot;
   }
 
+  _getMoveSkill() {
+    const p = this.profile;
+    if (p.skillPct !== undefined) return clamp(p.skillPct / 100, 0, 1);
+    return clamp(0.18 + (p.syncLevel !== undefined ? p.syncLevel : 0.7) * 0.82, 0, 1);
+  }
+
   computeMovement(bot, opponent, input, dt, arena, horizDist, los) {
     const p = this.profile;
+    const moveSkill = this._getMoveSkill();
     const toOppX = (opponent.pos.x - bot.pos.x) / horizDist;
     const toOppZ = (opponent.pos.z - bot.pos.z) / horizDist;
+    this._suppressFireForTech = false;
 
     // Bot facing basis
     const fwdX = -Math.sin(bot.yaw);
@@ -203,160 +225,320 @@ export class AdaptiveBotBrain {
     const rightX = Math.cos(bot.yaw);
     const rightZ = -Math.sin(bot.yaw);
 
+    // Skill-scaled movement duty cycle:
+    // Level 0 (~0.0) hardly moves (~10% slow drift, 90% standing still);
+    // Level 25 (~0.25) moves ~45%; Level 50 (~0.5) ~78%; Level 68%+ strafes 100% nonstop!
+    if (moveSkill >= 0.68 || !los) {
+      this.moveDutyActive = true;
+    } else {
+      this.moveDutyTimer -= dt;
+      if (this.moveDutyTimer <= 0) {
+        const activeChance = 0.08 + (moveSkill / 0.68) * 0.92;
+        this.moveDutyActive = Math.random() < activeChance;
+        this.moveDutyTimer = this.moveDutyActive
+          ? (0.28 + moveSkill * 0.95 + Math.random() * 0.35)
+          : (0.55 + (1 - moveSkill) * 1.45 + Math.random() * 0.45);
+      }
+    }
+
+    // Active Slide-Jump execution timers & mid-fight trigger for skilled bots
+    if (this.slideTechTimer > 0) this.slideTechTimer = Math.max(0, this.slideTechTimer - dt);
+    if (this.wallBouncePlanCd > 0) this.wallBouncePlanCd = Math.max(0, this.wallBouncePlanCd - dt);
+    if (this.wallBounceSeekTimer > 0) this.wallBounceSeekTimer = Math.max(0, this.wallBounceSeekTimer - dt);
+
+    if (bot.sliding) {
+      this.slideHoldTime += dt;
+      if (this.wantSlideJump && this.slideHoldTime >= 0.085) {
+        input.jump = true;
+        input.jumpPressed = true;
+        this.wantSlideJump = false;
+        this.slideHoldTime = 0;
+        this.slideTechTimer = 0;
+      }
+    } else {
+      this.slideHoldTime = 0;
+    }
+
+    // Trigger mid-fight Slide-Jump bursts cleanly at high skill levels (70-100% does them frequently!)
+    if (
+      p.slideJumpRate >= 0.25 &&
+      bot.grounded &&
+      !bot.sliding &&
+      bot.slideBoostCooldown <= 0 &&
+      this.slideTechTimer <= 0 &&
+      this.wallBounceSeekTimer <= 0 &&
+      bot.healingTimer <= 0 &&
+      horizDist > 5.0
+    ) {
+      const trigRate = this.state === 'SLIDE_PEEK' ? 2.2 : (p.slideJumpRate * 0.42);
+      if (Math.random() < dt * trigRate) {
+        this.slideTechTimer = 0.44;
+        this.wantSlideJump = Math.random() < (0.40 + p.slideJumpRate * 0.55);
+      }
+    }
+
+    // Deliberate Wall-Bounce initiator when fighting near walls/pillars at high skill levels!
+    if (
+      p.wallBounceRate >= 0.25 &&
+      bot.grounded &&
+      !bot.sliding &&
+      bot.wallBounceCooldown <= 0 &&
+      this.wallBouncePlanCd <= 0 &&
+      this.slideTechTimer <= 0 &&
+      this.wallBounceSeekTimer <= 0 &&
+      bot.healingTimer <= 0
+    ) {
+      if (Math.random() < dt * p.wallBounceRate * 1.25) {
+        const origin = { x: bot.pos.x, y: bot.pos.y + 0.85, z: bot.pos.z };
+        const probes = [
+          { x: rightX, z: rightZ },
+          { x: -rightX, z: -rightZ },
+          { x: (rightX + fwdX) * 0.707, z: (rightZ + fwdZ) * 0.707 },
+          { x: (-rightX + fwdX) * 0.707, z: (-rightZ + fwdZ) * 0.707 },
+        ];
+        let bestWallDir = null;
+        let bestDist = Infinity;
+        for (const dir of probes) {
+          const hit = raycastArena(arena, origin, { x: dir.x, y: 0, z: dir.z }, 2.7);
+          if (hit && hit.dist >= 0.65 && hit.dist <= 2.55 && hit.dist < bestDist) {
+            bestDist = hit.dist;
+            bestWallDir = dir;
+          }
+        }
+        if (bestWallDir) {
+          this.wallBounceDir = bestWallDir;
+          this.wallBounceSeekTimer = 0.46;
+          this.wallBouncePlanCd = 3.8 - p.wallBounceRate * 1.4;
+          input.jump = true;
+          input.jumpPressed = true;
+          this.currentIntentLabel = 'WALL BOUNCING';
+        }
+      }
+    }
+
     // Desired world movement direction
     let desiredX = 0;
     let desiredZ = 0;
 
-    if (this.state === 'RETREAT_HEAL' || this.state === 'PLAY_COVER') {
+    if (this.wallBounceSeekTimer > 0 && this.wallBounceDir) {
+      // Steer into the chosen wall midair to pop an Apex Wall-Bounce!
+      desiredX = this.wallBounceDir.x;
+      desiredZ = this.wallBounceDir.z;
+    } else if (bot.sliding) {
+      // Keep crouch held briefly until slide-jump launches
+      input.crouch = true;
+      const flankSign = this.strafeDir || 1;
+      desiredX = toOppX * 0.4 + (-toOppZ * flankSign) * 0.9;
+      desiredZ = toOppZ * 0.4 + (toOppX * flankSign) * 0.9;
+    } else if (this.slideTechTimer > 0 && bot.grounded) {
+      // Crisp sprint windup (briefly hold fire/ADS ~0.18s) to hit 5.5+ m/s and launch a real 11.4 m/s slide-jump!
+      const flankSign = this.strafeDir || 1;
+      const perpX = -toOppZ * flankSign;
+      const perpZ = toOppX * flankSign;
+      desiredX = toOppX * 0.68 + perpX * 0.73;
+      desiredZ = toOppZ * 0.68 + perpZ * 0.73;
+      input.sprint = true;
+      const speed = Math.hypot(bot.vel.x, bot.vel.z);
+      if (speed >= 5.45 && bot.slideBoostCooldown <= 0) {
+        input.crouch = true;
+        this._suppressFireForTech = false;
+      } else {
+        this._suppressFireForTech = true;
+      }
+      this.currentIntentLabel = 'SLIDE JUMPING';
+    } else if (this.state === 'RETREAT_HEAL' || this.state === 'PLAY_COVER') {
       const spot = this.targetSpot || { x: 0, z: 0 };
       const sdx = spot.x - bot.pos.x;
       const sdz = spot.z - bot.pos.z;
       const sDist = Math.hypot(sdx, sdz);
       if (sDist > 1.1) {
-        desiredX = sdx / sDist;
-        desiredZ = sdz / sDist;
+        const toSpotX = sdx / sDist;
+        const toSpotZ = sdz / sDist;
+        if (los && moveSkill > 0.2) {
+          this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
+          const weave = 0.25 + moveSkill * 0.55;
+          desiredX = toSpotX * 0.72 + (-toOppZ * this.strafeDir) * weave;
+          desiredZ = toSpotZ * 0.72 + (toOppX * this.strafeDir) * weave;
+        } else {
+          desiredX = toSpotX;
+          desiredZ = toSpotZ;
+        }
         input.sprint = !los && sDist > 3.2;
       } else {
-        // At cover: peek or heal
         if (this.state === 'RETREAT_HEAL' && !los && bot.shield < HEALTH.MAX_SHIELD) {
           input.heal = true;
           input.crouch = true;
-        } else {
-          // Micro jiggle peek around cover
-          this.updateProceduralStrafe(bot, opponent, dt, horizDist);
+        } else if (this.moveDutyActive) {
+          this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
           desiredX = rightX * this.strafeDir;
           desiredZ = rightZ * this.strafeDir;
         }
       }
     } else if (this.state === 'SLIDE_PEEK') {
-      // Sprint diagonally around cover and pop a slide-jump if player uses them!
       const flankSign = this.strafeDir || 1;
       const perpX = -toOppZ * flankSign;
       const perpZ = toOppX * flankSign;
       desiredX = toOppX * 0.55 + perpX * 0.84;
       desiredZ = toOppZ * 0.55 + perpZ * 0.84;
       input.sprint = true;
-      this.slideIntentTimer -= dt;
-      const speed = Math.hypot(bot.vel.x, bot.vel.z);
-      if (this.slideIntentTimer <= 0 && speed >= 6.4 && bot.grounded && bot.slideBoostCooldown <= 0) {
-        input.crouch = true;
-      }
-      if (bot.sliding && this.wantSlideJump && Math.random() < dt * 4.5) {
-        input.jump = true;
-        input.jumpPressed = true;
-        this.wantSlideJump = false;
-      }
     } else if (this.state === 'PUSH') {
-      // Push forward while weaving with player's strafe cadence
-      this.updateProceduralStrafe(bot, opponent, dt, horizDist);
-      const approach = horizDist > Math.max(4.5, p.preferredRange * 0.65) ? 0.85 : 0.25;
-      desiredX = toOppX * approach + (-toOppZ * this.strafeDir) * 0.65;
-      desiredZ = toOppZ * approach + (toOppX * this.strafeDir) * 0.65;
-      input.sprint = !los || horizDist > 11;
-      if (input.sprint && Math.hypot(bot.vel.x, bot.vel.z) > 6.5 && p.slideJumpRate > 0.35 && bot.slideBoostCooldown <= 0 && Math.random() < dt * p.slideJumpRate * 1.4) {
-        input.crouch = true;
+      if (this.moveDutyActive || !los) {
+        this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
+        const approach = horizDist > Math.max(5.0, p.preferredRange * 0.72) ? 0.62 : 0.22;
+        const lateral = los ? (0.20 + moveSkill * 0.76) : 0.65;
+        desiredX = toOppX * approach + (-toOppZ * this.strafeDir) * lateral;
+        desiredZ = toOppZ * approach + (toOppX * this.strafeDir) * lateral;
+        input.sprint = !los || horizDist > 12;
       }
     } else {
-      // STRAFE_DUEL: Cloned player micro-strafe clips unlock gradually with syncLevel!
-      const sync = p.syncLevel !== undefined ? p.syncLevel : 0.7;
-      const clipProb = sync > 0.2 ? Math.min(0.72, (sync - 0.15) * 0.85) : 0;
-      if (!this.activeClip && p.strafeClips && p.strafeClips.length > 0 && los && Math.random() < clipProb) {
-        this.activeClip = p.strafeClips[Math.floor(Math.random() * p.strafeClips.length)];
-        this.clipIndex = 0;
-        this.clipAccum = 0;
-        this.clipMirror = Math.random() < 0.5 ? 1 : -1;
-      }
-
-      if (this.activeClip && los) {
-        this.clipAccum += dt;
-        if (this.clipAccum >= 1 / 15) {
-          this.clipAccum -= 1 / 15;
-          this.clipIndex += 1;
+      // STRAFE_DUEL
+      if (!this.moveDutyActive && los) {
+        // Low-skill bot pauses movement briefly (at Level 0, mostly stands still)
+        desiredX = 0;
+        desiredZ = 0;
+      } else {
+        const sync = p.syncLevel !== undefined ? p.syncLevel : 0.7;
+        const clipProb = sync > 0.2 ? Math.min(0.72, (sync - 0.15) * 0.85) : 0;
+        if (!this.activeClip && p.strafeClips && p.strafeClips.length > 0 && los && Math.random() < clipProb) {
+          this.activeClip = p.strafeClips[Math.floor(Math.random() * p.strafeClips.length)];
+          this.clipIndex = 0;
+          this.clipAccum = 0;
+          this.clipMirror = Math.random() < 0.5 ? 1 : -1;
         }
-        if (this.clipIndex >= this.activeClip.length) {
-          this.activeClip = null;
-        } else {
-          const step = this.activeClip[this.clipIndex];
-          const rangePull = horizDist > p.preferredRange + 2.5 ? 0.35 : horizDist < p.preferredRange - 3 ? -0.35 : 0;
-          const localR = step.r * this.clipMirror;
-          const localF = Math.max(-1, Math.min(1, step.f * 0.45 + rangePull));
-          desiredX = fwdX * localF + rightX * localR;
-          desiredZ = fwdZ * localF + rightZ * localR;
-          if (step.c) input.crouch = true;
-          if (step.j && bot.grounded) {
-            input.jump = true;
-            input.jumpPressed = true;
+
+        if (this.activeClip && los) {
+          this.clipAccum += dt;
+          if (this.clipAccum >= 1 / 15) {
+            this.clipAccum -= 1 / 15;
+            this.clipIndex += 1;
+          }
+          if (this.clipIndex >= this.activeClip.length) {
+            this.activeClip = null;
+          } else {
+            const step = this.activeClip[this.clipIndex];
+            const rangePull = horizDist > p.preferredRange + 2.5 ? 0.32 : horizDist < p.preferredRange - 3 ? -0.32 : 0;
+            let localR = step.r * this.clipMirror;
+            if (Math.abs(localR) < 0.25 && moveSkill >= 0.45) {
+              this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
+              localR = this.strafeDir * 0.85;
+            }
+            const localF = Math.max(-1, Math.min(1, step.f * 0.40 + rangePull));
+            desiredX = fwdX * localF + rightX * localR;
+            desiredZ = fwdZ * localF + rightZ * localR;
+            if (step.c) input.crouch = true;
+            if (step.j && bot.grounded) {
+              input.jump = true;
+              input.jumpPressed = true;
+            }
           }
         }
-      }
 
-      if (!this.activeClip) {
-        this.updateProceduralStrafe(bot, opponent, dt, horizDist);
-        const rangePull = horizDist > p.preferredRange + 2.0 ? 0.42 : horizDist < p.preferredRange - 2.5 ? -0.38 : 0.0;
-        desiredX = toOppX * rangePull + (-toOppZ * this.strafeDir) * 0.92;
-        desiredZ = toOppZ * rangePull + (toOppX * this.strafeDir) * 0.92;
+        if (!this.activeClip) {
+          this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
+          const rangePull = horizDist > p.preferredRange + 2.5 ? 0.34 : horizDist < p.preferredRange - 2.5 ? -0.32 : 0.0;
+          desiredX = toOppX * rangePull + (-toOppZ * this.strafeDir) * 1.0;
+          desiredZ = toOppZ * rangePull + (toOppX * this.strafeDir) * 1.0;
+        }
       }
     }
 
-    // Crouch-spam during active gunfights matching player's crouchFireRate
-    if (los && !input.sprint && !bot.sliding) {
+    // Crouch-spam during active gunfights matching crouchFireRate (faster pulses for elite bots)
+    if (los && !input.sprint && !bot.sliding && this.slideTechTimer <= 0 && p.crouchFireRate > 0.02) {
       this.crouchPulseTimer -= dt;
       if (this.crouchPulseTimer <= 0) {
-        this.crouchPulseTimer = 0.18 + Math.random() * 0.24;
+        const elite = p.aimLockBoost || 0;
+        this.crouchPulseTimer = (0.24 - elite * 0.05) + Math.random() * (0.24 - elite * 0.06);
         this.crouchActive = Math.random() < p.crouchFireRate;
       }
       if (this.crouchActive) input.crouch = true;
 
-      // Occasional combat jump matching player's combatJumpRate
+      // Occasional combat jump matching combatJumpRate
       if (bot.grounded && p.combatJumpRate > 0.15 && Math.random() < dt * p.combatJumpRate * 0.55) {
         input.jump = true;
         input.jumpPressed = true;
       }
     }
 
-    // Wall-bounce maneuver when airborne next to a wall if player does wall-bounces
-    if (!bot.grounded && bot.wallNormal && p.wallBounceRate > 0.15 && bot.wallBounceCooldown <= 0) {
-      if (Math.random() < 0.3 + p.wallBounceRate * 0.7) {
+    // Wall-bounce execution whenever airborne next to a wall!
+    if (!bot.grounded && bot.wallNormal && p.wallBounceRate >= 0.15 && bot.wallBounceCooldown <= 0) {
+      if (this.wallBounceSeekTimer > 0 || Math.random() < 0.35 + p.wallBounceRate * 0.65) {
         input.jump = true;
         input.jumpPressed = true;
+        this.wallBounceSeekTimer = 0;
+        this.wallBounceDir = null;
       }
     }
 
-    // Obstacle avoidance steering (short ray probes left/center/right)
+    // Obstacle avoidance steering (skipped while intentionally seeking a wall to bounce off!)
     const dLen = Math.hypot(desiredX, desiredZ);
     if (dLen > 0.05) {
       desiredX /= dLen;
       desiredZ /= dLen;
-      const steered = this.avoidObstacles(bot, desiredX, desiredZ, arena);
-      desiredX = steered.x;
-      desiredZ = steered.z;
+      if (this.wallBounceSeekTimer <= 0) {
+        const steered = this.avoidObstacles(bot, desiredX, desiredZ, arena);
+        desiredX = steered.x;
+        desiredZ = steered.z;
+      }
 
-      // Project world desired vector onto bot's local WASD axes
-      // Rookies move more hesitantly until they learn your strafe rhythm
-      const syncMove = p.syncLevel !== undefined ? (0.62 + p.syncLevel * 0.38) : 1.0;
-      input.moveForward = clamp((desiredX * fwdX + desiredZ * fwdZ) * syncMove, -1, 1);
-      input.moveRight = clamp((desiredX * rightX + desiredZ * rightZ) * syncMove, -1, 1);
+      // Scale movement speed smoothly by moveSkill:
+      // Level 0 = 0.18x slow tiny steps (hardly moves); Level 50 = 0.74x; Level 75-100 = full 1.0x!
+      const baseSpeedScale = clamp(0.18 + Math.min(1, moveSkill / 0.75) * 0.82, 0.18, 1.0);
+      const speedScale = (this.slideTechTimer > 0 || this.wallBounceSeekTimer > 0)
+        ? 1.0
+        : (!los ? Math.max(baseSpeedScale, Math.min(1.0, 0.32 + moveSkill * 0.9)) : baseSpeedScale);
+      input.moveForward = clamp((desiredX * fwdX + desiredZ * fwdZ) * speedScale, -1, 1);
+      input.moveRight = clamp((desiredX * rightX + desiredZ * rightZ) * speedScale, -1, 1);
     }
   }
 
-  updateProceduralStrafe(bot, opponent, dt, horizDist) {
+  updateProceduralStrafe(bot, opponent, dt, horizDist, arena = null) {
     const p = this.profile;
+    const perpX = -(opponent.pos.z - bot.pos.z) / horizDist;
+    const perpZ = (opponent.pos.x - bot.pos.x) / horizDist;
+
+    // Immediately reverse strafe if the bot is about to run into a wall or cover on its strafe side
+    if (arena) {
+      const origin = { x: bot.pos.x, y: bot.pos.y + 0.7, z: bot.pos.z };
+      const strafeHit = raycastArena(
+        arena,
+        origin,
+        { x: perpX * this.strafeDir, y: 0, z: perpZ * this.strafeDir },
+        1.75
+      );
+      if (strafeHit) {
+        this.strafeDir = -this.strafeDir;
+        this.strafeTimer = 0.35 + Math.random() * 0.35;
+        return;
+      }
+    }
+
     this.strafeTimer -= dt;
     if (this.strafeTimer <= 0) {
-      const basePeriod = 1 / Math.max(0.45, p.strafeSwitchHz);
-      this.strafeTimer = basePeriod * (0.6 + Math.random() * 0.8);
+      // Scale strafe switch cadence smoothly with skill level (0% slow ~0.35 Hz -> 100% crisp ~3.3 Hz)
+      const moveSkill = this._getMoveSkill();
+      const elite = p.aimLockBoost || 0;
+      const minHz = 0.35 + moveSkill * 0.90;
+      const effectiveHz = Math.max(minHz, (p.strafeSwitchHz || 1.2) * (0.95 + elite * 0.12));
+      const basePeriod = 1 / effectiveHz;
+      // Vary short-cuts and slightly longer swings so movement feels organic, not jittery
+      const swingShape = Math.random() < 0.30 ? (0.55 + Math.random() * 0.30) : (0.75 + Math.random() * 0.60);
+      const minCut = elite > 0.6 ? 0.19 : 0.25;
+      this.strafeTimer = Math.max(minCut, Math.min(1.65, basePeriod * swingShape));
 
       // Compute opponent lateral velocity relative to line-of-sight
-      const perpX = -(opponent.pos.z - bot.pos.z) / horizDist;
-      const perpZ = (opponent.pos.x - bot.pos.x) / horizDist;
       const oppLat = opponent.vel.x * perpX + opponent.vel.z * perpZ;
+      const prevDir = this.strafeDir;
 
-      if (Math.abs(oppLat) > 1.2) {
+      if (Math.abs(oppLat) > 1.2 && Math.random() < 0.65) {
         const oppSign = oppLat > 0 ? 1 : -1;
         // Mirror moves same lateral sign; anti-mirror moves opposite
         this.strafeDir = Math.random() < p.mirrorBias ? oppSign : -oppSign;
+        // Avoid drifting in the exact same direction too long — force natural counter-cuts
+        if (this.strafeDir === prevDir && Math.random() < 0.65) {
+          this.strafeDir = -prevDir;
+        }
       } else {
-        this.strafeDir = -this.strafeDir;
+        this.strafeDir = -prevDir;
       }
     }
   }
@@ -384,17 +566,28 @@ export class AdaptiveBotBrain {
 
   computeAimAndFire(bot, opponent, input, dt, horizDist, los, botEye, oppChest, oppHead) {
     const p = this.profile;
+    const elite = Math.max(
+      p.aimLockBoost || 0,
+      clamp(1 - ((p.trackingErrorDeg ?? 6) - 0.35) / 2.2, 0, 1) * 0.65
+    );
 
-    // Periodically decide chest vs head target point according to learned headshotBias
+    // Periodically decide chest vs head target point according to headshotBias
     this.aimHeadSwitchTimer -= dt;
     if (this.aimHeadSwitchTimer <= 0) {
-      this.aimHeadSwitchTimer = 0.45 + Math.random() * 0.55;
+      this.aimHeadSwitchTimer = (0.45 - elite * 0.25) + Math.random() * (0.50 - elite * 0.25);
       this.aimHeadTarget = Math.random() < p.headshotBias;
     }
 
-    const targetPos = this.aimHeadTarget ? oppHead : oppChest;
+    const baseTarget = this.aimHeadTarget ? oppHead : oppChest;
+    // Slight velocity lead for elite 70-100% bots so they don't lag behind fast side-strafers!
+    const leadSec = los ? elite * 0.035 : 0;
+    const targetPos = {
+      x: baseTarget.x + (opponent.vel.x - bot.vel.x) * leadSec,
+      y: baseTarget.y + (opponent.vel.y - bot.vel.y) * leadSec * 0.5,
+      z: baseTarget.z + (opponent.vel.z - bot.vel.z) * leadSec,
+    };
 
-    // Smooth sinusoidal human-like micro-sway scaled to player's learned trackingErrorDeg
+    // Smooth sinusoidal micro-sway scaled to trackingErrorDeg
     const errRad = (p.trackingErrorDeg * Math.PI) / 180;
     const wobbleYaw =
       (Math.sin(this.time * 3.1 + this.noisePhaseA) * 0.6 +
@@ -407,49 +600,72 @@ export class AdaptiveBotBrain {
     const ty = targetPos.y - botEye.y;
     const tz = targetPos.z - botEye.z;
     const tHoriz = Math.hypot(tx, tz) || 0.01;
+    const tDistSq = tx * tx + tz * tz + 0.01;
 
     const desiredYaw = Math.atan2(-tx, -tz) + wobbleYaw;
     const desiredPitch = Math.atan2(ty, tHoriz) + wobblePitch;
 
-    // Spring-damper aim tracking scaled by training syncLevel (sluggish when Rookie -> crisp when Mirror)
+    // Velocity feedforward angular rate so 70%+ bots stay glued to fast-strafing opponents
+    const relVx = opponent.vel.x - bot.vel.x;
+    const relVz = opponent.vel.z - bot.vel.z;
+    const targetYawRate = (tx * relVz - tz * relVx) / tDistSq; // exact d/dt atan2(-tx, -tz)
+
+    // Spring-damper aim tracking scaled by syncLevel + elite precision lock
     const sync = p.syncLevel !== undefined ? p.syncLevel : 0.7;
     const yawDiff = wrapAngle(desiredYaw - this.aimYaw);
     const pitchDiff = desiredPitch - this.aimPitch;
 
-    const stiffness = los ? (24 + sync * 64) : (16 + sync * 24);
-    const damping = los ? (9 + sync * 7) : (7 + sync * 4);
-    this.aimVelYaw += (yawDiff * stiffness - this.aimVelYaw * damping) * dt;
+    const stiffness = los ? (24 + sync * 64 + elite * 220) : (16 + sync * 24 + elite * 50);
+    const damping = los ? Math.max(9 + sync * 7, Math.sqrt(stiffness) * 1.95) : (7 + sync * 4);
+    const ffYaw = los ? targetYawRate * elite * 0.92 : 0;
+
+    this.aimVelYaw += (yawDiff * stiffness - (this.aimVelYaw - ffYaw) * damping) * dt;
     this.aimVelPitch += (pitchDiff * stiffness - this.aimVelPitch * damping) * dt;
 
     const maxRateRad = (p.flickSpeedDeg * Math.PI) / 180;
     this.aimVelYaw = clamp(this.aimVelYaw, -maxRateRad, maxRateRad);
-    this.aimVelPitch = clamp(this.aimVelPitch, -maxRateRad * 0.75, maxRateRad * 0.75);
+    this.aimVelPitch = clamp(this.aimVelPitch, -maxRateRad * 0.85, maxRateRad * 0.85);
 
     this.aimYaw = wrapAngle(this.aimYaw + this.aimVelYaw * dt);
     this.aimPitch = clamp(this.aimPitch + this.aimVelPitch * dt, -1.35, 1.35);
 
+    // At 70-100% elite skill, apply progressive tracking lock so 70%+ beams and 95%+ is nearly unbeatable
+    if (los && elite > 0.40) {
+      const snap = clamp((elite - 0.40) / 0.60, 0, 1);
+      const pull = snap * snap * 0.82;
+      this.aimYaw = wrapAngle(this.aimYaw + wrapAngle(desiredYaw - this.aimYaw) * pull);
+      this.aimPitch = clamp(this.aimPitch + (desiredPitch - this.aimPitch) * pull, -1.35, 1.35);
+    }
+
     input.yaw = this.aimYaw;
     input.pitch = this.aimPitch;
 
-    // Rookie bots hesitate between short bursts; trained bots maintain steady pressure
+    // Rookie bots hesitate between short bursts; trained & elite bots maintain relentless pressure
     if (this.rookieHesitateTimer > 0) {
       this.rookieHesitateTimer -= dt;
     } else if (sync < 0.45 && Math.random() < dt * (1.2 - sync * 2.2)) {
       this.rookieHesitateTimer = 0.25 + (1 - sync) * 0.35;
     }
 
-    // Firing & ADS decision (respecting learned reaction time!)
-    const totalAimErrDeg = (Math.hypot(yawDiff, pitchDiff) * 180) / Math.PI;
-    const readyToShoot = los && this.losTime >= p.reactionTime && bot.healingTimer <= 0 && this.rookieHesitateTimer <= 0;
+    // Firing & ADS decision (respecting reaction time; elite bots ADS cleanly to eliminate hipfire bloom!)
+    const postYawDiff = wrapAngle(desiredYaw - this.aimYaw);
+    const postPitchDiff = desiredPitch - this.aimPitch;
+    const totalAimErrDeg = (Math.hypot(postYawDiff, postPitchDiff) * 180) / Math.PI;
+    const readyToShoot = los && this.losTime >= p.reactionTime && bot.healingTimer <= 0 && this.rookieHesitateTimer <= 0 && !this._suppressFireForTech;
+    const fireGateDeg = elite > 0.7 ? Math.max(3.2, p.trackingErrorDeg * 3.0) : Math.max(9.5, p.trackingErrorDeg * 2.2);
 
-    if (readyToShoot && totalAimErrDeg < Math.max(9.5, p.trackingErrorDeg * 2.2)) {
+    const weapon = WEAPONS[bot.weaponId];
+    if (readyToShoot && totalAimErrDeg < fireGateDeg) {
       input.fire = true;
       const adsProb = horizDist < 11.5 ? p.adsCloseRate : p.adsMidRate;
-      input.ads = (adsProb > 0.5) || (horizDist > 13.5 && adsProb > 0.3);
+      const eliteAds = elite >= 0.42 && weapon.pellets === 1 && horizDist > 4.0 && !bot.sliding;
+      input.ads = eliteAds || (adsProb > 0.5) || (horizDist > 13.5 && adsProb > 0.3);
+    } else if (los && elite >= 0.5 && weapon.pellets === 1 && horizDist > 5.0 && bot.healingTimer <= 0 && !this._suppressFireForTech && !bot.sliding) {
+      // Pre-ADS while acquiring target so the very first bullet has zero hipfire bloom!
+      input.ads = true;
     }
 
     // Smart reload when behind cover and mag is low
-    const weapon = WEAPONS[bot.weaponId];
     if (!los && bot.ammo[bot.weaponId] < weapon.magSize * 0.45 && bot.reloadTimer <= 0 && bot.healingTimer <= 0) {
       input.reload = true;
     }

@@ -1,5 +1,5 @@
 import * as THREE from '../../vendor/three.module.min.js';
-import { WEAPONS } from '../sim/constants.js';
+import { SCOPES, WEAPONS, normalizeScopeId } from '../sim/constants.js';
 
 const QUALITY_PRESETS = {
   performance: { maxDpr: 1.0, shadows: false },
@@ -411,10 +411,19 @@ export class ArenaRenderer {
     const rail = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.022, 0.30), this.vmAccentMat);
     rail.position.set(0, 0.064, -0.02);
 
-    const opticFrameL = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.055, 0.06), bodyMat);
-    opticFrameL.position.set(-0.032, 0.096, 0.04);
-    const opticFrameR = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.055, 0.06), bodyMat);
-    opticFrameR.position.set(0.032, 0.096, 0.04);
+    this.vmOpticL = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.055, 0.06), bodyMat);
+    this.vmOpticL.position.set(-0.032, 0.096, 0.04);
+    this.vmOpticR = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.055, 0.06), bodyMat);
+    this.vmOpticR.position.set(0.032, 0.096, 0.04);
+    this.vmOpticTop = new THREE.Mesh(new THREE.BoxGeometry(0.074, 0.01, 0.07), bodyMat);
+    this.vmOpticTop.position.set(0, 0.125, 0.04);
+    this.vmOpticTop.visible = false;
+    this.vmOpticTube = new THREE.Mesh(
+      new THREE.BoxGeometry(0.088, 0.068, 0.085),
+      bodyMat
+    );
+    this.vmOpticTube.position.set(0, 0.104, 0.03);
+    this.vmOpticTube.visible = false;
 
     // Subtle translucent muzzle flash (kept small so ADS visibility stays crystal clear)
     this.vmFlashMesh = new THREE.Mesh(
@@ -424,7 +433,11 @@ export class ArenaRenderer {
     this.vmFlashMesh.position.set(0, 0.015, -0.54);
     this.vmFlashMesh.visible = false;
 
-    this.vmRoot.add(this.vmReceiver, this.vmBarrel, mag, rail, opticFrameL, opticFrameR, this.vmFlashMesh);
+    this.vmRoot.add(
+      this.vmReceiver, this.vmBarrel, mag, rail,
+      this.vmOpticL, this.vmOpticR, this.vmOpticTop, this.vmOpticTube,
+      this.vmFlashMesh
+    );
   }
 
   /**
@@ -652,21 +665,33 @@ export class ArenaRenderer {
       this.camera.rotation.z = player.recoilPunchRoll || 0;
     }
 
-    // Dynamic FOV (only call updateProjectionMatrix when FOV meaningfully changed)
+    // Dynamic FOV (per-weapon 1x / 2x / 3x Scope zoom!)
     const weapon = WEAPONS[player.weaponId];
+    const scopeId = normalizeScopeId(player.weaponScopes?.[player.weaponId]);
+    const scopeCfg = SCOPES[scopeId];
+    const adsFovMult = scopeCfg ? scopeCfg.fovMult : weapon.adsFovMult;
     const speed = Math.hypot(player.vel.x, player.vel.z);
     const speedFovBoost = Math.max(0, (speed - 6.0) * 1.35);
     const targetFov = spectating
       ? this.baseFov
-      : (this.baseFov + speedFovBoost) * (1 - player.adsBlend * (1 - weapon.adsFovMult));
+      : (this.baseFov + speedFovBoost) * (1 - player.adsBlend * (1 - adsFovMult));
     const prevFov = this.camera.fov;
     this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 16);
     if (Math.abs(this.camera.fov - prevFov) > 0.005) {
       this.camera.updateProjectionMatrix();
     }
 
-    // 2. Update First-Person Viewmodel (adapts shape & accent per weapon!)
-    this.vmRoot.visible = player.alive;
+    // 2. Update First-Person Viewmodel (seamlessly transitions into 2x Bruiser / 3x Ranger HCOG housing when ADS!)
+    const inHcogOverlay = (scopeId === '2x' || scopeId === '3x') && player.adsBlend > 0.62;
+    this.vmRoot.visible = player.alive && !inHcogOverlay;
+    if (this.vmOpticL && this.vmOpticR && this.vmOpticTop && this.vmOpticTube) {
+      const is3x = scopeId === '3x';
+      const is2x = scopeId === '2x';
+      this.vmOpticL.visible = !is3x;
+      this.vmOpticR.visible = !is3x;
+      this.vmOpticTop.visible = is2x;
+      this.vmOpticTube.visible = is3x;
+    }
     if (player.alive) {
       const bScale = weapon.barrelScale || 1.0;
       this.vmBarrel.scale.y = bScale;
