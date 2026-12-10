@@ -1,4 +1,4 @@
-import { FIXED_DT, WEAPONS, normalizeWeaponId } from './sim/constants.js';
+import { FIXED_DT, SCOPES, WEAPONS, normalizeScopeId, normalizeWeaponId } from './sim/constants.js';
 import { createArena, hasLineOfSight, pickNextMapId } from './sim/arena.js';
 import { createEmptyInput, createFighter, getEyePosition, resetFighter, stepFighter, wrapAngle } from './sim/fighter.js';
 import { RoundTelemetry, loadCareerProfile, recordCareerRound, resetCareerProfile } from './ai/telemetry.js';
@@ -66,9 +66,22 @@ class Echo1v1Game {
       }
     } catch {}
 
+    this.weaponScopes = {
+      viper9: '1x', pulse30: '1x', anvil47: '1x', stalker5: '1x', hawk45: '1x', shatter11: '1x',
+    };
+    try {
+      const savedScopes = JSON.parse(localStorage.getItem('echo_1v1_weapon_scopes_v1') || 'null');
+      if (savedScopes && typeof savedScopes === 'object') {
+        for (const [k, v] of Object.entries(savedScopes)) {
+          this.weaponScopes[normalizeWeaponId(k)] = normalizeScopeId(v);
+        }
+      }
+    } catch {}
+
     // Fighters
     this.player = createFighter('player', this.arena.spawns.player, this.loadout);
     this.player.weaponRecoilMults = this.weaponRecoilMults;
+    this.player.weaponScopes = this.weaponScopes;
     this.bot = createFighter('bot', this.arena.spawns.bot);
     this.teammate = createFighter('teammate', this.arena.spawns.coopSouth[1]);
     this.teammate.isRemote = true;
@@ -98,6 +111,7 @@ class Echo1v1Game {
     if (this.hud.el.loadout1) this.hud.el.loadout1.value = this.loadout[0];
     if (this.hud.el.loadout2) this.hud.el.loadout2.value = this.loadout[1];
     this._syncRecoilSlidersUI();
+    this._syncScopePickersUI();
 
     // Mode: 'bot' (solo) | 'pvp' (1v1 vs friend) | 'coop' (2v2 with friend vs Echo Bots) | 'bot_duel'
     this.mode = 'bot';
@@ -851,6 +865,18 @@ class Echo1v1Game {
     if (this.hud.el.recoil2Val) this.hud.el.recoil2Val.textContent = `${p2}%`;
   }
 
+  _syncScopePickersUI() {
+    const syncPicker = (container, weaponId) => {
+      if (!container) return;
+      const activeScope = normalizeScopeId(this.weaponScopes[weaponId]);
+      container.querySelectorAll('.scope-btn').forEach((btn) => {
+        btn.classList.toggle('active', btn.dataset.scope === activeScope);
+      });
+    };
+    syncPicker(this.hud.el.scopePicker1, this.loadout[0]);
+    syncPicker(this.hud.el.scopePicker2, this.loadout[1]);
+  }
+
   _applyLoadoutChange() {
     this.player.loadout = [this.loadout[0], this.loadout[1]];
     this.player.weaponId = this.player.loadout[this.player.activeSlot] || this.loadout[0];
@@ -858,6 +884,7 @@ class Echo1v1Game {
     this.player.burstRemaining = 0;
     this.player.shotsInBurst = 0;
     this._syncRecoilSlidersUI();
+    this._syncScopePickersUI();
     try { localStorage.setItem('echo_1v1_loadout', JSON.stringify(this.loadout)); } catch {}
   }
 
@@ -1336,7 +1363,8 @@ class Echo1v1Game {
       if (document.pointerLockElement !== this.canvas) return;
       this.usingController = false;
       const adsT = this.player.adsBlend || 0;
-      const effSens = this.sensitivity * (1 - adsT) + this.adsSensitivity * adsT;
+      const scopeScale = SCOPES[normalizeScopeId(this.weaponScopes[this.player.weaponId])]?.adsSensScale ?? 1.0;
+      const effSens = this.sensitivity * (1 - adsT) + (this.adsSensitivity * scopeScale) * adsT;
       const sensScale = 0.0021 * effSens;
       const dyaw = -e.movementX * sensScale;
       const dpitch = -e.movementY * sensScale;
@@ -1690,6 +1718,22 @@ class Echo1v1Game {
     };
     this.hud.el.recoil1Slider?.addEventListener('input', (e) => onRecoilSlider(0, e));
     this.hud.el.recoil2Slider?.addEventListener('input', (e) => onRecoilSlider(1, e));
+
+    const bindScopePicker = (container) => {
+      container?.addEventListener('click', (e) => {
+        const btn = e.target.closest?.('.scope-btn');
+        if (!btn) return;
+        const slotIdx = parseInt(btn.dataset.slot, 10) || 0;
+        const scopeId = normalizeScopeId(btn.dataset.scope);
+        const wid = this.loadout[slotIdx];
+        this.weaponScopes[wid] = scopeId;
+        this.player.weaponScopes = this.weaponScopes;
+        this._syncScopePickersUI();
+        try { localStorage.setItem('echo_1v1_weapon_scopes_v1', JSON.stringify(this.weaponScopes)); } catch {}
+      });
+    };
+    bindScopePicker(this.hud.el.scopePicker1);
+    bindScopePicker(this.hud.el.scopePicker2);
   }
 
   _requestLock() {

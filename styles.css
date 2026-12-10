@@ -576,6 +576,108 @@ kbd {
   width: 100%;
 }
 
+/* Per-Weapon Scope Selector (1x / 2x / 3x) */
+.scope-picker {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.scope-picker-lbl {
+  font-size: 11px;
+  color: var(--muted);
+}
+.scope-btn-group {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  flex: 1;
+  max-width: 132px;
+}
+.scope-btn {
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(15, 23, 42, 0.75);
+  color: #cbd5e1;
+  border-radius: 5px;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 3px 0;
+  cursor: pointer;
+  transition: background 0.12s, border-color 0.12s, color 0.12s;
+}
+.scope-btn:hover { border-color: var(--cyan); color: #fff; }
+.scope-btn.active {
+  background: rgba(56, 189, 248, 0.22);
+  border-color: var(--cyan);
+  color: #fff;
+}
+
+/* Clean ADS Optic Frame Overlay (2x Bruiser / 3x Ranger) */
+#scope-overlay {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 4;
+  opacity: 0;
+  transition: opacity 0.06s linear;
+}
+#scope-overlay.scope-2x .scope-frame {
+  position: relative;
+  width: min(320px, 44vmin);
+  height: min(210px, 30vmin);
+}
+#scope-overlay.scope-2x .scope-corner {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  border-color: rgba(56, 189, 248, 0.52);
+  border-style: solid;
+  border-width: 0;
+}
+#scope-overlay.scope-2x .scope-corner.tl { top: 0; left: 0; border-top-width: 2px; border-left-width: 2px; border-radius: 4px 0 0 0; }
+#scope-overlay.scope-2x .scope-corner.tr { top: 0; right: 0; border-top-width: 2px; border-right-width: 2px; border-radius: 0 4px 0 0; }
+#scope-overlay.scope-2x .scope-corner.bl { bottom: 0; left: 0; border-bottom-width: 2px; border-left-width: 2px; border-radius: 0 0 0 4px; }
+#scope-overlay.scope-2x .scope-corner.br { bottom: 0; right: 0; border-bottom-width: 2px; border-right-width: 2px; border-radius: 0 0 4px 0; }
+#scope-overlay.scope-2x .scope-tick { display: none; }
+
+#scope-overlay.scope-3x {
+  background: radial-gradient(circle at center, transparent 34vmin, rgba(5, 9, 18, 0.58) 44vmin, rgba(5, 9, 18, 0.88) 65vmin);
+}
+#scope-overlay.scope-3x .scope-frame {
+  position: relative;
+  width: min(500px, 68vmin);
+  height: min(500px, 68vmin);
+  border-radius: 50%;
+  border: 2px solid rgba(148, 163, 184, 0.42);
+  box-shadow: 0 0 0 4px rgba(15, 23, 42, 0.55), inset 0 0 28px rgba(5, 9, 18, 0.45);
+}
+#scope-overlay.scope-3x .scope-corner { display: none; }
+#scope-overlay.scope-3x .scope-tick {
+  position: absolute;
+  background: rgba(248, 250, 252, 0.42);
+}
+#scope-overlay.scope-3x .scope-tick.left { left: 10%; top: 50%; width: 22%; height: 1px; transform: translateY(-0.5px); }
+#scope-overlay.scope-3x .scope-tick.right { right: 10%; top: 50%; width: 22%; height: 1px; transform: translateY(-0.5px); }
+#scope-overlay.scope-3x .scope-tick.bottom { left: 50%; bottom: 10%; width: 1px; height: 22%; transform: translateX(-0.5px); }
+
+#scope-badge {
+  position: absolute;
+  right: 10px;
+  bottom: 8px;
+  font-size: 11px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+  color: rgba(56, 189, 248, 0.85);
+  text-shadow: 0 1px 4px rgba(0, 0, 0, 0.8);
+}
+#scope-overlay.scope-3x #scope-badge {
+  right: 18%;
+  bottom: 16%;
+}
+
 .gp-row {
   display: flex;
   align-items: center;

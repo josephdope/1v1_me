@@ -108,10 +108,12 @@ export function resetFighter(fighter, spawn, weaponIdOrLoadout = fighter.loadout
     }
   }
   const prevRecoilMults = fighter.weaponRecoilMults || null;
+  const prevScopes = fighter.weaponScopes || null;
   const fresh = createFighter(fighter.id, spawn, loadout);
   fresh.activeSlot = activeSlot;
   fresh.weaponId = fresh.loadout[activeSlot];
   if (prevRecoilMults) fresh.weaponRecoilMults = prevRecoilMults;
+  if (prevScopes) fresh.weaponScopes = prevScopes;
   Object.assign(fighter, fresh);
 }
 

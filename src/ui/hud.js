@@ -1,4 +1,4 @@
-import { HEALTH, WEAPONS } from '../sim/constants.js';
+import { HEALTH, SCOPES, WEAPONS, normalizeScopeId } from '../sim/constants.js';
 import { getSyncStageLabel } from '../ai/profile.js';
 import { buildCareerCoachReport, buildPerformanceAnalysis } from '../ai/telemetry.js';
 
@@ -28,6 +28,8 @@ export class HUDController {
       tmShieldBar: document.getElementById('tm-shield-bar'),
       tmHpBar: document.getElementById('tm-hp-bar'),
       crosshair: document.getElementById('crosshair'),
+      scopeOverlay: document.getElementById('scope-overlay'),
+      scopeBadge: document.getElementById('scope-badge'),
       hitmarker: document.getElementById('hitmarker'),
       actionProgress: document.getElementById('action-progress'),
       actionLabel: document.getElementById('action-label'),
@@ -125,6 +127,8 @@ export class HUDController {
       recoil1Val: document.getElementById('recoil-1-val'),
       recoil2Slider: document.getElementById('recoil-2-slider'),
       recoil2Val: document.getElementById('recoil-2-val'),
+      scopePicker1: document.getElementById('scope-picker-1'),
+      scopePicker2: document.getElementById('scope-picker-2'),
 
       // PvP Controls
       pvpStatus: document.getElementById('pvp-status'),
@@ -472,18 +476,40 @@ export class HUDController {
     const w2 = WEAPONS[player.loadout?.[1]] || WEAPONS.pulse30;
     this._setToggle('slot1Act', this.el.slot1, 'active', player.activeSlot === 0);
     this._setToggle('slot2Act', this.el.slot2, 'active', player.activeSlot === 1);
-    const s1Key = `1 ${w1.shortName}`;
+    const sc1 = normalizeScopeId(player.weaponScopes?.[w1.id]);
+    const sc2 = normalizeScopeId(player.weaponScopes?.[w2.id]);
+    const s1Key = `1 ${w1.shortName} ${sc1}`;
     if (this._cache.slot1Txt !== s1Key) {
       this._cache.slot1Txt = s1Key;
-      this.el.slot1.innerHTML = `<span>1</span> ${w1.shortName}`;
+      this.el.slot1.innerHTML = `<span>1</span> ${w1.shortName} <small style="opacity:0.72;margin-left:3px;">${sc1}</small>`;
     }
-    const s2Key = `2 ${w2.shortName}`;
+    const s2Key = `2 ${w2.shortName} ${sc2}`;
     if (this._cache.slot2Txt !== s2Key) {
       this._cache.slot2Txt = s2Key;
-      this.el.slot2.innerHTML = `<span>2</span> ${w2.shortName}`;
+      this.el.slot2.innerHTML = `<span>2</span> ${w2.shortName} <small style="opacity:0.72;margin-left:3px;">${sc2}</small>`;
     }
     this._setText('ammoCurr', this.el.ammoCurr, String(player.ammo[player.weaponId]));
     this._setText('ammoMax', this.el.ammoMax, String(w.magSize));
+
+    // Scope Frame Overlay (2x Bruiser / 3x Ranger when ADS; 1x stays fully open)
+    if (this.el.scopeOverlay) {
+      const activeScope = normalizeScopeId(player.weaponScopes?.[player.weaponId]);
+      const showScope = player.alive && player.adsBlend > 0.35 && (activeScope === '2x' || activeScope === '3x');
+      this._setToggle('scHidden', this.el.scopeOverlay, 'hidden', !showScope);
+      if (showScope) {
+        const cls = `scope-${activeScope}`;
+        if (this._cache.scCls !== cls) {
+          this._cache.scCls = cls;
+          this.el.scopeOverlay.className = cls;
+        }
+        const op = String(Math.round(Math.min(1, (player.adsBlend - 0.35) / 0.55) * 100) / 100);
+        if (this._cache.scOp !== op) {
+          this._cache.scOp = op;
+          this.el.scopeOverlay.style.opacity = op;
+        }
+        this._setText('scBadge', this.el.scopeBadge, SCOPES[activeScope]?.shortLabel || activeScope);
+      }
+    }
 
     // Dynamic Crosshair Spread (reflects shotgun width + ADS Precision Choke!)
     let gap;

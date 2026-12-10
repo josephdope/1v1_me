@@ -65,6 +65,16 @@ export const STAR_PELLET_PATTERN = [
   [-0.91, 0.30],
 ];
 
+export const SCOPES = {
+  '1x': { id: '1x', label: '1x HCOG', shortLabel: '1x', fovMult: 0.84, adsSensScale: 1.00 },
+  '2x': { id: '2x', label: '2x Bruiser', shortLabel: '2x', fovMult: 0.56, adsSensScale: 0.78 },
+  '3x': { id: '3x', label: '3x Ranger', shortLabel: '3x', fovMult: 0.38, adsSensScale: 0.60 },
+};
+
+export function normalizeScopeId(id) {
+  return SCOPES[id] ? id : '1x';
+}
+
 // Map legacy internal weapon IDs seamlessly so saved loadouts & profiles never break
 const LEGACY_WEAPON_MAP = {
   v99: 'viper9',

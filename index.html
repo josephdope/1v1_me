@@ -4,25 +4,25 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209v" />
+  <link rel="stylesheet" href="./styles.css?v=20261209w" />
   <script type="importmap">
   {
     "imports": {
-      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209v",
-      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209v",
-      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209v",
-      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209v",
-      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209v",
-      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209v",
-      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209v",
-      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209v",
-      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209v",
-      "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209v",
-      "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209v",
-      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209v",
-      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209v",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209v",
-      "./src/main.js": "./src/main.js?v=20261209v"
+      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209w",
+      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209w",
+      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209w",
+      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209w",
+      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209w",
+      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209w",
+      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209w",
+      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209w",
+      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209w",
+      "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209w",
+      "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209w",
+      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209w",
+      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209w",
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209w",
+      "./src/main.js": "./src/main.js?v=20261209w"
     }
   }
   </script>
@@ -77,6 +77,20 @@
           <div class="bar-track"><div id="bot2-shield-bar" class="bar-fill shield"></div></div>
           <div class="bar-track"><div id="bot2-hp-bar" class="bar-fill hp"></div></div>
         </div>
+      </div>
+    </div>
+
+    <!-- Clean ADS Optic Frame Overlay (2x Bruiser / 3x Ranger — open center, no dot!) -->
+    <div id="scope-overlay" class="hidden">
+      <div class="scope-frame">
+        <span class="scope-corner tl"></span>
+        <span class="scope-corner tr"></span>
+        <span class="scope-corner bl"></span>
+        <span class="scope-corner br"></span>
+        <span class="scope-tick left"></span>
+        <span class="scope-tick right"></span>
+        <span class="scope-tick bottom"></span>
+        <span id="scope-badge">2x</span>
       </div>
     </div>
 
@@ -192,6 +206,14 @@
                     <option value="shatter11">Shatter-11 (Choke Shotgun)</option>
                   </select>
                 </label>
+                <div class="scope-picker" id="scope-picker-1">
+                  <span class="scope-picker-lbl">Scope</span>
+                  <div class="scope-btn-group">
+                    <button type="button" class="scope-btn active" data-slot="0" data-scope="1x">1x</button>
+                    <button type="button" class="scope-btn" data-slot="0" data-scope="2x">2x</button>
+                    <button type="button" class="scope-btn" data-slot="0" data-scope="3x">3x</button>
+                  </div>
+                </div>
                 <label class="recoil-slider-row">
                   <span>Recoil <strong id="recoil-1-val">100%</strong></span>
                   <input id="recoil-1-slider" type="range" min="0" max="200" step="5" value="100" />
@@ -209,6 +231,14 @@
                     <option value="shatter11">Shatter-11 (Choke Shotgun)</option>
                   </select>
                 </label>
+                <div class="scope-picker" id="scope-picker-2">
+                  <span class="scope-picker-lbl">Scope</span>
+                  <div class="scope-btn-group">
+                    <button type="button" class="scope-btn active" data-slot="1" data-scope="1x">1x</button>
+                    <button type="button" class="scope-btn" data-slot="1" data-scope="2x">2x</button>
+                    <button type="button" class="scope-btn" data-slot="1" data-scope="3x">3x</button>
+                  </div>
+                </div>
                 <label class="recoil-slider-row">
                   <span>Recoil <strong id="recoil-2-val">100%</strong></span>
                   <input id="recoil-2-slider" type="range" min="0" max="200" step="5" value="100" />
@@ -537,7 +567,7 @@
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209v"></script>
-  <script type="module" src="./src/main.js?v=20261209v"></script>
+  <script src="./vendor/peerjs.min.js?v=20261209w"></script>
+  <script type="module" src="./src/main.js?v=20261209w"></script>
 </body>
 </html>
