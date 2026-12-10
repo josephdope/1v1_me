@@ -408,13 +408,13 @@ export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random')
     adsCloseRate: sampleCurve(s, [[0, 0.12], [60, 0.35], [70, 0.62], [95, 0.88], [100, 0.94]]),
     adsMidRate: sampleCurve(s, [[0, 0.25], [50, 0.70], [70, 0.92], [100, 0.98]]),
 
-    // Movement skill scaling (0% barely moves; 100% nonstop Apex movement demon!)
-    strafeSwitchHz: sampleCurve(s, [[0, 0.35], [25, 0.9], [50, 1.85], [70, 2.85], [85, 3.5], [95, 4.1], [100, 4.5]]),
-    mirrorBias: sampleCurve(s, [[0, 0.52], [50, 0.40], [70, 0.26], [95, 0.16], [100, 0.12]]),
-    crouchFireRate: sampleCurve(s, [[0, 0.0], [35, 0.08], [55, 0.24], [70, 0.46], [85, 0.62], [95, 0.76], [100, 0.84]]),
-    slideJumpRate: sampleCurve(s, [[0, 0.0], [30, 0.06], [50, 0.28], [70, 0.65], [85, 0.86], [95, 0.96], [100, 1.0]]),
-    wallBounceRate: sampleCurve(s, [[0, 0.0], [45, 0.05], [70, 0.42], [85, 0.65], [95, 0.85], [100, 0.95]]),
-    combatJumpRate: sampleCurve(s, [[0, 0.0], [50, 0.08], [70, 0.20], [95, 0.30], [100, 0.36]]),
+    // Movement skill scaling (0% barely moves; 100% smooth, disciplined Apex movement)
+    strafeSwitchHz: sampleCurve(s, [[0, 0.30], [25, 0.75], [50, 1.45], [70, 2.15], [85, 2.65], [95, 3.05], [100, 3.35]]),
+    mirrorBias: sampleCurve(s, [[0, 0.52], [50, 0.42], [70, 0.30], [95, 0.20], [100, 0.16]]),
+    crouchFireRate: sampleCurve(s, [[0, 0.0], [35, 0.06], [55, 0.18], [70, 0.34], [85, 0.46], [95, 0.56], [100, 0.62]]),
+    slideJumpRate: sampleCurve(s, [[0, 0.0], [35, 0.04], [55, 0.18], [70, 0.42], [85, 0.56], [95, 0.66], [100, 0.72]]),
+    wallBounceRate: sampleCurve(s, [[0, 0.0], [50, 0.04], [70, 0.26], [85, 0.42], [95, 0.55], [100, 0.62]]),
+    combatJumpRate: sampleCurve(s, [[0, 0.0], [55, 0.06], [75, 0.14], [95, 0.20], [100, 0.22]]),
 
     // Tactical IQ scaling
     preferredRange: sampleCurve(s, [[0, 15.8], [50, 12.6], [70, 11.2], [95, 10.2], [100, 9.8]]),

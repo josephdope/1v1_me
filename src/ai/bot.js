@@ -270,10 +270,10 @@ export class AdaptiveBotBrain {
       bot.healingTimer <= 0 &&
       horizDist > 5.0
     ) {
-      const trigRate = this.state === 'SLIDE_PEEK' ? 3.2 : (p.slideJumpRate * 0.72);
+      const trigRate = this.state === 'SLIDE_PEEK' ? 2.2 : (p.slideJumpRate * 0.42);
       if (Math.random() < dt * trigRate) {
         this.slideTechTimer = 0.44;
-        this.wantSlideJump = Math.random() < (0.45 + p.slideJumpRate * 0.55);
+        this.wantSlideJump = Math.random() < (0.40 + p.slideJumpRate * 0.55);
       }
     }
 
@@ -288,7 +288,7 @@ export class AdaptiveBotBrain {
       this.wallBounceSeekTimer <= 0 &&
       bot.healingTimer <= 0
     ) {
-      if (Math.random() < dt * p.wallBounceRate * 2.4) {
+      if (Math.random() < dt * p.wallBounceRate * 1.25) {
         const origin = { x: bot.pos.x, y: bot.pos.y + 0.85, z: bot.pos.z };
         const probes = [
           { x: rightX, z: rightZ },
@@ -308,7 +308,7 @@ export class AdaptiveBotBrain {
         if (bestWallDir) {
           this.wallBounceDir = bestWallDir;
           this.wallBounceSeekTimer = 0.46;
-          this.wallBouncePlanCd = 2.6 - p.wallBounceRate * 1.25;
+          this.wallBouncePlanCd = 3.8 - p.wallBounceRate * 1.4;
           input.jump = true;
           input.jumpPressed = true;
           this.currentIntentLabel = 'WALL BOUNCING';
@@ -447,7 +447,7 @@ export class AdaptiveBotBrain {
       this.crouchPulseTimer -= dt;
       if (this.crouchPulseTimer <= 0) {
         const elite = p.aimLockBoost || 0;
-        this.crouchPulseTimer = (0.18 - elite * 0.06) + Math.random() * (0.22 - elite * 0.08);
+        this.crouchPulseTimer = (0.24 - elite * 0.05) + Math.random() * (0.24 - elite * 0.06);
         this.crouchActive = Math.random() < p.crouchFireRate;
       }
       if (this.crouchActive) input.crouch = true;
@@ -514,16 +514,16 @@ export class AdaptiveBotBrain {
 
     this.strafeTimer -= dt;
     if (this.strafeTimer <= 0) {
-      // Scale strafe switch cadence cleanly with skill level (0% slow ~0.4 Hz -> 100% rapid ~4.5 Hz)
+      // Scale strafe switch cadence smoothly with skill level (0% slow ~0.35 Hz -> 100% crisp ~3.3 Hz)
       const moveSkill = this._getMoveSkill();
       const elite = p.aimLockBoost || 0;
-      const minHz = 0.40 + moveSkill * 1.10;
-      const effectiveHz = Math.max(minHz, (p.strafeSwitchHz || 1.2) * (1.05 + elite * 0.22));
+      const minHz = 0.35 + moveSkill * 0.90;
+      const effectiveHz = Math.max(minHz, (p.strafeSwitchHz || 1.2) * (0.95 + elite * 0.12));
       const basePeriod = 1 / effectiveHz;
-      // Vary short-cuts and slightly longer swings so movement feels organic, not robotic
-      const swingShape = Math.random() < 0.35 ? (0.45 + Math.random() * 0.35) : (0.65 + Math.random() * 0.65);
-      const minCut = elite > 0.6 ? 0.13 : 0.20;
-      this.strafeTimer = Math.max(minCut, Math.min(1.6, basePeriod * swingShape));
+      // Vary short-cuts and slightly longer swings so movement feels organic, not jittery
+      const swingShape = Math.random() < 0.30 ? (0.55 + Math.random() * 0.30) : (0.75 + Math.random() * 0.60);
+      const minCut = elite > 0.6 ? 0.19 : 0.25;
+      this.strafeTimer = Math.max(minCut, Math.min(1.65, basePeriod * swingShape));
 
       // Compute opponent lateral velocity relative to line-of-sight
       const oppLat = opponent.vel.x * perpX + opponent.vel.z * perpZ;
