@@ -114,22 +114,23 @@ export class AdaptiveBotBrain {
       input.weaponSlot = 1;
     }
 
-    // Apply Practice Bot Style opening behavior (so Aggro Close rushes immediately, Sniper holds angle, etc.)
+    // Apply Practice Bot Style opening behavior (respecting skill level — low-level bots don't slide-jump out of spawn!)
     const pStyle = p.practiceStyle || 'balanced';
+    const openMoveSkill = this._getMoveSkill();
     if (!this.openerApplied && this._isPracticeBot() && pStyle !== 'balanced' && this.time < 0.25) {
       this.openerApplied = true;
       if (pStyle === 'aggro_close') {
         this.state = 'PUSH';
         this.stateTimer = 1.8;
-        this.slideTechTimer = p.slideJumpRate >= 0.2 ? 0.50 : 0;
-        this.wantSlideJump = true;
+        this.slideTechTimer = (openMoveSkill >= 0.45 && p.slideJumpRate >= 0.20) ? 0.50 : 0;
+        this.wantSlideJump = openMoveSkill >= 0.45;
         this.currentIntentLabel = 'RUSHING CLOSE';
       } else if (pStyle === 'close_movement') {
-        this.state = 'SLIDE_PEEK';
+        this.state = openMoveSkill >= 0.62 ? 'SLIDE_PEEK' : 'STRAFE_DUEL';
         this.stateTimer = 1.5;
-        this.slideTechTimer = 0.52;
-        this.wantSlideJump = true;
-        this.currentIntentLabel = 'SLIDE ENTRY';
+        this.slideTechTimer = (openMoveSkill >= 0.62 && p.slideJumpRate >= 0.24) ? 0.52 : 0;
+        this.wantSlideJump = openMoveSkill >= 0.62;
+        this.currentIntentLabel = openMoveSkill >= 0.62 ? 'SLIDE ENTRY' : 'STRAFE DUELING';
       } else if (pStyle === 'sniper' || pStyle === 'long_beamer') {
         // Swing wide laterally to acquire an immediate long-range firing lane!
         this.state = 'STRAFE_DUEL';
@@ -243,7 +244,7 @@ export class AdaptiveBotBrain {
       if (horizDist > p.preferredRange + 1.2) scorePush += 0.85;
       scoreCover *= 0.35;
       scoreHeal *= 0.45;
-      scoreSlidePeek += 0.22;
+      if (scoreSlidePeek > 0) scoreSlidePeek += 0.22;
     } else if (pStyle === 'long_beamer') {
       scorePush -= 0.65;
       if (!los && healthy) {
@@ -266,7 +267,7 @@ export class AdaptiveBotBrain {
       scoreSlidePeek *= 0.20;
     } else if (pStyle === 'close_movement') {
       if (horizDist > p.preferredRange + 2.0) scorePush += 0.55;
-      scoreSlidePeek += 0.42;
+      if (scoreSlidePeek > 0) scoreSlidePeek += 0.42;
       scoreCover *= 0.50;
     }
 
@@ -334,13 +335,8 @@ export class AdaptiveBotBrain {
 
   _getMoveSkill() {
     const p = this.profile;
-    if (p.skillPct !== undefined) {
-      const base = clamp(p.skillPct / 100, 0, 1);
-      // Close-Range Movement practice bot unlocks responsive strafing & movement tech even at lower skill sliders!
-      if (p.practiceStyle === 'close_movement') return clamp(Math.max(base, 0.58 + base * 0.42), 0, 1);
-      if (p.practiceStyle === 'aggro_close') return clamp(Math.max(base, 0.62 + base * 0.38), 0, 1);
-      return base;
-    }
+    // Practice Bots scale movement strictly and honestly with the 0..100 Skill Slider!
+    if (p.skillPct !== undefined) return clamp(p.skillPct / 100, 0, 1);
     return clamp(0.18 + (p.syncLevel !== undefined ? p.syncLevel : 0.7) * 0.82, 0, 1);
   }
 
@@ -357,20 +353,22 @@ export class AdaptiveBotBrain {
     const rightX = Math.cos(bot.yaw);
     const rightZ = -Math.sin(bot.yaw);
 
-    // Skill-scaled movement duty cycle:
-    // Level 0 (~0.0) hardly moves; Level 48%+ & close-range styles strafe 100% nonstop in fights!
+    // Skill-scaled movement duty cycle across ALL styles:
+    // 0% (~6% occasional tiny step) -> 25% (~28% slow casual steps) -> 50% (~64% active) -> 80%+ (100% nonstop!)
     const pStyleMove = p.practiceStyle || 'balanced';
     const isCloseStyle = pStyleMove === 'aggro_close' || pStyleMove === 'close_movement';
-    if (moveSkill >= 0.48 || isCloseStyle || !los) {
+    const dutySkill = clamp(moveSkill * (isCloseStyle ? 1.08 : 1.0), 0, 1);
+    if (dutySkill >= 0.80) {
       this.moveDutyActive = true;
     } else {
       this.moveDutyTimer -= dt;
       if (this.moveDutyTimer <= 0) {
-        const activeChance = 0.12 + (moveSkill / 0.48) * 0.88;
+        const norm = dutySkill / 0.80;
+        const activeChance = 0.06 + Math.pow(norm, 1.25) * 0.94;
         this.moveDutyActive = Math.random() < activeChance;
         this.moveDutyTimer = this.moveDutyActive
-          ? (0.42 + moveSkill * 1.05 + Math.random() * 0.35)
-          : (0.45 + (1 - moveSkill) * 1.15 + Math.random() * 0.35);
+          ? (0.28 + dutySkill * 0.85 + Math.random() * 0.25)
+          : (0.45 + (1 - dutySkill) * 1.35 + Math.random() * 0.35);
       }
     }
 
@@ -392,10 +390,10 @@ export class AdaptiveBotBrain {
       this.slideHoldTime = 0;
     }
 
-    // Trigger mid-fight Slide-Jump bursts cleanly (Aggro Close saves slides for gap-closing > 9.5m so it stays grounded for crisp A-D strafing up close!)
+    // Trigger mid-fight Slide-Jump bursts cleanly (Practice Bots require genuine skill level before popping tech!)
     const pStyle = p.practiceStyle || 'balanced';
     const isMovePractice = pStyle === 'close_movement' || pStyle === 'aggro_close';
-    const slideMidGate = (this._isPracticeBot() && !isMovePractice) ? 0.25 : 0.07;
+    const slideMidGate = this._isPracticeBot() ? (isMovePractice ? 0.24 : 0.28) : 0.07;
     const minSlideDist = pStyle === 'aggro_close' ? 9.5 : 4.6;
     if (
       p.slideJumpRate >= slideMidGate &&
@@ -407,8 +405,8 @@ export class AdaptiveBotBrain {
       bot.healingTimer <= 0 &&
       horizDist > minSlideDist
     ) {
-      const styleBoost = pStyle === 'close_movement' ? 1.55 : (pStyle === 'aggro_close' ? 1.25 : 1.0);
-      const trigRate = (this.state === 'SLIDE_PEEK' ? 2.2 : (p.slideJumpRate * 0.58)) * styleBoost;
+      const styleBoost = pStyle === 'close_movement' ? 1.45 : (pStyle === 'aggro_close' ? 1.15 : 1.0);
+      const trigRate = (this.state === 'SLIDE_PEEK' ? 2.0 : (p.slideJumpRate * 0.58)) * styleBoost;
       if (Math.random() < dt * trigRate) {
         this.slideTechTimer = 0.44;
         this.wantSlideJump = Math.random() < (0.45 + p.slideJumpRate * 0.52);
@@ -416,7 +414,7 @@ export class AdaptiveBotBrain {
     }
 
     // Deliberate Wall-Bounce initiator when fighting near walls/pillars
-    const wbGate = (this._isPracticeBot() && pStyle !== 'close_movement') ? 0.25 : 0.07;
+    const wbGate = this._isPracticeBot() ? (pStyle === 'close_movement' ? 0.18 : 0.25) : 0.07;
     if (
       p.wallBounceRate >= wbGate &&
       bot.grounded &&
@@ -518,13 +516,15 @@ export class AdaptiveBotBrain {
         }
       }
     } else if (this.state === 'SLIDE_PEEK') {
-      this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
-      const flankSign = this.strafeDir || 1;
-      const perpX = -toOppZ * flankSign;
-      const perpZ = toOppX * flankSign;
-      desiredX = toOppX * 0.42 + perpX * 0.91;
-      desiredZ = toOppZ * 0.42 + perpZ * 0.91;
-      input.sprint = !los || horizDist > 10.5;
+      if (this.moveDutyActive || !los) {
+        this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
+        const flankSign = this.strafeDir || 1;
+        const perpX = -toOppZ * flankSign;
+        const perpZ = toOppX * flankSign;
+        desiredX = toOppX * 0.42 + perpX * 0.91;
+        desiredZ = toOppZ * 0.42 + perpZ * 0.91;
+        input.sprint = (!los || horizDist > 10.5) && moveSkill >= 0.35;
+      }
     } else if (this.state === 'PUSH') {
       if (this.moveDutyActive || !los) {
         this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
@@ -673,11 +673,12 @@ export class AdaptiveBotBrain {
         desiredZ = steered.z;
       }
 
-      // Scale movement speed smoothly by moveSkill (reaches full 100% strafe speed by ~58% skill; close-range styles move fast!)
-      const baseSpeedScale = clamp(0.18 + Math.min(1, moveSkill / 0.58) * 0.82, 0.18, 1.0);
+      // Scale movement speed smoothly across the FULL 0..100% skill range:
+      // 0% = 0.08x (~0.6 m/s barely moves) -> 25% = 0.28x -> 50% = 0.54x -> 75% = 0.80x -> 95-100% = full 1.0x (7.4 m/s)!
+      const baseSpeedScale = clamp(0.08 + Math.pow(Math.min(1, moveSkill / 0.95), 1.08) * 0.92, 0.08, 1.0);
       const speedScale = (this.slideTechTimer > 0 || this.wallBounceSeekTimer > 0)
-        ? 1.0
-        : (!los ? Math.max(baseSpeedScale, Math.min(1.0, 0.32 + moveSkill * 0.9)) : baseSpeedScale);
+        ? Math.max(baseSpeedScale, clamp(0.55 + moveSkill * 0.45, 0.55, 1.0))
+        : (!los ? Math.max(baseSpeedScale, clamp(0.18 + moveSkill * 0.82, 0.18, 1.0)) : baseSpeedScale);
       input.moveForward = clamp((desiredX * fwdX + desiredZ * fwdZ) * speedScale, -1, 1);
       input.moveRight = clamp((desiredX * rightX + desiredZ * rightZ) * speedScale, -1, 1);
     }
@@ -713,32 +714,34 @@ export class AdaptiveBotBrain {
       const prevDir = this.strafeDir || 1;
       const oppLat = opponent.vel.x * perpX + opponent.vel.z * perpZ;
 
-      // Aggressive Close-Range: crisp, relentless full-width back-and-forth A-D strafing!
+      // Aggressive Close-Range: skill-scaled back-and-forth A-D strafing!
+      // Low skill = slow gentle L<->R swings; 75-100% skill = blistering pro A-D cuts!
       if (p.practiceStyle === 'aggro_close') {
-        // Snappy Apex close-range A-D cadence (~2.2-3.0 reversals/sec, full lateral speed L <-> R)
+        const paceScale = 4.0 - moveSkill * 3.12; // 0%: 4.0x slow drift -> 50%: 2.44x -> 80%: 1.50x -> 100%: 0.88x pro cuts!
         const roll = Math.random();
+        let rawT;
         if (roll < 0.32) {
-          this.strafeTimer = 0.16 + Math.random() * 0.08; // fast counter-cut
+          rawT = 0.16 + Math.random() * 0.08;
         } else if (roll < 0.85) {
-          this.strafeTimer = 0.23 + Math.random() * 0.13; // crisp full-speed A-D swing
+          rawT = 0.23 + Math.random() * 0.13;
         } else {
-          this.strafeTimer = 0.36 + Math.random() * 0.12; // wide bias pull
+          rawT = 0.36 + Math.random() * 0.12;
         }
-        // Always decisively reverse back-and-forth (never drift lazily one way)
+        this.strafeTimer = clamp(rawT * paceScale, 0.15, 2.2);
         this.strafeDir = -prevDir;
         return;
       }
 
-      // Scale strafe switch cadence smoothly with skill level & boost close-range A-D weaving
+      // Scale strafe switch cadence smoothly with skill level
       const isCloseStyle = p.practiceStyle === 'close_movement';
-      const minHz = 0.42 + moveSkill * 1.15;
-      const closeBoost = isCloseStyle ? 1.18 : 1.06;
-      const effectiveHz = Math.max(minHz, (p.strafeSwitchHz || 1.35) * closeBoost * (0.95 + elite * 0.12));
+      const minHz = 0.24 + moveSkill * 1.10;
+      const closeBoost = isCloseStyle ? (1.0 + moveSkill * 0.22) : 1.0;
+      const effectiveHz = Math.max(minHz, (p.strafeSwitchHz || 1.2) * closeBoost * (0.95 + elite * 0.12));
       const basePeriod = 1 / effectiveHz;
       // Vary short-cuts and slightly longer swings so movement feels organic, not jittery
       const swingShape = Math.random() < 0.35 ? (0.50 + Math.random() * 0.28) : (0.72 + Math.random() * 0.52);
-      const minCut = (elite > 0.6 || isCloseStyle) ? 0.17 : 0.22;
-      this.strafeTimer = Math.max(minCut, Math.min(1.45, basePeriod * swingShape));
+      const minCut = (elite > 0.6 || (isCloseStyle && moveSkill >= 0.65)) ? 0.17 : 0.24;
+      this.strafeTimer = Math.max(minCut, Math.min(1.85, basePeriod * swingShape));
 
       // Honor trainer's left/right strafe bias or mirror/anti-mirror!
       const leftBias = p.strafeLeftRatio ?? 0.5;

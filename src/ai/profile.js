@@ -500,7 +500,7 @@ export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random',
     // Movement skill scaling (0% barely moves; 100% smooth, disciplined Apex movement)
     strafeSwitchHz: sampleCurve(s, [[0, 0.30], [25, 0.75], [50, 1.45], [70, 2.15], [85, 2.65], [95, 3.05], [100, 3.35]]),
     mirrorBias: sampleCurve(s, [[0, 0.52], [50, 0.42], [70, 0.30], [95, 0.20], [100, 0.16]]),
-    crouchFireRate: sampleCurve(s, [[0, 0.0], [35, 0.06], [55, 0.18], [70, 0.34], [85, 0.46], [95, 0.56], [100, 0.62]]),
+    crouchFireRate: sampleCurve(s, [[0, 0.0], [35, 0.05], [55, 0.14], [70, 0.26], [85, 0.36], [95, 0.42], [100, 0.46]]),
     slideJumpRate: sampleCurve(s, [[0, 0.0], [35, 0.04], [55, 0.18], [70, 0.42], [85, 0.56], [95, 0.66], [100, 0.72]]),
     wallBounceRate: sampleCurve(s, [[0, 0.0], [50, 0.04], [70, 0.26], [85, 0.42], [95, 0.55], [100, 0.62]]),
     combatJumpRate: sampleCurve(s, [[0, 0.0], [55, 0.06], [75, 0.14], [95, 0.20], [100, 0.22]]),
@@ -516,56 +516,58 @@ export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random',
     strafeClips: [],
   };
 
-  // Shape profile traits distinctly by Practice Style (scales naturally with the 0..100 skill slider!)
+  // Shape profile traits distinctly by Practice Style while ALWAYS respecting the 0..100 skill slider!
+  // (Multipliers scale the base skill curve so 0-25% bots stay genuinely slow & simple while 75-100% bots shine!)
   if (styleId === 'aggro_close') {
-    prof.preferredRange = sampleCurve(s, [[0, 7.6], [50, 6.2], [100, 5.2]]);
-    prof.reactionTime = clamp(prof.reactionTime * 0.78, 0.035, 0.42);
-    prof.aggressionOnCrack = clamp(0.75 + t * 0.25, 0.75, 1.0);
+    prof.preferredRange = sampleCurve(s, [[0, 8.0], [50, 6.4], [100, 5.2]]);
+    prof.reactionTime = clamp(prof.reactionTime * (0.95 - t * 0.18), 0.035, 0.62);
+    prof.aggressionOnCrack = clamp(0.42 + t * 0.58, 0.42, 1.0);
     prof.coverUsage = clamp(prof.coverUsage * 0.24, 0.02, 0.16);
     prof.retreatOnCracked = clamp(prof.retreatOnCracked * 0.30, 0.03, 0.26);
     prof.healTendency = clamp(prof.healTendency * 0.36, 0.02, 0.28);
-    prof.slideJumpRate = clamp(Math.max(prof.slideJumpRate, 0.24 + t * 0.44), 0.12, 0.75);
+    prof.slideJumpRate = clamp(prof.slideJumpRate * 1.15, 0.0, 0.80);
+    prof.crouchFireRate = clamp(prof.crouchFireRate * 0.82, 0.0, 0.38);
     prof.adsCloseRate = clamp(prof.adsCloseRate * 0.22, 0.04, 0.20);
-    prof.mirrorBias = clamp(Math.min(prof.mirrorBias, 0.20 - t * 0.12), 0.08, 0.20);
-    prof.strafeSwitchHz = clamp(Math.max(prof.strafeSwitchHz * 1.38, 2.15 + t * 1.65), 1.85, 3.85);
+    prof.mirrorBias = sampleCurve(s, [[0, 0.50], [35, 0.38], [70, 0.18], [100, 0.08]]);
+    prof.strafeSwitchHz = clamp(prof.strafeSwitchHz * 1.28, 0.30, 3.85);
   } else if (styleId === 'long_beamer') {
     prof.preferredRange = sampleCurve(s, [[0, 18.5], [50, 20.0], [100, 21.5]]);
     prof.trackingErrorDeg = clamp(prof.trackingErrorDeg * 0.72, 0.06, 9.8);
     prof.aimLockBoost = clamp(prof.aimLockBoost + (s >= 30 ? 0.14 : 0.05), 0, 1.0);
     prof.adsCloseRate = clamp(Math.max(prof.adsCloseRate, 0.58 + t * 0.36), 0.30, 0.96);
     prof.adsMidRate = clamp(Math.max(prof.adsMidRate, 0.86 + t * 0.13), 0.65, 0.99);
-    prof.coverUsage = clamp(0.32 + t * 0.46, 0.28, 0.78);
-    prof.retreatOnCracked = clamp(0.35 + t * 0.55, 0.25, 0.92);
-    prof.healTendency = clamp(0.28 + t * 0.58, 0.20, 0.88);
+    prof.coverUsage = clamp(0.18 + t * 0.60, 0.16, 0.78);
+    prof.retreatOnCracked = clamp(0.20 + t * 0.70, 0.16, 0.92);
+    prof.healTendency = clamp(0.15 + t * 0.72, 0.12, 0.88);
     prof.aggressionOnCrack = clamp(prof.aggressionOnCrack * 0.52, 0.12, 0.58);
     prof.slideJumpRate = clamp(prof.slideJumpRate * 0.45, 0.0, 0.34);
     prof.wallBounceRate = clamp(prof.wallBounceRate * 0.30, 0.0, 0.20);
   } else if (styleId === 'sniper') {
     prof.preferredRange = sampleCurve(s, [[0, 21.0], [50, 23.0], [100, 25.0]]);
     prof.trackingErrorDeg = clamp(prof.trackingErrorDeg * 0.65, 0.05, 8.8);
-    prof.headshotBias = clamp(prof.headshotBias + 0.26 + t * 0.10, 0.18, 0.96);
-    prof.flickSpeedDeg = clamp(prof.flickSpeedDeg * 1.20, 120, 1850);
+    prof.headshotBias = clamp(prof.headshotBias + 0.18 + t * 0.18, 0.14, 0.96);
+    prof.flickSpeedDeg = clamp(prof.flickSpeedDeg * 1.18, 110, 1850);
     prof.aimLockBoost = clamp(prof.aimLockBoost + (s >= 25 ? 0.12 : 0.04), 0, 1.0);
     prof.adsCloseRate = clamp(Math.max(prof.adsCloseRate, 0.70 + t * 0.26), 0.45, 0.98);
     prof.adsMidRate = 0.99;
-    prof.coverUsage = clamp(0.45 + t * 0.42, 0.40, 0.88);
-    prof.retreatOnCracked = clamp(0.45 + t * 0.48, 0.35, 0.94);
-    prof.healTendency = clamp(0.35 + t * 0.55, 0.25, 0.90);
+    prof.coverUsage = clamp(0.24 + t * 0.62, 0.22, 0.88);
+    prof.retreatOnCracked = clamp(0.25 + t * 0.68, 0.20, 0.94);
+    prof.healTendency = clamp(0.18 + t * 0.70, 0.14, 0.90);
     prof.aggressionOnCrack = clamp(prof.aggressionOnCrack * 0.38, 0.10, 0.45);
-    prof.strafeSwitchHz = clamp(prof.strafeSwitchHz * 0.72, 0.28, 2.2);
+    prof.strafeSwitchHz = clamp(prof.strafeSwitchHz * 0.72, 0.22, 2.2);
     prof.crouchFireRate = clamp(prof.crouchFireRate * 0.45, 0.0, 0.28);
     prof.slideJumpRate = clamp(prof.slideJumpRate * 0.35, 0.0, 0.25);
     prof.wallBounceRate = 0.0;
   } else if (styleId === 'close_movement') {
-    prof.preferredRange = sampleCurve(s, [[0, 8.6], [50, 7.2], [100, 6.0]]);
-    prof.reactionTime = clamp(prof.reactionTime * 0.80, 0.035, 0.46);
-    prof.strafeSwitchHz = clamp(Math.max(prof.strafeSwitchHz * 1.40, 1.55 + t * 2.55), 1.05, 4.1);
-    prof.mirrorBias = clamp(Math.min(prof.mirrorBias, 0.24 - t * 0.16), 0.08, 0.28);
-    prof.crouchFireRate = clamp(Math.max(prof.crouchFireRate * 1.52, 0.28 + t * 0.56), 0.16, 0.86);
-    prof.slideJumpRate = clamp(Math.max(prof.slideJumpRate * 1.60, 0.36 + t * 0.58), 0.22, 0.95);
-    prof.wallBounceRate = clamp(Math.max(prof.wallBounceRate * 1.80, 0.28 + t * 0.62), 0.18, 0.92);
-    prof.combatJumpRate = clamp(Math.max(prof.combatJumpRate * 1.75, 0.16 + t * 0.28), 0.10, 0.48);
-    prof.aggressionOnCrack = clamp(0.62 + t * 0.36, 0.55, 0.98);
+    prof.preferredRange = sampleCurve(s, [[0, 9.2], [50, 7.6], [100, 6.2]]);
+    prof.reactionTime = clamp(prof.reactionTime * (0.96 - t * 0.16), 0.035, 0.62);
+    prof.strafeSwitchHz = clamp(prof.strafeSwitchHz * 1.32, 0.30, 4.0);
+    prof.mirrorBias = sampleCurve(s, [[0, 0.50], [35, 0.36], [70, 0.16], [100, 0.08]]);
+    prof.crouchFireRate = clamp(prof.crouchFireRate * 1.20, 0.0, 0.54);
+    prof.slideJumpRate = clamp(prof.slideJumpRate * 1.45, 0.0, 0.95);
+    prof.wallBounceRate = clamp(prof.wallBounceRate * 1.55, 0.0, 0.92);
+    prof.combatJumpRate = clamp(prof.combatJumpRate * 1.55, 0.0, 0.48);
+    prof.aggressionOnCrack = clamp(0.38 + t * 0.60, 0.35, 0.98);
     prof.coverUsage = clamp(prof.coverUsage * 0.45, 0.05, 0.26);
   }
 
