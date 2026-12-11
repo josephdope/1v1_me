@@ -58,6 +58,7 @@ class Echo1v1Game {
 
     this.weaponRecoilMults = {
       viper9: 1.0, pulse30: 1.0, anvil47: 1.0, stalker5: 1.0, hawk45: 1.0, shatter11: 1.0, talon70: 1.0,
+      trident3: 1.0, razorc: 1.0, twin22: 1.0,
     };
     try {
       const savedRec = JSON.parse(localStorage.getItem('echo_1v1_weapon_recoil_v2') || 'null');
@@ -72,6 +73,7 @@ class Echo1v1Game {
 
     this.weaponScopes = {
       viper9: '1x', pulse30: '1x', anvil47: '1x', stalker5: '1x', hawk45: '1x', shatter11: '1x', talon70: '3x',
+      trident3: '2x', razorc: '1x', twin22: '1x',
     };
     try {
       const savedScopes = JSON.parse(localStorage.getItem('echo_1v1_weapon_scopes_v1') || 'null');

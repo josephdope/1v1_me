@@ -426,14 +426,14 @@ export const PRACTICE_STYLES = {
     id: 'aggro_close',
     label: 'Aggressive Close-Range',
     shortLabel: 'AGGRO CLOSE',
-    weapons: ['viper9', 'stalker5', 'shatter11'],
+    weapons: ['viper9', 'razorc', 'twin22', 'stalker5', 'shatter11'],
     desc: 'Relentless close-range A-D strafe rusher',
   },
   long_beamer: {
     id: 'long_beamer',
     label: 'Long-Range Beamer',
     shortLabel: 'LONG BEAMER',
-    weapons: ['pulse30', 'anvil47'],
+    weapons: ['pulse30', 'anvil47', 'trident3'],
     desc: 'Holds 18-22m cover & lasers ADS',
   },
   sniper: {
@@ -447,7 +447,7 @@ export const PRACTICE_STYLES = {
     id: 'close_movement',
     label: 'Close-Range Movement',
     shortLabel: 'MOVEMENT',
-    weapons: ['viper9', 'stalker5', 'hawk45', 'shatter11'],
+    weapons: ['viper9', 'razorc', 'twin22', 'stalker5', 'hawk45', 'shatter11'],
     desc: 'Hyper strafe, crouch-spam, slide-jumps & wall-bounces',
   },
 };

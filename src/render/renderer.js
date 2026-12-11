@@ -1299,6 +1299,12 @@ export class ArenaRenderer {
         this.vmReceiver.scale.set(1.38, 1.08, 1.08);
       } else if (st === 'dmr') {
         this.vmReceiver.scale.set(0.92, 0.96, 1.32);
+      } else if (st === 'burst_ar') {
+        this.vmReceiver.scale.set(1.06, 1.08, 1.16);
+      } else if (st === 'car_smg') {
+        this.vmReceiver.scale.set(1.05, 1.02, 0.88);
+      } else if (st === 'twin_smg') {
+        this.vmReceiver.scale.set(1.30, 0.95, 0.72);
       } else if (st === 'heavy_ar') {
         this.vmReceiver.scale.set(1.2, 1.04, 1.02);
       } else if (st === 'pdw') {

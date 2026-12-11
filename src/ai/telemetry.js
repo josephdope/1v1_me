@@ -105,7 +105,10 @@ export class RoundTelemetry {
     this.damageTaken = 0;
     this._prevTotalHp = null;
     this.shieldCracksCaused = 0;
-    this.weaponTicks = { viper9: 0, pulse30: 0, anvil47: 0, stalker5: 0, hawk45: 0, shatter11: 0, talon70: 0 };
+    this.weaponTicks = {
+      viper9: 0, pulse30: 0, anvil47: 0, stalker5: 0, hawk45: 0, shatter11: 0, talon70: 0,
+      trident3: 0, razorc: 0, twin22: 0,
+    };
   }
 
   recordShot(shotInfo, isAds = false) {

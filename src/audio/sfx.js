@@ -44,6 +44,9 @@ export class SoundEngine {
       hawk45: { type: 'sawtooth', startFreq: 98, endFreq: 28, filterFreq: 1450, dur: 0.14, boost: 1.38 },
       shatter11: { type: 'sawtooth', startFreq: 86, endFreq: 24, filterFreq: 920, dur: 0.20, boost: 1.55 },
       talon70: { type: 'sawtooth', startFreq: 112, endFreq: 22, filterFreq: 1950, dur: 0.24, boost: 1.62 },
+      trident3: { type: 'sawtooth', startFreq: 142, endFreq: 38, filterFreq: 1620, dur: 0.082, boost: 1.18 },
+      razorc: { type: 'sawtooth', startFreq: 210, endFreq: 48, filterFreq: 2350, dur: 0.064, boost: 1.08 },
+      twin22: { type: 'triangle', startFreq: 175, endFreq: 44, filterFreq: 1550, dur: 0.080, boost: 1.05 },
     };
     const p = profiles[weaponId] || profiles.viper9;
 

@@ -4,25 +4,25 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209au" />
+  <link rel="stylesheet" href="./styles.css?v=20261209av" />
   <script type="importmap">
   {
     "imports": {
-      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209au",
-      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209au",
-      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209au",
-      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209au",
-      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209au",
-      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209au",
-      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209au",
-      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209au",
-      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209au",
-      "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209au",
-      "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209au",
-      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209au",
-      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209au",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209au",
-      "./src/main.js": "./src/main.js?v=20261209au"
+      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209av",
+      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209av",
+      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209av",
+      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209av",
+      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209av",
+      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209av",
+      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209av",
+      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209av",
+      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209av",
+      "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209av",
+      "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209av",
+      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209av",
+      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209av",
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209av",
+      "./src/main.js": "./src/main.js?v=20261209av"
     }
   }
   </script>
@@ -250,6 +250,9 @@
                     <option value="hawk45">Hawk-45 (Hand Cannon)</option>
                     <option value="shatter11">Shatter-11 (Choke Shotgun)</option>
                     <option value="talon70">Talon-70 (Sniper DMR)</option>
+                    <option value="trident3">Trident-3 (3-Burst AR)</option>
+                    <option value="razorc">Razor-C (Shred SMG)</option>
+                    <option value="twin22">Twin-22 (Dual-Barrel SMG)</option>
                   </select>
                 </label>
                 <div class="scope-picker" id="scope-picker-1">
@@ -276,6 +279,9 @@
                     <option value="hawk45">Hawk-45 (Hand Cannon)</option>
                     <option value="shatter11">Shatter-11 (Choke Shotgun)</option>
                     <option value="talon70">Talon-70 (Sniper DMR)</option>
+                    <option value="trident3">Trident-3 (3-Burst AR)</option>
+                    <option value="razorc">Razor-C (Shred SMG)</option>
+                    <option value="twin22">Twin-22 (Dual-Barrel SMG)</option>
                   </select>
                 </label>
                 <div class="scope-picker" id="scope-picker-2">
@@ -410,6 +416,9 @@
               <option value="hawk45">Hawk-45 Revolver</option>
               <option value="shatter11">Shatter-11 Shotgun</option>
               <option value="talon70">Talon-70 DMR</option>
+              <option value="trident3">Trident-3 Burst AR</option>
+              <option value="razorc">Razor-C SMG</option>
+              <option value="twin22">Twin-22 SMG</option>
             </select>
           </label>
           <button id="btn-play-practice" type="button" class="btn secondary practice-btn">Fight Practice Bot</button>
@@ -562,6 +571,9 @@
               <option value="hawk45">Hawk-45 Revolver</option>
               <option value="shatter11">Shatter-11 Shotgun</option>
               <option value="talon70">Talon-70 DMR</option>
+              <option value="trident3">Trident-3 Burst AR</option>
+              <option value="razorc">Razor-C SMG</option>
+              <option value="twin22">Twin-22 SMG</option>
             </select>
           </label>
         </div>
@@ -692,7 +704,7 @@
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209au"></script>
-  <script type="module" src="./src/main.js?v=20261209au"></script>
+  <script src="./vendor/peerjs.min.js?v=20261209av"></script>
+  <script type="module" src="./src/main.js?v=20261209av"></script>
 </body>
 </html>
