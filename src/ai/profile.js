@@ -468,8 +468,9 @@ export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random',
   const tier = getPracticeTierLabel(s);
   const styleId = normalizePracticeStyle(styleChoice);
   const styleCfg = PRACTICE_STYLES[styleId];
+  const isUnarmed = weaponChoice === 'none';
   const pool = styleCfg.weapons || WEAPON_LIST;
-  const chosenWeapon = weaponChoice === 'random'
+  const chosenWeapon = (weaponChoice === 'random' || isUnarmed)
     ? pool[Math.floor(Math.random() * pool.length)]
     : normalizeWeaponId(weaponChoice);
 
@@ -477,6 +478,7 @@ export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random',
     ...createBaselineProfile(`PRACTICE-${tier}`, 'Practice'),
     id: 'practice_bot',
     isPractice: true,
+    unarmed: isUnarmed,
     skillPct: Math.round(s),
     tierLabel: tier,
     practiceStyle: styleId,

@@ -753,7 +753,7 @@ export class ArenaRenderer {
     this.scene.add(group);
 
     return {
-      group, legL, legR, upper, head, shieldMat, visorMat, muzzleFlashMesh, beacon,
+      group, legL, legR, upper, head, gun, shieldMat, visorMat, muzzleFlashMesh, beacon,
       defaultVisorColor: visorColor,
       isFriendly,
       flashTimer: 0,
@@ -1204,6 +1204,7 @@ export class ArenaRenderer {
     rig.upper.rotation.x = fighter.sliding ? 0.28 : (fighter.crouching ? 0.08 : 0);
     rig.head.position.y = fighter.currentHeight - 0.19;
     rig.head.rotation.x = fighter.pitch * 0.6;
+    if (rig.gun) rig.gun.visible = !fighter.unarmed;
 
     const speed = Math.hypot(fighter.vel.x, fighter.vel.z);
     const stride = fighter.grounded && speed > 0.6 && !fighter.sliding ? Math.sin(performance.now() * 0.012) * 0.45 : 0;

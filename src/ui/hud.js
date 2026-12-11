@@ -143,6 +143,7 @@ export class HUDController {
       roPracticeSkillVal: document.getElementById('ro-practice-skill-val'),
       roPracticeSkillPreview: document.getElementById('ro-practice-skill-preview'),
       roPracticeStyleSelect: document.getElementById('ro-practice-style-select'),
+      roPracticeWeaponSelect: document.getElementById('ro-practice-weapon-select'),
 
       // PvP Controls
       pvpStatus: document.getElementById('pvp-status'),
@@ -1098,7 +1099,9 @@ export class HUDController {
     const pct = botProfile.skillPct ?? prState.skillPct;
     const styleLabel = botProfile.styleLabel || 'Balanced';
     const styleShort = botProfile.styleShort || 'BALANCED';
-    const wName = WEAPONS[botProfile.preferredWeapon]?.shortName || 'VIPER-9';
+    const wName = botProfile.unarmed
+      ? 'No Weapon (Aim Drill)'
+      : (WEAPONS[botProfile.preferredWeapon]?.shortName || 'VIPER-9');
     this.el.roSubtitle.textContent = `PRACTICE BOT 1v1 (${styleShort}) · ROUND ${prState.round - 1} · ${metrics.duration.toFixed(1)}s`;
     this.el.roWinner.textContent = playerWon
       ? `YOU BEAT ${styleShort} BOT (${tier})!`

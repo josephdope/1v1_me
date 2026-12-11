@@ -4,25 +4,25 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209as" />
+  <link rel="stylesheet" href="./styles.css?v=20261209at" />
   <script type="importmap">
   {
     "imports": {
-      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209as",
-      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209as",
-      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209as",
-      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209as",
-      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209as",
-      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209as",
-      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209as",
-      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209as",
-      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209as",
-      "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209as",
-      "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209as",
-      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209as",
-      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209as",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209as",
-      "./src/main.js": "./src/main.js?v=20261209as"
+      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209at",
+      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209at",
+      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209at",
+      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209at",
+      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209at",
+      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209at",
+      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209at",
+      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209at",
+      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209at",
+      "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209at",
+      "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209at",
+      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209at",
+      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209at",
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209at",
+      "./src/main.js": "./src/main.js?v=20261209at"
     }
   }
   </script>
@@ -402,6 +402,7 @@
             <span>Bot Weapon</span>
             <select id="practice-weapon-select">
               <option value="random" selected>Auto (Style Fit)</option>
+              <option value="none">No Weapon (Aim Drill)</option>
               <option value="viper9">Viper-9 SMG</option>
               <option value="pulse30">Pulse-30 Carbine</option>
               <option value="anvil47">Anvil-47 Heavy</option>
@@ -549,6 +550,20 @@
               <option value="close_movement">Close-Range Movement</option>
             </select>
           </label>
+          <label class="select-row practice-ro-select">
+            <span>Weapon</span>
+            <select id="ro-practice-weapon-select">
+              <option value="random" selected>Auto (Style Fit)</option>
+              <option value="none">No Weapon (Aim Drill)</option>
+              <option value="viper9">Viper-9 SMG</option>
+              <option value="pulse30">Pulse-30 Carbine</option>
+              <option value="anvil47">Anvil-47 Heavy</option>
+              <option value="stalker5">Stalker-5 PDW</option>
+              <option value="hawk45">Hawk-45 Revolver</option>
+              <option value="shatter11">Shatter-11 Shotgun</option>
+              <option value="talon70">Talon-70 DMR</option>
+            </select>
+          </label>
         </div>
       </div>
 
@@ -677,7 +692,7 @@
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209as"></script>
-  <script type="module" src="./src/main.js?v=20261209as"></script>
+  <script src="./vendor/peerjs.min.js?v=20261209at"></script>
+  <script type="module" src="./src/main.js?v=20261209at"></script>
 </body>
 </html>

@@ -68,6 +68,7 @@ export function createFighter(id, spawn, loadout = ['viper9', 'pulse30']) {
     stepAlt: false,
 
     // Weapon state
+    unarmed: false,
     loadout: safeLoadout,
     activeSlot: 0, // 0 or 1
     weaponId: safeLoadout[0],
@@ -244,7 +245,7 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
   }
 
   // Reloading
-  if (input.reload && fighter.reloadTimer <= 0 && fighter.ammo[fighter.weaponId] < weapon.magSize) {
+  if (!fighter.unarmed && input.reload && fighter.reloadTimer <= 0 && fighter.ammo[fighter.weaponId] < weapon.magSize) {
     fighter.reloadTimer = weapon.reloadTime;
     fighter.healingTimer = 0;
     events.onReloadStart?.(fighter);
@@ -258,7 +259,7 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
   }
 
   // ADS blend & shotgun precision choke charge
-  const wantAds = input.ads && fighter.reloadTimer <= 0 && fighter.healingTimer <= 0 && !fighter.climbing;
+  const wantAds = !fighter.unarmed && input.ads && fighter.reloadTimer <= 0 && fighter.healingTimer <= 0 && !fighter.climbing;
   fighter.adsBlend += ((wantAds ? 1 : 0) - fighter.adsBlend) * Math.min(1, dt * 16);
   if (weapon.chokeDuration > 0 && wantAds && fighter.fireCooldown <= 0.12) {
     fighter.chokeCharge = Math.min(1, fighter.chokeCharge + dt / weapon.chokeDuration);
@@ -459,7 +460,7 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
     wantFire = input.fire || fighter.burstRemaining > 0;
   }
 
-  const canFire = wantFire && fighter.fireCooldown <= 0 && fighter.reloadTimer <= 0 && !fighter.climbing;
+  const canFire = !fighter.unarmed && wantFire && fighter.fireCooldown <= 0 && fighter.reloadTimer <= 0 && !fighter.climbing;
   if (canFire) {
     fighter.semiFireBuffer = 0;
     if (fighter.ammo[fighter.weaponId] <= 0) {

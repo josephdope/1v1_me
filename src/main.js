@@ -173,7 +173,7 @@ class Echo1v1Game {
       const sk = parseInt(localStorage.getItem('echo_1v1_practice_skill') || '', 10);
       if (!Number.isNaN(sk)) savedPracticeSkill = Math.max(0, Math.min(100, sk));
       const pw = localStorage.getItem('echo_1v1_practice_weapon');
-      if (pw === 'random' || (pw && WEAPONS[pw])) savedPracticeWeapon = pw;
+      if (pw === 'random' || pw === 'none' || (pw && WEAPONS[pw])) savedPracticeWeapon = pw;
       const ps = localStorage.getItem('echo_1v1_practice_style');
       if (ps && PRACTICE_STYLES[ps]) savedPracticeStyle = ps;
     } catch {}
@@ -344,10 +344,14 @@ class Echo1v1Game {
     const tier = getPracticeTierLabel(pct);
     const styleId = normalizePracticeStyle(this.practice.styleId);
     const styleCfg = PRACTICE_STYLES[styleId];
-    const sample = createPracticeBotProfile(pct, this.practice.weaponId === 'random' ? styleCfg.weapons[0] : this.practice.weaponId, styleId);
+    const sampleWeapon = this.practice.weaponId === 'random'
+      ? styleCfg.weapons[0]
+      : this.practice.weaponId;
+    const sample = createPracticeBotProfile(pct, sampleWeapon, styleId);
     const techPct = Math.round((sample.slideJumpRate * 0.7 + sample.wallBounceRate * 0.3) * 100);
+    const unarmedTag = sample.unarmed ? 'Unarmed Aim Drill · ' : '';
     const preview =
-      `${styleCfg.desc} · Range ${Math.round(sample.preferredRange)}m · Track ${sample.trackingErrorDeg.toFixed(1)}° · ` +
+      `${unarmedTag}${styleCfg.desc} · Range ${Math.round(sample.preferredRange)}m · Track ${sample.trackingErrorDeg.toFixed(1)}° · ` +
       `HS ${Math.round(sample.headshotBias * 100)}% · Strafe ${sample.strafeSwitchHz.toFixed(1)} Hz · Tech ${techPct}%`;
 
     const badge = styleId === 'balanced' ? `${pct}% · ${tier}` : `${pct}% · ${tier} · ${styleCfg.shortLabel}`;
@@ -361,6 +365,7 @@ class Echo1v1Game {
     if (this.hud.el.roPracticeSkillVal) this.hud.el.roPracticeSkillVal.textContent = badge;
     if (this.hud.el.roPracticeSkillPreview) this.hud.el.roPracticeSkillPreview.textContent = preview;
     if (this.hud.el.roPracticeStyleSelect) this.hud.el.roPracticeStyleSelect.value = styleId;
+    if (this.hud.el.roPracticeWeaponSelect) this.hud.el.roPracticeWeaponSelect.value = this.practice.weaponId;
   }
 
   _syncLocalBotToLeaderboard(pushToCloud = false) {
@@ -1325,6 +1330,7 @@ class Echo1v1Game {
     const pW1 = normalizeWeaponId(this.practice.profile.preferredWeapon);
     const pW2 = normalizeWeaponId(this.practice.profile.secondaryWeapon || (pW1 === 'viper9' ? 'pulse30' : 'viper9'));
     resetFighter(this.bot, this.arena.spawns.bot, [pW1, pW2]);
+    this.bot.unarmed = Boolean(this.practice.profile.unarmed);
     this.bot.isRemote = false;
     this.botBrain.setProfile(this.practice.profile);
     this.botBrain.reset();
@@ -1713,12 +1719,14 @@ class Echo1v1Game {
     };
     this.hud.el.practiceStyleSelect?.addEventListener('change', onPracticeStyleChange);
     this.hud.el.roPracticeStyleSelect?.addEventListener('change', onPracticeStyleChange);
-    this.hud.el.practiceWeaponSelect?.addEventListener('change', (e) => {
+    const onPracticeWeaponChange = (e) => {
       const val = e.target.value;
-      this.practice.weaponId = (val === 'random' || WEAPONS[val]) ? val : 'random';
+      this.practice.weaponId = (val === 'random' || val === 'none' || WEAPONS[val]) ? val : 'random';
       this._syncPracticeUI();
       try { localStorage.setItem('echo_1v1_practice_weapon', this.practice.weaponId); } catch {}
-    });
+    };
+    this.hud.el.practiceWeaponSelect?.addEventListener('change', onPracticeWeaponChange);
+    this.hud.el.roPracticeWeaponSelect?.addEventListener('change', onPracticeWeaponChange);
     this.hud.el.btnPlayPractice?.addEventListener('click', () => {
       this._startPractice1v1();
     });

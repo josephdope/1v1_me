@@ -209,7 +209,8 @@ export class AdaptiveBotBrain {
     const myHpFrac = (bot.hp + bot.shield) / (HEALTH.MAX_HP + HEALTH.MAX_SHIELD);
     const oppCracked = opponent.shield <= 0;
     const myCracked = bot.shield <= 0;
-    const needReload = bot.reloadTimer > 0 || bot.ammo[bot.weaponId] <= 3;
+    const isUnarmed = Boolean(p.unarmed || bot.unarmed);
+    const needReload = !isUnarmed && (bot.reloadTimer > 0 || bot.ammo[bot.weaponId] <= 3);
 
     // Score each candidate action using the learned Player DNA weights + Practice Style shaping
     const pStyle = p.practiceStyle || 'balanced';
@@ -855,6 +856,14 @@ export class AdaptiveBotBrain {
 
     input.yaw = this.aimYaw;
     input.pitch = this.aimPitch;
+
+    // Unarmed Aim-Drill bots never fire, ADS, reload, or swap — pure dodging/movement practice!
+    if (p.unarmed || bot.unarmed) {
+      input.fire = false;
+      input.ads = false;
+      input.reload = false;
+      return;
+    }
 
     // Rookie bots hesitate between short bursts; trained, close-range & elite bots maintain relentless pressure
     const pStyleAim = p.practiceStyle || 'balanced';
