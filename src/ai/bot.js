@@ -337,7 +337,7 @@ export class AdaptiveBotBrain {
       const base = clamp(p.skillPct / 100, 0, 1);
       // Close-Range Movement practice bot unlocks responsive strafing & movement tech even at lower skill sliders!
       if (p.practiceStyle === 'close_movement') return clamp(Math.max(base, 0.58 + base * 0.42), 0, 1);
-      if (p.practiceStyle === 'aggro_close') return clamp(Math.max(base, 0.38 + base * 0.62), 0, 1);
+      if (p.practiceStyle === 'aggro_close') return clamp(Math.max(base, 0.62 + base * 0.38), 0, 1);
       return base;
     }
     return clamp(0.18 + (p.syncLevel !== undefined ? p.syncLevel : 0.7) * 0.82, 0, 1);
@@ -391,10 +391,11 @@ export class AdaptiveBotBrain {
       this.slideHoldTime = 0;
     }
 
-    // Trigger mid-fight Slide-Jump bursts cleanly (Movement/Aggro practice styles & Echo Bots unlock from 0.07+)
+    // Trigger mid-fight Slide-Jump bursts cleanly (Aggro Close saves slides for gap-closing > 9.5m so it stays grounded for crisp A-D strafing up close!)
     const pStyle = p.practiceStyle || 'balanced';
     const isMovePractice = pStyle === 'close_movement' || pStyle === 'aggro_close';
     const slideMidGate = (this._isPracticeBot() && !isMovePractice) ? 0.25 : 0.07;
+    const minSlideDist = pStyle === 'aggro_close' ? 9.5 : 4.6;
     if (
       p.slideJumpRate >= slideMidGate &&
       bot.grounded &&
@@ -403,7 +404,7 @@ export class AdaptiveBotBrain {
       this.slideTechTimer <= 0 &&
       this.wallBounceSeekTimer <= 0 &&
       bot.healingTimer <= 0 &&
-      horizDist > 4.6
+      horizDist > minSlideDist
     ) {
       const styleBoost = pStyle === 'close_movement' ? 1.55 : (pStyle === 'aggro_close' ? 1.25 : 1.0);
       const trigRate = (this.state === 'SLIDE_PEEK' ? 2.2 : (p.slideJumpRate * 0.58)) * styleBoost;
@@ -526,10 +527,16 @@ export class AdaptiveBotBrain {
     } else if (this.state === 'PUSH') {
       if (this.moveDutyActive || !los) {
         this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
-        const approach = horizDist > Math.max(5.0, p.preferredRange * 0.85) ? 0.58 : 0.16;
-        const lateral = los
-          ? (isCloseStyle ? 0.98 : (0.45 + moveSkill * 0.68))
-          : 0.65;
+        let approach;
+        let lateral;
+        if (pStyleMove === 'aggro_close' && los && horizDist <= 10.5) {
+          // Pure full-speed back-and-forth A-D strafing once in close quarters!
+          approach = horizDist > 7.4 ? 0.22 : (horizDist < 4.5 ? -0.22 : 0.0);
+          lateral = 1.0;
+        } else {
+          approach = horizDist > Math.max(5.0, p.preferredRange * 0.85) ? 0.58 : 0.16;
+          lateral = los ? (isCloseStyle ? 0.98 : (0.45 + moveSkill * 0.68)) : 0.65;
+        }
         desiredX = toOppX * approach + (-toOppZ * this.strafeDir) * lateral;
         desiredZ = toOppZ * approach + (toOppX * this.strafeDir) * lateral;
         input.sprint = !los || horizDist > 13.5;
@@ -691,17 +698,38 @@ export class AdaptiveBotBrain {
       );
       if (strafeHit) {
         this.strafeDir = -this.strafeDir;
-        this.strafeTimer = 0.35 + Math.random() * 0.35;
+        this.strafeTimer = p.practiceStyle === 'aggro_close'
+          ? (0.20 + Math.random() * 0.14)
+          : (0.35 + Math.random() * 0.35);
         return;
       }
     }
 
     this.strafeTimer -= dt;
     if (this.strafeTimer <= 0) {
-      // Scale strafe switch cadence smoothly with skill level & boost close-range A-D weaving
       const moveSkill = this._getMoveSkill();
       const elite = p.aimLockBoost || 0;
-      const isCloseStyle = p.practiceStyle === 'aggro_close' || p.practiceStyle === 'close_movement';
+      const prevDir = this.strafeDir || 1;
+      const oppLat = opponent.vel.x * perpX + opponent.vel.z * perpZ;
+
+      // Aggressive Close-Range: crisp, relentless full-width back-and-forth A-D strafing!
+      if (p.practiceStyle === 'aggro_close') {
+        // Snappy Apex close-range A-D cadence (~2.2-3.0 reversals/sec, full lateral speed L <-> R)
+        const roll = Math.random();
+        if (roll < 0.32) {
+          this.strafeTimer = 0.16 + Math.random() * 0.08; // fast counter-cut
+        } else if (roll < 0.85) {
+          this.strafeTimer = 0.23 + Math.random() * 0.13; // crisp full-speed A-D swing
+        } else {
+          this.strafeTimer = 0.36 + Math.random() * 0.12; // wide bias pull
+        }
+        // Always decisively reverse back-and-forth (never drift lazily one way)
+        this.strafeDir = -prevDir;
+        return;
+      }
+
+      // Scale strafe switch cadence smoothly with skill level & boost close-range A-D weaving
+      const isCloseStyle = p.practiceStyle === 'close_movement';
       const minHz = 0.42 + moveSkill * 1.15;
       const closeBoost = isCloseStyle ? 1.18 : 1.06;
       const effectiveHz = Math.max(minHz, (p.strafeSwitchHz || 1.35) * closeBoost * (0.95 + elite * 0.12));
@@ -711,9 +739,7 @@ export class AdaptiveBotBrain {
       const minCut = (elite > 0.6 || isCloseStyle) ? 0.17 : 0.22;
       this.strafeTimer = Math.max(minCut, Math.min(1.45, basePeriod * swingShape));
 
-      // Compute opponent lateral velocity relative to line-of-sight + honor trainer's left/right strafe bias!
-      const oppLat = opponent.vel.x * perpX + opponent.vel.z * perpZ;
-      const prevDir = this.strafeDir;
+      // Honor trainer's left/right strafe bias or mirror/anti-mirror!
       const leftBias = p.strafeLeftRatio ?? 0.5;
       const hasDirBias = !this._isPracticeBot() && Math.abs(leftBias - 0.5) >= 0.09;
 
@@ -856,14 +882,15 @@ export class AdaptiveBotBrain {
     if (readyToShoot && totalAimErrDeg < effFireGate) {
       input.fire = true;
       const adsProb = horizDist < 11.5 ? p.adsCloseRate : p.adsMidRate;
+      const keepHipStrafeSpeed = pStyleAim === 'aggro_close' && horizDist < 11.5;
       const forceAds = (pStyleAim === 'sniper' || pStyleAim === 'long_beamer') && weapon.pellets === 1 && !bot.sliding;
-      const eliteAds = elite >= 0.42 && weapon.pellets === 1 && horizDist > 4.0 && !bot.sliding;
+      const eliteAds = !keepHipStrafeSpeed && elite >= 0.42 && weapon.pellets === 1 && horizDist > 4.0 && !bot.sliding;
       if (this.clipAdsOverride !== null && !eliteAds && !forceAds) {
         input.ads = this.clipAdsOverride;
       } else {
-        input.ads = forceAds || eliteAds || (adsProb > 0.5) || (horizDist > 13.5 && adsProb > 0.3);
+        input.ads = !keepHipStrafeSpeed && (forceAds || eliteAds || (adsProb > 0.5) || (horizDist > 13.5 && adsProb > 0.3));
       }
-    } else if (los && (elite >= 0.5 || pStyleAim === 'sniper' || pStyleAim === 'long_beamer') && weapon.pellets === 1 && horizDist > 5.0 && bot.healingTimer <= 0 && !this._suppressFireForTech && !bot.sliding) {
+    } else if (los && !(pStyleAim === 'aggro_close' && horizDist < 11.5) && (elite >= 0.5 || pStyleAim === 'sniper' || pStyleAim === 'long_beamer') && weapon.pellets === 1 && horizDist > 5.0 && bot.healingTimer <= 0 && !this._suppressFireForTech && !bot.sliding) {
       // Pre-ADS while acquiring target so the very first bullet has zero hipfire bloom!
       input.ads = true;
     }
