@@ -64,6 +64,8 @@ export function createFighter(id, spawn, loadout = ['viper9', 'pulse30']) {
     wallNormal: null,
     lastMoveTag: '',      // 'SLIDE', 'SLIDE JUMP', 'WALL BOUNCE', 'AIR STRAFE', 'CLIMB'
     lastMoveTagTimer: 0,
+    stepDistAccum: 0,
+    stepAlt: false,
 
     // Weapon state
     loadout: safeLoadout,
@@ -401,6 +403,8 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
   }
 
   // Integrate velocity & resolve collisions
+  const wasGrounded = fighter.grounded;
+  const preImpactVy = fighter.vel.y;
   fighter.pos.x += fighter.vel.x * dt;
   fighter.pos.y += fighter.vel.y * dt;
   fighter.pos.z += fighter.vel.z * dt;
@@ -409,6 +413,29 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
   fighter.grounded = contact.grounded;
   fighter.groundNormal = contact.groundNormal;
   fighter.wallNormal = contact.wallNormal;
+
+  // Landing impact & distance-driven ground footstep audio events
+  if (!wasGrounded && fighter.grounded && preImpactVy < -2.2) {
+    fighter.stepDistAccum = 0;
+    events.onLand?.(fighter, Math.abs(preImpactVy));
+  } else if (fighter.grounded && !fighter.sliding) {
+    const moved = Math.hypot(fighter.pos.x - fighter.prevPos.x, fighter.pos.z - fighter.prevPos.z);
+    if (moved > 0.012) {
+      fighter.stepDistAccum = (fighter.stepDistAccum || 0) + moved;
+      const hSpeed = Math.hypot(fighter.vel.x, fighter.vel.z);
+      const strideLen = fighter.crouching ? 1.30 : (hSpeed > 7.4 ? 2.05 : 1.65);
+      if (fighter.stepDistAccum >= strideLen) {
+        fighter.stepDistAccum -= strideLen;
+        fighter.stepAlt = !fighter.stepAlt;
+        events.onFootstep?.(fighter, {
+          speed: hSpeed,
+          crouching: fighter.crouching,
+          sprinting: hSpeed > 7.4,
+          alt: fighter.stepAlt,
+        });
+      }
+    }
+  }
 
   // --- SHOOTING & RECOIL ---
   if (fighter.recoilResetTimer > 0) {

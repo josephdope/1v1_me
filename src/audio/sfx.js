@@ -148,34 +148,262 @@ export class SoundEngine {
     }
   }
 
-  playSlide() {
+  _spatialParams(spatial) {
+    if (!spatial || !spatial.sourcePos || !spatial.listenerPos) {
+      return { gain: 1.0, pan: 0.0, audible: true };
+    }
+    const dx = spatial.sourcePos.x - spatial.listenerPos.x;
+    const dy = (spatial.sourcePos.y || 0) - (spatial.listenerPos.y || 0);
+    const dz = spatial.sourcePos.z - spatial.listenerPos.z;
+    const dist = Math.hypot(dx, dy, dz);
+    const maxDist = spatial.maxDist || 32;
+    if (dist > maxDist) return { gain: 0, pan: 0, audible: false };
+    // Smooth distance attenuation (clear & punchy under 12m, audible out to ~32m)
+    const gain = Math.max(0.06, 1 / (1 + Math.pow(dist / 9.5, 1.42)));
+    const yaw = spatial.listenerYaw || 0;
+    const rightX = Math.cos(yaw);
+    const rightZ = -Math.sin(yaw);
+    const horiz = Math.hypot(dx, dz) || 1;
+    const pan = Math.max(-0.92, Math.min(0.92, (dx * rightX + dz * rightZ) / horiz));
+    return { gain, pan, audible: true };
+  }
+
+  _connectOut(node, pan = 0) {
+    if (Math.abs(pan) > 0.02 && typeof this.ctx.createStereoPanner === 'function') {
+      const panner = this.ctx.createStereoPanner();
+      panner.pan.value = pan;
+      node.connect(panner).connect(this.ctx.destination);
+    } else {
+      node.connect(this.ctx.destination);
+    }
+  }
+
+  /**
+   * Tactile ground footstep cue (self or spatialized enemy/teammate).
+   * Enemy footsteps are mixed slightly punchier so you can read flankers & strafers by ear!
+   */
+  playFootstep({ isSelf = true, crouching = false, sprinting = false, alt = false, surface = 'arena', spatial = null } = {}) {
     if (this.muted || !this.ctx) return;
+    const sp = isSelf ? { gain: 1.0, pan: 0.0, audible: true } : this._spatialParams(spatial);
+    if (!sp.audible) return;
+
     const now = this.ctx.currentTime;
+    const isSand = surface === 'sand';
+    const baseGain = isSelf
+      ? (crouching ? 0.045 : sprinting ? 0.125 : 0.092)
+      : (crouching ? 0.075 : sprinting ? 0.24 : 0.185) * sp.gain;
+    if (baseGain < 0.008) return;
+
+    const pitchVar = (alt ? 1.06 : 0.94) * (0.97 + Math.random() * 0.06);
+
+    // 1. Low heel-boot impact thump
+    const osc = this.ctx.createOscillator();
+    const og = this.ctx.createGain();
+    osc.type = 'triangle';
+    const startHz = (isSand ? 96 : (isSelf ? 118 : 138)) * pitchVar * (sprinting ? 1.08 : 1.0);
+    osc.frequency.setValueAtTime(startHz, now);
+    osc.frequency.exponentialRampToValueAtTime(42, now + 0.065);
+    og.gain.setValueAtTime(baseGain * (isSand ? 0.65 : 1.05), now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.072);
+    osc.connect(og);
+    this._connectOut(og, sp.pan);
+    osc.start(now);
+    osc.stop(now + 0.08);
+
+    // 2. Crisp boot-sole / surface grit tap (metal-concrete arena vs soft tropical sand)
     const noise = this.ctx.createBufferSource();
     noise.buffer = this.noiseBuffer;
     const bp = this.ctx.createBiquadFilter();
     bp.type = 'bandpass';
-    bp.frequency.setValueAtTime(650, now);
-    bp.frequency.exponentialRampToValueAtTime(240, now + 0.25);
-    const g = this.ctx.createGain();
-    g.gain.setValueAtTime(0.14, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
-    noise.connect(bp).connect(g).connect(this.ctx.destination);
+    bp.frequency.setValueAtTime((isSand ? 2250 : (isSelf ? 1350 : 1650)) * pitchVar, now);
+    bp.Q.value = isSand ? 0.85 : 1.4;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(baseGain * (isSand ? 0.85 : 0.72), now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + (isSand ? 0.075 : 0.052));
+    noise.connect(bp).connect(ng);
+    this._connectOut(ng, sp.pan);
     noise.start(now);
-    noise.stop(now + 0.27);
+    noise.stop(now + 0.085);
   }
 
-  playWallBounce() {
+  /**
+   * Jump push-off audio cue (boot lift + subtle upward air whoosh).
+   */
+  playJump({ isSelf = true, spatial = null } = {}) {
     if (this.muted || !this.ctx) return;
+    const sp = isSelf ? { gain: 1.0, pan: 0.0, audible: true } : this._spatialParams(spatial);
+    if (!sp.audible) return;
+
     const now = this.ctx.currentTime;
+    const vol = (isSelf ? 0.13 : 0.19 * sp.gain);
+    if (vol < 0.01) return;
+
+    const osc = this.ctx.createOscillator();
+    const og = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(135, now);
+    osc.frequency.exponentialRampToValueAtTime(275, now + 0.085);
+    og.gain.setValueAtTime(vol, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+    osc.connect(og);
+    this._connectOut(og, sp.pan);
+    osc.start(now);
+    osc.stop(now + 0.105);
+
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(950, now);
+    bp.frequency.exponentialRampToValueAtTime(1750, now + 0.09);
+    bp.Q.value = 1.1;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(vol * 0.65, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.095);
+    noise.connect(bp).connect(ng);
+    this._connectOut(ng, sp.pan);
+    noise.start(now);
+    noise.stop(now + 0.105);
+  }
+
+  /**
+   * Weighty landing thud scaled by vertical impact speed.
+   */
+  playLand({ isSelf = true, impactSpeed = 7.0, surface = 'arena', spatial = null } = {}) {
+    if (this.muted || !this.ctx) return;
+    const sp = isSelf ? { gain: 1.0, pan: 0.0, audible: true } : this._spatialParams(spatial);
+    if (!sp.audible) return;
+
+    const now = this.ctx.currentTime;
+    const intensity = Math.max(0.45, Math.min(1.45, impactSpeed / 8.0));
+    const vol = (isSelf ? 0.18 : 0.26 * sp.gain) * intensity;
+    if (vol < 0.01) return;
+
+    const osc = this.ctx.createOscillator();
+    const og = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(120 * Math.min(1.15, intensity), now);
+    osc.frequency.exponentialRampToValueAtTime(36, now + 0.12);
+    og.gain.setValueAtTime(vol, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    osc.connect(og);
+    this._connectOut(og, sp.pan);
+    osc.start(now);
+    osc.stop(now + 0.14);
+
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(surface === 'sand' ? 1850 : 920, now);
+    bp.Q.value = 0.9;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(vol * 0.72, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+    noise.connect(bp).connect(ng);
+    this._connectOut(ng, sp.pan);
+    noise.start(now);
+    noise.stop(now + 0.12);
+  }
+
+  playSlide({ isSelf = true, surface = 'arena', spatial = null } = {}) {
+    if (this.muted || !this.ctx) return;
+    const sp = isSelf ? { gain: 1.0, pan: 0.0, audible: true } : this._spatialParams(spatial);
+    if (!sp.audible) return;
+
+    const now = this.ctx.currentTime;
+    const vol = isSelf ? 0.19 : 0.24 * sp.gain;
+    if (vol < 0.01) return;
+
+    // Initial knee-pad skid transient
+    const skid = this.ctx.createBufferSource();
+    skid.buffer = this.noiseBuffer;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(surface === 'sand' ? 2300 : 1750, now);
+    hp.frequency.exponentialRampToValueAtTime(640, now + 0.12);
+    hp.Q.value = 1.2;
+    const sg = this.ctx.createGain();
+    sg.gain.setValueAtTime(vol * 0.85, now);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.13);
+    skid.connect(hp).connect(sg);
+    this._connectOut(sg, sp.pan);
+    skid.start(now);
+    skid.stop(now + 0.14);
+
+    // Sustained gritty slide swoosh
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(surface === 'sand' ? 1150 : 780, now);
+    bp.frequency.exponentialRampToValueAtTime(240, now + 0.34);
+    bp.Q.value = 0.85;
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+    noise.connect(bp).connect(g);
+    this._connectOut(g, sp.pan);
+    noise.start(now);
+    noise.stop(now + 0.38);
+  }
+
+  playSlideJump({ isSelf = true, spatial = null } = {}) {
+    if (this.muted || !this.ctx) return;
+    const sp = isSelf ? { gain: 1.0, pan: 0.0, audible: true } : this._spatialParams(spatial);
+    if (!sp.audible) return;
+
+    const now = this.ctx.currentTime;
+    const vol = isSelf ? 0.18 : 0.24 * sp.gain;
+    if (vol < 0.01) return;
+
+    // Upward pneumatic burst whoosh for crisp Apex slide-jump launch
+    const osc = this.ctx.createOscillator();
+    const og = this.ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(185, now);
+    osc.frequency.exponentialRampToValueAtTime(490, now + 0.13);
+    og.gain.setValueAtTime(vol * 0.82, now);
+    og.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    osc.connect(og);
+    this._connectOut(og, sp.pan);
+    osc.start(now);
+    osc.stop(now + 0.16);
+
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = this.noiseBuffer;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(900, now);
+    bp.frequency.exponentialRampToValueAtTime(2400, now + 0.16);
+    bp.Q.value = 0.9;
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(vol * 0.95, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.18);
+    noise.connect(bp).connect(ng);
+    this._connectOut(ng, sp.pan);
+    noise.start(now);
+    noise.stop(now + 0.19);
+  }
+
+  playWallBounce({ isSelf = true, spatial = null } = {}) {
+    if (this.muted || !this.ctx) return;
+    const sp = isSelf ? { gain: 1.0, pan: 0.0, audible: true } : this._spatialParams(spatial);
+    if (!sp.audible) return;
+
+    const now = this.ctx.currentTime;
+    const vol = isSelf ? 0.28 : 0.26 * sp.gain;
+    if (vol < 0.01) return;
+
     const osc = this.ctx.createOscillator();
     const g = this.ctx.createGain();
     osc.type = 'sine';
-    osc.frequency.setValueAtTime(160, now);
+    osc.frequency.setValueAtTime(175, now);
     osc.frequency.exponentialRampToValueAtTime(52, now + 0.13);
-    g.gain.setValueAtTime(0.28, now);
+    g.gain.setValueAtTime(vol, now);
     g.gain.exponentialRampToValueAtTime(0.001, now + 0.14);
-    osc.connect(g).connect(this.ctx.destination);
+    osc.connect(g);
+    this._connectOut(g, sp.pan);
     osc.start(now);
     osc.stop(now + 0.15);
   }

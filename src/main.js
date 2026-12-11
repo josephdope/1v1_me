@@ -2278,22 +2278,75 @@ class Echo1v1Game {
           }
         }
       },
-      onSlide: (fighter) => {
+      onFootstep: (fighter, info) => {
+        const surface = this.arena?.theme?.tropical ? 'sand' : 'arena';
         if (fighter.id === 'player') {
-          this.sfx.playSlide();
+          this.sfx.playFootstep({ isSelf: true, ...info, surface });
+        } else if (this.mode !== 'bot_duel') {
+          this.sfx.playFootstep({
+            isSelf: false,
+            ...info,
+            surface,
+            spatial: { sourcePos: fighter.pos, listenerPos: this.player.pos, listenerYaw: this.lookYaw },
+          });
+        }
+      },
+      onJump: (fighter) => {
+        if (fighter.id === 'player') {
+          this.sfx.playJump({ isSelf: true });
+        } else if (this.mode !== 'bot_duel') {
+          this.sfx.playJump({
+            isSelf: false,
+            spatial: { sourcePos: fighter.pos, listenerPos: this.player.pos, listenerYaw: this.lookYaw },
+          });
+        }
+      },
+      onLand: (fighter, impactSpeed) => {
+        const surface = this.arena?.theme?.tropical ? 'sand' : 'arena';
+        if (fighter.id === 'player') {
+          this.sfx.playLand({ isSelf: true, impactSpeed, surface });
+        } else if (this.mode !== 'bot_duel') {
+          this.sfx.playLand({
+            isSelf: false,
+            impactSpeed,
+            surface,
+            spatial: { sourcePos: fighter.pos, listenerPos: this.player.pos, listenerYaw: this.lookYaw },
+          });
+        }
+      },
+      onSlide: (fighter) => {
+        const surface = this.arena?.theme?.tropical ? 'sand' : 'arena';
+        if (fighter.id === 'player') {
+          this.sfx.playSlide({ isSelf: true, surface });
           this.telemetry.recordEvent('slide');
+        } else if (this.mode !== 'bot_duel') {
+          this.sfx.playSlide({
+            isSelf: false,
+            surface,
+            spatial: { sourcePos: fighter.pos, listenerPos: this.player.pos, listenerYaw: this.lookYaw },
+          });
         }
       },
       onSlideJump: (fighter) => {
         if (fighter.id === 'player') {
-          this.sfx.playSlide();
+          this.sfx.playSlideJump({ isSelf: true });
           this.telemetry.recordEvent('slideJump');
+        } else if (this.mode !== 'bot_duel') {
+          this.sfx.playSlideJump({
+            isSelf: false,
+            spatial: { sourcePos: fighter.pos, listenerPos: this.player.pos, listenerYaw: this.lookYaw },
+          });
         }
       },
       onWallBounce: (fighter) => {
         if (fighter.id === 'player') {
-          this.sfx.playWallBounce();
+          this.sfx.playWallBounce({ isSelf: true });
           this.telemetry.recordEvent('wallBounce');
+        } else if (this.mode !== 'bot_duel') {
+          this.sfx.playWallBounce({
+            isSelf: false,
+            spatial: { sourcePos: fighter.pos, listenerPos: this.player.pos, listenerYaw: this.lookYaw },
+          });
         }
       },
       onReloadStart: (fighter) => {
@@ -2348,6 +2401,38 @@ class Echo1v1Game {
     fighter.yaw = wrapAngle(fighter.yaw + wrapAngle(tgt.yaw - fighter.yaw) * blend);
     fighter.pitch += (tgt.pitch - fighter.pitch) * blend;
     fighter.currentHeight += ((tgt.h || 1.8) - fighter.currentHeight) * blend;
+
+    const wasSliding = Boolean(fighter._remoteSliding);
+    const isSliding = Boolean(tgt.sl);
+    fighter._remoteSliding = isSliding;
+    fighter.crouching = Boolean(tgt.c);
+    fighter.sliding = isSliding;
+
+    if (this.phase === 'playing' && fighter.alive && this.mode !== 'bot_duel') {
+      const spatial = { sourcePos: fighter.pos, listenerPos: this.player.pos, listenerYaw: this.lookYaw };
+      if (isSliding && !wasSliding) {
+        this.sfx.playSlide({ isSelf: false, spatial });
+      } else if (!isSliding && Math.abs(fighter.vel.y) < 0.8) {
+        const moved = Math.hypot(fighter.pos.x - fighter.prevPos.x, fighter.pos.z - fighter.prevPos.z);
+        if (moved > 0.015 && moved < 2.5) {
+          fighter.stepDistAccum = (fighter.stepDistAccum || 0) + moved;
+          const hSpeed = Math.hypot(fighter.vel.x, fighter.vel.z);
+          const strideLen = fighter.crouching ? 1.30 : (hSpeed > 7.4 ? 2.05 : 1.65);
+          if (fighter.stepDistAccum >= strideLen) {
+            fighter.stepDistAccum -= strideLen;
+            fighter.stepAlt = !fighter.stepAlt;
+            this.sfx.playFootstep({
+              isSelf: false,
+              speed: hSpeed,
+              crouching: fighter.crouching,
+              sprinting: hSpeed > 7.4,
+              alt: fighter.stepAlt,
+              spatial,
+            });
+          }
+        }
+      }
+    }
   }
 
   _sendPlayerStateTick(dt) {
