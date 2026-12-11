@@ -1,6 +1,7 @@
 import { FIXED_DT, SCOPES, WEAPONS, normalizeScopeId, normalizeWeaponId } from './sim/constants.js';
 import { createArena, hasLineOfSight, pickNextMapId } from './sim/arena.js';
 import { createEmptyInput, createFighter, getEyePosition, resetFighter, stepFighter, wrapAngle } from './sim/fighter.js';
+import { RoundReplayRecorder } from './sim/replay.js';
 import { RoundTelemetry, loadCareerProfile, recordCareerRound, resetCareerProfile } from './ai/telemetry.js';
 import {
   PRACTICE_STYLES,
@@ -231,10 +232,22 @@ class Echo1v1Game {
     }
     this.p2p = this._createP2PClient();
 
-    // Game phase: 'menu' | 'waiting_pvp' | 'countdown' | 'playing' | 'round_over'
+    // Game phase: 'menu' | 'waiting_pvp' | 'countdown' | 'playing' | 'round_over' | 'replay'
     this.phase = 'menu';
     this.hasActiveRound = false;
     this.countdownTimer = 0;
+
+    // Per-round in-memory 3D replay recorder (auto-deleted when next round starts)
+    this.replay = new RoundReplayRecorder();
+    this.replayPlayer = {
+      active: false,
+      playing: true,
+      time: 0,
+      speed: 1.0,
+      zoom: 1.0,
+      camMode: 'player',
+      scrubbing: false,
+    };
 
     // Input state
     this.keys = new Set();
@@ -777,7 +790,7 @@ class Echo1v1Game {
       const weapon = WEAPONS[normalizeWeaponId(msg.w)] || WEAPONS.viper9;
       this.sfx.playShot(weapon.id, true);
       const rigRef = this.mode === 'bot_duel' ? (msg.i === 0 ? 'teammate' : 0) : msg.i;
-      this.renderer.spawnShotFX({
+      const bshotInfo = {
         weapon,
         origin: { x: msg.ox, y: msg.oy, z: msg.oz },
         hitPoint: { x: msg.hx, y: msg.hy, z: msg.hz },
@@ -786,7 +799,10 @@ class Echo1v1Game {
         isHeadshot: Boolean(msg.hs),
         hitShield: Boolean(msg.sh),
         brokeShield: Boolean(msg.br),
-      }, false, rigRef);
+        damage: Number(msg.dmg) || 0,
+      };
+      this.renderer.spawnShotFX(bshotInfo, false, rigRef);
+      this.replay.recordShot(bshotInfo, false, rigRef);
 
       if (this.mode === 'coop' && msg.hitGuest && this.phase === 'playing' && this.player.alive && !this.pvp.roundEnded) {
         this._applyIncomingDamageToLocalPlayer(msg.dmg, false, msg.o || null);
@@ -807,7 +823,8 @@ class Echo1v1Game {
     if (msg.t === 'shot') {
       const weapon = WEAPONS[normalizeWeaponId(msg.w)] || WEAPONS.viper9;
       this.sfx.playShot(weapon.id, true);
-      this.renderer.spawnShotFX({
+      const rigRef = this.mode === 'coop' ? 'teammate' : 0;
+      const remoteShotInfo = {
         weapon,
         origin: { x: msg.ox, y: msg.oy, z: msg.oz },
         hitPoint: { x: msg.hx, y: msg.hy, z: msg.hz },
@@ -816,7 +833,10 @@ class Echo1v1Game {
         isHeadshot: Boolean(msg.hs),
         hitShield: Boolean(msg.sh),
         brokeShield: Boolean(msg.br),
-      }, false, this.mode === 'coop' ? 'teammate' : 0);
+        damage: Number(msg.dmg) || 0,
+      };
+      this.renderer.spawnShotFX(remoteShotInfo, false, rigRef);
+      this.replay.recordShot(remoteShotInfo, false, rigRef);
 
       if (this.mode === 'coop' && this.pvp.role === 'host') {
         const guestStat = this.pvp.coopStats?.guest;
@@ -1041,6 +1061,7 @@ class Echo1v1Game {
     this.telemetry.reset();
 
     this._resetLocalInputForSpawn(mySpawn);
+    this._startReplayRecording();
     this.phase = 'countdown';
     this.countdownTimer = 1.8;
     this.hud.hideOverlays();
@@ -1090,6 +1111,7 @@ class Echo1v1Game {
 
     this.telemetry.reset();
     this._resetLocalInputForSpawn(mySpawn);
+    this._startReplayRecording();
     this.phase = 'countdown';
     this.countdownTimer = 1.8;
     this.hud.hideOverlays();
@@ -1136,6 +1158,7 @@ class Echo1v1Game {
     const metrics = this.telemetry.summarize();
     recordCareerRound(this.career, metrics, playerWon, 'pvp', this.pvp.friendName || 'Friend');
     this.hud.showPvpRoundSummary(completedRound, playerWon, metrics, this.pvp);
+    this._stopReplayRecording();
   }
 
   _createFreshCoopMatchStats() {
@@ -1209,10 +1232,12 @@ class Echo1v1Game {
       : this._buildCoopScoreboard(this.pvp.role);
 
     this.hud.showCoopRoundSummary(completedRound, humansWon, metrics, this.profile, insights, this.pvp, scoreboard);
+    this._stopReplayRecording();
   }
 
   _startFiringRange() {
     this.sfx.unlock();
+    this._clearReplayClip();
     this.mode = 'range';
     this.hasActiveRound = true;
     this._switchMap('aim_lab');
@@ -1339,6 +1364,7 @@ class Echo1v1Game {
     this.telemetry.reset();
 
     this._resetLocalInputForSpawn(this.arena.spawns.player);
+    this._startReplayRecording();
     this.phase = 'countdown';
     this.countdownTimer = 1.6;
     this.hud.hideOverlays();
@@ -1361,6 +1387,7 @@ class Echo1v1Game {
     recordCareerRound(this.career, metrics, playerWon, 'practice', `PRACTICE ${tier}`);
     this._syncPracticeUI();
     this.hud.showPracticeRoundSummary(this.practice, playerWon, metrics, this.practice.profile);
+    this._stopReplayRecording();
   }
 
   _startChallenger1v1(botId) {
@@ -1404,6 +1431,7 @@ class Echo1v1Game {
     this.telemetry.reset();
 
     this._resetLocalInputForSpawn(this.arena.spawns.player);
+    this._startReplayRecording();
     this.phase = 'countdown';
     this.countdownTimer = 1.6;
     this.hud.hideOverlays();
@@ -1424,6 +1452,7 @@ class Echo1v1Game {
     const metrics = this.telemetry.summarize();
     recordCareerRound(this.career, metrics, playerWon, 'challenger', this.challenger.name);
     this.hud.showChallengerRoundSummary(this.challenger, playerWon, metrics, this.challenger.entry);
+    this._stopReplayRecording();
   }
 
   _startSoloBotDuel(rivalId) {
@@ -1512,6 +1541,7 @@ class Echo1v1Game {
     if (document.pointerLockElement === this.canvas) {
       document.exitPointerLock?.();
     }
+    this._startReplayRecording();
     this.phase = 'countdown';
     this.countdownTimer = 1.6;
     this.hud.hideOverlays();
@@ -1564,6 +1594,7 @@ class Echo1v1Game {
       friendReady: this.pvp.friendReady,
       friendName: this.pvp.friendName,
     }, scoreboard);
+    this._stopReplayRecording();
   }
 
   _bindEvents() {
@@ -1583,9 +1614,63 @@ class Echo1v1Game {
     });
 
     window.addEventListener('keydown', (e) => {
-      if (e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'SELECT')) return;
-      if (e.repeat) return;
+      if (e.target && ((e.target.tagName === 'INPUT' && e.target.type !== 'range') || e.target.tagName === 'SELECT')) return;
+      if (e.repeat && this.phase !== 'replay') return;
       const code = e.code;
+
+      if (this.phase === 'replay') {
+        if (code === 'Escape') {
+          e.preventDefault();
+          this._closeReplay();
+          return;
+        }
+        if (code === 'Space') {
+          e.preventDefault();
+          if (this.replayPlayer.time >= this.replay.duration - 0.02) {
+            this._seekReplay(0);
+            this.replayPlayer.playing = true;
+          } else {
+            this.replayPlayer.playing = !this.replayPlayer.playing;
+          }
+          return;
+        }
+        if (code === 'KeyR') {
+          e.preventDefault();
+          this._seekReplay(0);
+          this.replayPlayer.playing = true;
+          return;
+        }
+        if (code === 'KeyC') {
+          e.preventDefault();
+          const order = ['player', 'enemy', 'arena'];
+          const idx = order.indexOf(this.replayPlayer.camMode);
+          this.replayPlayer.camMode = order[(idx + 1) % order.length];
+          return;
+        }
+        if (code === 'ArrowLeft') {
+          e.preventDefault();
+          this._seekReplay(this.replayPlayer.time - 0.25);
+          return;
+        }
+        if (code === 'ArrowRight') {
+          e.preventDefault();
+          this._seekReplay(this.replayPlayer.time + 0.25);
+          return;
+        }
+        if (code === 'BracketLeft' || code === 'Minus') {
+          const speeds = [0.1, 0.25, 0.5, 0.75, 1.0];
+          const curIdx = speeds.reduce((best, v, i) => (Math.abs(v - this.replayPlayer.speed) < Math.abs(speeds[best] - this.replayPlayer.speed) ? i : best), 4);
+          this.replayPlayer.speed = speeds[Math.max(0, curIdx - 1)];
+          return;
+        }
+        if (code === 'BracketRight' || code === 'Equal') {
+          const speeds = [0.1, 0.25, 0.5, 0.75, 1.0];
+          const curIdx = speeds.reduce((best, v, i) => (Math.abs(v - this.replayPlayer.speed) < Math.abs(speeds[best] - this.replayPlayer.speed) ? i : best), 4);
+          this.replayPlayer.speed = speeds[Math.min(speeds.length - 1, curIdx + 1)];
+          return;
+        }
+        return;
+      }
 
       const lbOpen = this.hud.el.leaderboardOverlay && !this.hud.el.leaderboardOverlay.classList.contains('hidden');
       const profOpen = this.hud.el.profileOverlay && !this.hud.el.profileOverlay.classList.contains('hidden');
@@ -1659,10 +1744,68 @@ class Echo1v1Game {
 
     window.addEventListener('contextmenu', (e) => e.preventDefault());
 
-    window.addEventListener('wheel', () => {
+    window.addEventListener('wheel', (e) => {
+      if (this.phase === 'replay') {
+        e.preventDefault();
+        const step = e.deltaY < 0 ? 0.25 : -0.25;
+        this.replayPlayer.zoom = Math.max(1.0, Math.min(5.0, Math.round((this.replayPlayer.zoom + step) * 100) / 100));
+        return;
+      }
       if (document.pointerLockElement !== this.canvas) return;
       this.pendingWeaponSlot = this.player.activeSlot === 0 ? 2 : 1;
-    }, { passive: true });
+    }, { passive: false });
+
+    // Round Replay launch & playback controls
+    this.hud.el.btnWatchReplay?.addEventListener('click', () => {
+      this.sfx.unlock();
+      this._openReplay();
+    });
+    this.hud.el.btnRepClose?.addEventListener('click', () => {
+      this._closeReplay();
+    });
+    this.hud.el.btnRepPlay?.addEventListener('click', () => {
+      if (this.phase !== 'replay') return;
+      if (this.replayPlayer.time >= this.replay.duration - 0.02) {
+        this._seekReplay(0);
+        this.replayPlayer.playing = true;
+      } else {
+        this.replayPlayer.playing = !this.replayPlayer.playing;
+      }
+    });
+    this.hud.el.btnRepRestart?.addEventListener('click', () => {
+      if (this.phase !== 'replay') return;
+      this._seekReplay(0);
+      this.replayPlayer.playing = true;
+    });
+    this.hud.el.repScrubber?.addEventListener('pointerdown', () => {
+      this.replayPlayer.scrubbing = true;
+    });
+    this.hud.el.repScrubber?.addEventListener('input', (e) => {
+      if (this.phase !== 'replay') return;
+      const frac = Math.max(0, Math.min(1, (parseFloat(e.target.value) || 0) / 1000));
+      this._seekReplay(frac * this.replay.duration);
+    });
+    const endScrub = () => { this.replayPlayer.scrubbing = false; };
+    this.hud.el.repScrubber?.addEventListener('change', endScrub);
+    window.addEventListener('pointerup', endScrub);
+    this.hud.el.repSpeedGroup?.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-speed]');
+      if (!btn) return;
+      const sp = parseFloat(btn.dataset.speed);
+      if (!Number.isNaN(sp)) this.replayPlayer.speed = Math.max(0.1, Math.min(2.0, sp));
+    });
+    this.hud.el.repZoomGroup?.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-zoom]');
+      if (!btn) return;
+      const zm = parseFloat(btn.dataset.zoom);
+      if (!Number.isNaN(zm)) this.replayPlayer.zoom = Math.max(1.0, Math.min(5.0, zm));
+    });
+    this.hud.el.btnRepCam?.addEventListener('click', () => {
+      if (this.phase !== 'replay') return;
+      const order = ['player', 'enemy', 'arena'];
+      const idx = order.indexOf(this.replayPlayer.camMode);
+      this.replayPlayer.camMode = order[(idx + 1) % order.length];
+    });
 
     // Primary Play / Resume button
     this.hud.el.btnPlay.addEventListener('click', () => {
@@ -2073,6 +2216,7 @@ class Echo1v1Game {
     this.telemetry.reset();
 
     this._resetLocalInputForSpawn(this.arena.spawns.player);
+    this._startReplayRecording();
     this.phase = 'countdown';
     this.countdownTimer = 1.6;
     this.hud.hideOverlays();
@@ -2133,6 +2277,9 @@ class Echo1v1Game {
         const renderRig = this.mode === 'bot_duel' ? (botRigIdx === 0 ? 'teammate' : 0) : botRigIdx;
         this.sfx.playShot(info.weapon.id, !isPlayer);
         this.renderer.spawnShotFX(info, isPlayer, renderRig);
+        if (this.mode !== 'range') {
+          this.replay.recordShot(info, isPlayer, renderRig);
+        }
 
         if (isPlayer) {
           this.pendingRecoilYaw += info.recoilYawRad;
@@ -2389,6 +2536,7 @@ class Echo1v1Game {
 
     const rank = this.leaderboard.getRankOf(this.profile.id);
     this.hud.showRoundSummary(completedRound, playerWon, metrics, this.profile, insights, { rank });
+    this._stopReplayRecording();
   }
 
   _interpRemoteFighter(fighter, tgt, dt) {
@@ -2539,6 +2687,15 @@ class Echo1v1Game {
         const i1 = this.coopBrains[1].computeInput(b1, b0, dt, this.arena);
         stepFighter(b0, i0, dt, this.arena, b1, events);
         stepFighter(b1, i1, dt, this.arena, b0, events);
+        this.replay.recordFrame(
+          dt,
+          b0,
+          [b1],
+          [this.coopBrains[0].currentIntentLabel, this.coopBrains[1].currentIntentLabel],
+          null,
+          b0.yaw,
+          b0.pitch
+        );
         if (this.botDuel.isOnline) this._sendCoopBotsStateTick(dt);
 
         if (!b1.alive || !b0.alive) {
@@ -2552,6 +2709,15 @@ class Echo1v1Game {
       } else {
         this._interpRemoteFighter(this.coopBots[0], this.pvp.remoteBotTargets[0], dt);
         this._interpRemoteFighter(this.coopBots[1], this.pvp.remoteBotTargets[1], dt);
+        this.replay.recordFrame(
+          dt,
+          this.coopBots[0],
+          [this.coopBots[1]],
+          ['', ''],
+          null,
+          this.coopBots[0].yaw,
+          this.coopBots[0].pitch
+        );
       }
       return;
     }
@@ -2580,6 +2746,15 @@ class Echo1v1Game {
           stepFighter(b, bInp, dt, this.arena, humans, events);
         }
         this._sendCoopBotsStateTick(dt);
+        this.replay.recordFrame(
+          dt,
+          this.player,
+          this.coopBots,
+          [this.coopBrains[0].currentIntentLabel, this.coopBrains[1].currentIntentLabel],
+          this.teammate,
+          this.lookYaw,
+          this.lookPitch
+        );
 
         if (!this.coopBots[0].alive && !this.coopBots[1].alive) {
           const scoreboard = this._buildCoopScoreboard('host');
@@ -2596,6 +2771,15 @@ class Echo1v1Game {
       } else {
         this._interpRemoteFighter(this.coopBots[0], this.pvp.remoteBotTargets[0], dt);
         this._interpRemoteFighter(this.coopBots[1], this.pvp.remoteBotTargets[1], dt);
+        this.replay.recordFrame(
+          dt,
+          this.player,
+          this.coopBots,
+          ['', ''],
+          this.teammate,
+          this.lookYaw,
+          this.lookPitch
+        );
       }
 
       if (this.player.alive) {
@@ -2612,6 +2796,7 @@ class Echo1v1Game {
       this._interpRemoteFighter(this.bot, this.pvp.remoteTarget, dt);
       this._sendPlayerStateTick(dt);
       this.telemetry.recordTick(this.player, this.bot, humanInput, dt, this.arena);
+      this.replay.recordFrame(dt, this.player, [this.bot], ['LIVE PVP'], null, this.lookYaw, this.lookPitch);
       return;
     }
 
@@ -2620,6 +2805,7 @@ class Echo1v1Game {
     stepFighter(this.player, humanInput, dt, this.arena, this.bot, events);
     stepFighter(this.bot, botInput, dt, this.arena, this.player, events);
     this.telemetry.recordTick(this.player, this.bot, humanInput, dt, this.arena);
+    this.replay.recordFrame(dt, this.player, [this.bot], [this.botBrain.currentIntentLabel], null, this.lookYaw, this.lookPitch);
 
     if (!this.bot.alive) {
       if (this.mode === 'practice') this._finishPracticeRound(true);
@@ -2742,10 +2928,272 @@ class Echo1v1Game {
     }
   }
 
+  _clearReplayClip() {
+    this.replay.clear();
+    this.replayPlayer.active = false;
+    this.renderer.setReplayZoom(1.0);
+    this.renderer.clearFxPools();
+    this.hud.setReplayHUD(false);
+    this.hud.setWatchReplayVisible(false);
+  }
+
+  _startReplayRecording() {
+    // Deletes the previous round's stored clip immediately when a new round starts!
+    this.replayPlayer.active = false;
+    this.renderer.setReplayZoom(1.0);
+    this.renderer.clearFxPools();
+    this.hud.setReplayHUD(false);
+    this.hud.setWatchReplayVisible(false);
+
+    const isCoop = this.mode === 'coop';
+    const isBotDuel = this.mode === 'bot_duel';
+    let enemyLabels = [(this.profile.botName || 'ECHO BOT').toUpperCase()];
+    let playerLabel = (this.pvp.myName || 'YOU').toUpperCase();
+    if (isBotDuel) {
+      playerLabel = this.botDuel.nameA || 'BLUE BOT';
+      enemyLabels = [this.botDuel.nameB || 'RED BOT'];
+    } else if (isCoop) {
+      enemyLabels = this._getOnlineBotNames();
+    } else if (this.mode === 'pvp') {
+      enemyLabels = [(this.pvp.friendName || 'FRIEND').toUpperCase()];
+    } else if (this.mode === 'practice') {
+      const styleShort = this.practice.profile?.styleShort && this.practice.profile.styleShort !== 'BALANCED'
+        ? this.practice.profile.styleShort
+        : 'PRACTICE';
+      enemyLabels = [`${styleShort} · ${this.practice.profile?.skillPct ?? this.practice.skillPct}%`];
+    } else if (this.mode === 'challenger') {
+      enemyLabels = [this.challenger.name || 'CHALLENGER'];
+    }
+
+    this.replay.start({
+      mapId: this.currentMapId,
+      mode: this.mode,
+      playerLabel,
+      enemyLabels,
+      teammateLabel: (this.pvp.friendName || 'TEAMMATE').toUpperCase(),
+      weaponScopes: this.weaponScopes,
+      loadout: this.loadout,
+      isCoop,
+      isBotDuel,
+    });
+  }
+
+  _stopReplayRecording() {
+    this.replay.stop();
+    this.hud.setWatchReplayVisible(this.replay.hasClip());
+  }
+
+  _openReplay() {
+    if (!this.replay.hasClip()) return;
+    if (document.pointerLockElement === this.canvas) {
+      document.exitPointerLock?.();
+    }
+    if (this.replay.meta?.mapId && this.currentMapId !== this.replay.meta.mapId) {
+      this._switchMap(this.replay.meta.mapId);
+    }
+    this.phase = 'replay';
+    this.replayPlayer.active = true;
+    this.replayPlayer.playing = true;
+    this.replayPlayer.time = 0;
+    this.replayPlayer.speed = 1.0;
+    this.replayPlayer.zoom = 1.0;
+    this.replayPlayer.camMode = this.replay.meta?.isBotDuel ? 'arena' : 'player';
+    this.replayPlayer.scrubbing = false;
+
+    this.renderer.clearFxPools();
+    this.renderer.setReplayZoom(1.0);
+    this.hud.hideOverlays();
+    this.hud.clearDirectionalDamage();
+    this.hud.setCountdown('');
+  }
+
+  _closeReplay() {
+    this.replayPlayer.active = false;
+    this.replayPlayer.scrubbing = false;
+    this.renderer.setReplayZoom(1.0);
+    this.renderer.clearFxPools();
+    this.hud.setReplayHUD(false);
+    this.hud.updateOverheadBars([]);
+    this.phase = 'round_over';
+    this.hud.el.roundOverlay.classList.remove('hidden');
+  }
+
+  _seekReplay(targetTime) {
+    const dur = this.replay.duration;
+    this.replayPlayer.time = Math.max(0, Math.min(dur, targetTime));
+    this.renderer.clearFxPools();
+  }
+
+  _renderReplayFrame(frameDt) {
+    const dur = this.replay.duration;
+    const prevT = this.replayPlayer.time;
+    const simDt = (this.replayPlayer.playing && !this.replayPlayer.scrubbing)
+      ? frameDt * this.replayPlayer.speed
+      : 0;
+    if (simDt > 0) {
+      this.replayPlayer.time += simDt;
+      if (this.replayPlayer.time >= dur) {
+        this.replayPlayer.time = dur;
+        this.replayPlayer.playing = false;
+      }
+    }
+    const currT = this.replayPlayer.time;
+    const frame = this.replay.sampleAt(currT);
+    if (!frame) return;
+
+    const camMode = this.replayPlayer.camMode;
+    this.renderer.setReplayZoom(this.replayPlayer.zoom);
+
+    if (camMode === 'arena') {
+      this.renderer.render(
+        frame.player,
+        frame.enemies,
+        frame.intents,
+        simDt,
+        1,
+        frame.lookYaw,
+        frame.lookPitch,
+        frame.teammate,
+        {
+          active: true,
+          camMode: 0,
+          botA: frame.player,
+          botB: frame.enemies[0] || null,
+          extraBotB: frame.enemies[1] || null,
+          intentA: this.replay.meta?.playerLabel || 'YOU',
+          intentB: frame.intents[0] || '',
+        }
+      );
+    } else if (camMode === 'enemy') {
+      const e0 = frame.enemies[0] || frame.player;
+      const otherEnemies = frame.enemies.slice(1);
+      this.renderer.render(
+        e0,
+        otherEnemies,
+        frame.intents.slice(1),
+        simDt,
+        1,
+        e0.yaw,
+        e0.pitch,
+        frame.player,
+        null,
+        { hideViewModel: true }
+      );
+    } else {
+      this.renderer.render(
+        frame.player,
+        frame.enemies,
+        frame.intents,
+        simDt,
+        1,
+        frame.lookYaw,
+        frame.lookPitch,
+        frame.teammate,
+        null,
+        { hideViewModel: Boolean(this.replay.meta?.isBotDuel) }
+      );
+    }
+
+    // Spawn bullet tracers, muzzle flashes, hitmarkers & audio for shots fired during (prevT, currT]
+    if (simDt > 0 && currT > prevT) {
+      const shots = this.replay.getShotsInRange(prevT, currT);
+      for (let i = 0; i < shots.length; i++) {
+        const s = shots[i];
+        const isPlayerCam = camMode === 'player' && s.isPlayer && !this.replay.meta?.isBotDuel;
+        const rigRef = isPlayerCam ? s.renderRig : (s.isPlayer ? 'teammate' : s.renderRig);
+        this.renderer.spawnShotFX(s, isPlayerCam, rigRef);
+        this.sfx.playShot(s.weapon.id, !isPlayerCam);
+        if (s.hit) {
+          if (isPlayerCam) {
+            this.sfx.playHit(s);
+            this.hud.triggerHitmarker(s);
+          }
+          if (isPlayerCam || camMode === 'arena') {
+            const screenPos = this.renderer.projectToScreen(s.hitPoint);
+            if (s.damage > 0) this.hud.spawnDamageNumber(screenPos, s.damage, s);
+          }
+        }
+      }
+    }
+
+    this.hud.updateFps(frameDt);
+    this.hud.update(
+      frame.player,
+      frame.enemies,
+      this.profile,
+      this.roundNumber,
+      frame.intents[0] || 'REPLAY',
+      simDt,
+      null,
+      frame.teammate,
+      this.arena.name,
+      frame.lookYaw
+    );
+    this.hud.setReplayHUD(true, {
+      playing: this.replayPlayer.playing,
+      time: currT,
+      duration: dur,
+      speed: this.replayPlayer.speed,
+      zoom: this.replayPlayer.zoom,
+      camMode,
+      skipScrubber: this.replayPlayer.scrubbing,
+    });
+
+    // Overhead health bars during replay
+    const camOrigin = {
+      x: this.renderer.camera.position.x,
+      y: this.renderer.camera.position.y,
+      z: this.renderer.camera.position.z,
+    };
+    const buildBar = (fighter, label, isFriendly) => {
+      if (!fighter || !fighter.alive) return null;
+      const headWorld = { x: fighter.pos.x, y: fighter.pos.y + fighter.currentHeight + (isFriendly ? 0.42 : 0.22), z: fighter.pos.z };
+      const screenPos = this.renderer.projectToScreen(headWorld);
+      if (!screenPos) return null;
+      const dist = Math.hypot(fighter.pos.x - camOrigin.x, fighter.pos.y - camOrigin.y, fighter.pos.z - camOrigin.z) || 1;
+      const scale = Math.max(0.58, Math.min(1.08, 13 / dist));
+      return {
+        visible: true,
+        label,
+        hp: fighter.hp,
+        shield: fighter.shield,
+        screenPos,
+        scale,
+        opacity: '0.96',
+      };
+    };
+    const eLabels = this.replay.meta?.enemyLabels || ['OPPONENT'];
+    const pLabel = this.replay.meta?.playerLabel || 'YOU';
+    if (camMode === 'arena') {
+      this.hud.updateOverheadBars([
+        buildBar(frame.enemies[0], eLabels[0] || 'OPPONENT', false),
+        frame.enemies[1] ? buildBar(frame.enemies[1], eLabels[1] || 'OPPONENT 2', false) : null,
+        buildBar(frame.player, pLabel, true),
+      ]);
+    } else if (camMode === 'enemy') {
+      this.hud.updateOverheadBars([
+        frame.enemies[1] ? buildBar(frame.enemies[1], eLabels[1] || 'OPPONENT 2', false) : null,
+        null,
+        buildBar(frame.player, pLabel, true),
+      ]);
+    } else {
+      this.hud.updateOverheadBars([
+        buildBar(frame.enemies[0], eLabels[0] || 'OPPONENT', false),
+        frame.enemies[1] ? buildBar(frame.enemies[1], eLabels[1] || 'OPPONENT 2', false) : null,
+        frame.teammate ? buildBar(frame.teammate, this.replay.meta?.teammateLabel || 'TEAMMATE', true) : null,
+      ]);
+    }
+  }
+
   _loop(now) {
     requestAnimationFrame((t) => this._loop(t));
     const frameDt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
+
+    if (this.phase === 'replay') {
+      this._renderReplayFrame(frameDt);
+      return;
+    }
 
     this._pollGamepadFrame(frameDt);
     this._applySmoothRecoil(frameDt);

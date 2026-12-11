@@ -48,6 +48,17 @@ export class HUDController {
       btnCam1: document.getElementById('btn-cam-1'),
       btnCam2: document.getElementById('btn-cam-2'),
       btnSpecMenu: document.getElementById('btn-spec-menu'),
+      btnWatchReplay: document.getElementById('btn-watch-replay'),
+      replayBar: document.getElementById('replay-bar'),
+      replayBadge: document.getElementById('replay-badge'),
+      btnRepPlay: document.getElementById('btn-rep-play'),
+      btnRepRestart: document.getElementById('btn-rep-restart'),
+      repScrubber: document.getElementById('rep-scrubber'),
+      repTime: document.getElementById('rep-time'),
+      repSpeedGroup: document.getElementById('rep-speed-group'),
+      repZoomGroup: document.getElementById('rep-zoom-group'),
+      btnRepCam: document.getElementById('btn-rep-cam'),
+      btnRepClose: document.getElementById('btn-rep-close'),
       slot1: document.getElementById('slot-1'),
       slot2: document.getElementById('slot-2'),
       ammoCurr: document.getElementById('ammo-curr'),
@@ -357,6 +368,65 @@ export class HUDController {
     }
   }
 
+  setWatchReplayVisible(visible) {
+    this.el.btnWatchReplay?.classList.toggle('hidden', !visible);
+  }
+
+  setReplayHUD(active, state = null) {
+    this._setToggle('replayBar', this.el.replayBar, 'hidden', !active);
+    if (!active || !state) return;
+
+    this._setToggle('specBar', this.el.spectatorBar, 'hidden', true);
+    const showPlayerHud = state.camMode === 'player';
+    this._setToggle('hideCH', this.el.crosshair, 'hidden', !showPlayerHud);
+    this._setToggle('hideVitals', this.el.playerVitals, 'hidden', !showPlayerHud);
+    this._setToggle('hideMove', this.el.movementReadout, 'hidden', true);
+    this._setToggle('hideWeap', this.el.weaponPanel, 'hidden', !showPlayerHud);
+    if (!showPlayerHud && this.el.scopeOverlay) {
+      this._setToggle('scHidden', this.el.scopeOverlay, 'hidden', true);
+    }
+
+    const dur = Math.max(0.01, state.duration || 0.01);
+    const t = Math.max(0, Math.min(dur, state.time || 0));
+    const speed = state.speed || 1;
+    const zoom = state.zoom || 1;
+    const camLabel = state.camMode === 'player'
+      ? 'My POV'
+      : (state.camMode === 'enemy' ? 'Enemy POV' : 'Arena Cam');
+
+    const speedTxt = speed === 1 ? '1×' : `${speed}×`;
+    const zoomTxt = Number.isInteger(zoom) ? `${zoom}×` : `${zoom.toFixed(2).replace(/0$/, '')}×`;
+    this._setText('repPlay', this.el.btnRepPlay, state.playing ? '⏸ Pause' : '▶ Play');
+    this._setText('repTime', this.el.repTime, `${t.toFixed(1)}s / ${dur.toFixed(1)}s`);
+    this._setText(
+      'repBadge',
+      this.el.replayBadge,
+      `🎬 ROUND REPLAY · ${speedTxt} · ${zoomTxt} ZOOM · ${camLabel.toUpperCase()}`
+    );
+    this._setText('repCam', this.el.btnRepCam, `🎥 Cam: ${camLabel}`);
+
+    if (this.el.repScrubber && !state.skipScrubber) {
+      const val = String(Math.round((t / dur) * 1000));
+      if (this._cache.repScrub !== val) {
+        this._cache.repScrub = val;
+        this.el.repScrubber.value = val;
+      }
+    }
+
+    if (this.el.repSpeedGroup && this._cache.repSpeed !== speed) {
+      this._cache.repSpeed = speed;
+      for (const btn of this.el.repSpeedGroup.querySelectorAll('.rep-pill')) {
+        btn.classList.toggle('active', Math.abs(parseFloat(btn.dataset.speed) - speed) < 0.01);
+      }
+    }
+    if (this.el.repZoomGroup && this._cache.repZoom !== zoom) {
+      this._cache.repZoom = zoom;
+      for (const btn of this.el.repZoomGroup.querySelectorAll('.rep-pill')) {
+        btn.classList.toggle('active', Math.abs(parseFloat(btn.dataset.zoom) - zoom) < 0.05);
+      }
+    }
+  }
+
   setPvpLobbyState({ inRoom, inviteUrl, connected, friendName = 'FRIEND', onlineMode = 'pvp' }) {
     this.el.pvpLobbyControls.classList.toggle('hidden', inRoom);
     this.el.pvpInviteRow.classList.toggle('hidden', !inRoom);
@@ -628,7 +698,7 @@ export class HUDController {
       this._cache.slot2Txt = s2Key;
       this.el.slot2.innerHTML = `<span>2</span> ${w2.shortName} <small style="opacity:0.72;margin-left:3px;">${sc2}</small>`;
     }
-    this._setText('ammoCurr', this.el.ammoCurr, String(player.ammo[player.weaponId]));
+    this._setText('ammoCurr', this.el.ammoCurr, String(player.ammo?.[player.weaponId] ?? 0));
     this._setText('ammoMax', this.el.ammoMax, String(w.magSize));
 
     // Apex-Style HCOG Optic Overlay (2x Bruiser / 3x Ranger when ADS; 1x stays fully open)

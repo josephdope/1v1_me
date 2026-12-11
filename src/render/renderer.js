@@ -54,6 +54,8 @@ export class ArenaRenderer {
 
     this.vmFlashTimer = 0;
     this.bobPhase = 0;
+    this.stridePhase = 0;
+    this.replayZoom = 1.0;
 
     this.setQuality(this.quality);
     window.addEventListener('resize', () => this.resize());
@@ -87,6 +89,39 @@ export class ArenaRenderer {
 
   setBaseFov(fov) {
     this.baseFov = fov;
+  }
+
+  setReplayZoom(zoom) {
+    this.replayZoom = Math.max(1.0, Math.min(5.0, Number(zoom) || 1.0));
+  }
+
+  clearFxPools() {
+    for (let i = 0; i < this.boltPool.length; i++) {
+      this.boltPool[i].active = false;
+      this.boltPool[i].mesh.visible = false;
+    }
+    for (let i = 0; i < this.trailPool.length; i++) {
+      this.trailPool[i].life = 0;
+      this.trailPool[i].mesh.visible = false;
+    }
+    for (let i = 0; i < this.impactPool.length; i++) {
+      this.impactPool[i].life = 0;
+      this.impactPool[i].mesh.visible = false;
+    }
+    for (let i = 0; i < this.particlePool.length; i++) {
+      this.particlePool[i].life = 0;
+      this.particlePool[i].mesh.visible = false;
+    }
+    this.vmFlashTimer = 0;
+    if (this.vmFlashMesh) this.vmFlashMesh.visible = false;
+    for (let i = 0; i < this.enemyRigs.length; i++) {
+      this.enemyRigs[i].flashTimer = 0;
+      this.enemyRigs[i].muzzleFlashMesh.visible = false;
+    }
+    if (this.teammateRig) {
+      this.teammateRig.flashTimer = 0;
+      this.teammateRig.muzzleFlashMesh.visible = false;
+    }
   }
 
   _setupLighting() {
@@ -1207,7 +1242,7 @@ export class ArenaRenderer {
     if (rig.gun) rig.gun.visible = !fighter.unarmed;
 
     const speed = Math.hypot(fighter.vel.x, fighter.vel.z);
-    const stride = fighter.grounded && speed > 0.6 && !fighter.sliding ? Math.sin(performance.now() * 0.012) * 0.45 : 0;
+    const stride = fighter.grounded && speed > 0.6 && !fighter.sliding ? Math.sin(this.stridePhase) * 0.45 : 0;
     rig.legL.rotation.x = stride;
     rig.legR.rotation.x = -stride;
 
@@ -1230,7 +1265,8 @@ export class ArenaRenderer {
     }
   }
 
-  render(player, enemiesOrBot, intentsOrStr, dt, alpha = 1, liveYaw = player.yaw, livePitch = player.pitch, teammate = null, spectator = null) {
+  render(player, enemiesOrBot, intentsOrStr, dt, alpha = 1, liveYaw = player.yaw, livePitch = player.pitch, teammate = null, spectator = null, opts = null) {
+    if (dt > 0) this.stridePhase += dt * 12;
     if (spectator && spectator.active) {
       this._renderSpectator(spectator, dt, alpha);
       return;
@@ -1261,25 +1297,29 @@ export class ArenaRenderer {
       this.camera.rotation.z = player.recoilPunchRoll || 0;
     }
 
-    // Dynamic FOV (per-weapon 1x / 2x / 3x Scope zoom!)
-    const weapon = WEAPONS[player.weaponId];
+    // Dynamic FOV (per-weapon 1x / 2x / 3x Scope zoom + Replay optical zoom!)
+    const weapon = WEAPONS[player.weaponId] || WEAPONS.viper9;
     const scopeId = normalizeScopeId(player.weaponScopes?.[player.weaponId]);
     const scopeCfg = SCOPES[scopeId];
     const adsFovMult = scopeCfg ? scopeCfg.fovMult : weapon.adsFovMult;
     const speed = Math.hypot(player.vel.x, player.vel.z);
     const speedFovBoost = Math.max(0, (speed - 6.0) * 1.35);
-    const targetFov = spectating
+    const rawTargetFov = spectating
       ? this.baseFov
       : (this.baseFov + speedFovBoost) * (1 - player.adsBlend * (1 - adsFovMult));
+    const targetFov = Math.max(8, Math.min(120, rawTargetFov / this.replayZoom));
     const prevFov = this.camera.fov;
-    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, dt * 16);
+    const fovDt = dt > 0 ? dt : 0.016;
+    const fovRate = this.replayZoom > 1.01 ? 26 : 16;
+    this.camera.fov += (targetFov - this.camera.fov) * Math.min(1, fovDt * fovRate);
     if (Math.abs(this.camera.fov - prevFov) > 0.005) {
       this.camera.updateProjectionMatrix();
     }
 
     // 2. Update First-Person Viewmodel (seamlessly transitions into 2x Bruiser / 3x Ranger HCOG housing when ADS!)
+    const hideVm = Boolean(opts && opts.hideViewModel);
     const inHcogOverlay = (scopeId === '2x' || scopeId === '3x') && player.adsBlend > 0.62;
-    this.vmRoot.visible = player.alive && !inHcogOverlay;
+    this.vmRoot.visible = !hideVm && player.alive && !inHcogOverlay && !player.unarmed;
     if (this.vmOpticL && this.vmOpticR && this.vmOpticTop && this.vmOpticTube) {
       const is3x = scopeId === '3x';
       const is2x = scopeId === '2x';
@@ -1363,13 +1403,14 @@ export class ArenaRenderer {
   }
 
   _renderSpectator(spectator, dt, alpha) {
-    const { botA, botB, intentA, intentB, camMode = 0 } = spectator;
+    const { botA, botB, extraBotB = null, intentA, intentB, camMode = 0 } = spectator;
     this.vmRoot.visible = false;
 
-    // Render Blue Bot (teammateRig) vs Red Bot (enemyRigs[0]), hide all remaining enemy rigs
+    // Render Blue combatant (teammateRig) vs Red combatant(s) (enemyRigs[0..1]), hide remaining rigs
     this._updateCombatantRig(this.teammateRig, botA, intentA || '', dt, alpha);
     this._updateCombatantRig(this.enemyRigs[0], botB, intentB || '', dt, alpha);
-    for (let i = 1; i < this.enemyRigs.length; i++) {
+    this._updateCombatantRig(this.enemyRigs[1], extraBotB, '', dt, alpha);
+    for (let i = 2; i < this.enemyRigs.length; i++) {
       this.enemyRigs[i].group.visible = false;
     }
 
@@ -1431,7 +1472,8 @@ export class ArenaRenderer {
       lookZ = midZ;
     }
 
-    const lerp = Math.min(1, dt * 6.5);
+    const camDt = dt > 0 ? dt : 0.016;
+    const lerp = Math.min(1, camDt * 6.5);
     this._specPos.x += (desiredPosX - this._specPos.x) * lerp;
     this._specPos.y += (desiredPosY - this._specPos.y) * lerp;
     this._specPos.z += (desiredPosZ - this._specPos.z) * lerp;
@@ -1441,8 +1483,10 @@ export class ArenaRenderer {
 
     this.camera.position.copy(this._specPos);
     this.camera.lookAt(this._specTarget);
-    if (Math.abs(this.camera.fov - 75) > 0.05) {
-      this.camera.fov += (75 - this.camera.fov) * Math.min(1, dt * 10);
+    const specTargetFov = Math.max(10, Math.min(95, 75 / this.replayZoom));
+    if (Math.abs(this.camera.fov - specTargetFov) > 0.05) {
+      const fovRate = this.replayZoom > 1.01 ? 22 : 10;
+      this.camera.fov += (specTargetFov - this.camera.fov) * Math.min(1, camDt * fovRate);
       this.camera.updateProjectionMatrix();
     }
 

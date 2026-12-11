@@ -4,25 +4,26 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209ax" />
+  <link rel="stylesheet" href="./styles.css?v=20261209ay" />
   <script type="importmap">
   {
     "imports": {
-      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209ax",
-      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209ax",
-      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209ax",
-      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209ax",
-      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209ax",
-      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209ax",
-      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209ax",
-      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209ax",
-      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209ax",
-      "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209ax",
-      "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209ax",
-      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209ax",
-      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209ax",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209ax",
-      "./src/main.js": "./src/main.js?v=20261209ax"
+      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209ay",
+      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209ay",
+      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209ay",
+      "./src/sim/replay.js": "./src/sim/replay.js?v=20261209ay",
+      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209ay",
+      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209ay",
+      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209ay",
+      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209ay",
+      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209ay",
+      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209ay",
+      "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209ay",
+      "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209ay",
+      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209ay",
+      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209ay",
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209ay",
+      "./src/main.js": "./src/main.js?v=20261209ay"
     }
   }
   </script>
@@ -209,6 +210,44 @@
       <button id="btn-cam-1" type="button" class="spec-btn">[2] Follow Blue</button>
       <button id="btn-cam-2" type="button" class="spec-btn">[3] Follow Red</button>
       <button id="btn-spec-menu" type="button" class="spec-btn">Menu</button>
+    </div>
+
+    <!-- Round Replay Controls (Auto-deleted when next round starts) -->
+    <div id="replay-bar" class="hidden">
+      <div class="rep-top-row">
+        <span id="replay-badge" class="rep-badge">🎬 ROUND REPLAY · 1.0× · 1× ZOOM · MY POV</span>
+        <span class="rep-hints">Scroll: Zoom · Space: Play/Pause · ←/→: Step · C: Camera · ESC: Summary</span>
+        <button id="btn-rep-close" type="button" class="rep-btn rep-close-btn">✕ Back to Summary</button>
+      </div>
+      <div class="rep-timeline-row">
+        <button id="btn-rep-play" type="button" class="rep-btn rep-play-btn">⏸ Pause</button>
+        <button id="btn-rep-restart" type="button" class="rep-btn" title="Restart Replay (R)">↺</button>
+        <input id="rep-scrubber" type="range" min="0" max="1000" value="0" />
+        <span id="rep-time" class="rep-time">0.0s / 0.0s</span>
+      </div>
+      <div class="rep-controls-row">
+        <div class="rep-group">
+          <span class="rep-lbl">SPEED</span>
+          <div id="rep-speed-group" class="rep-pill-group">
+            <button type="button" class="rep-pill" data-speed="0.1">0.1×</button>
+            <button type="button" class="rep-pill" data-speed="0.25">0.25×</button>
+            <button type="button" class="rep-pill" data-speed="0.5">0.5×</button>
+            <button type="button" class="rep-pill" data-speed="0.75">0.75×</button>
+            <button type="button" class="rep-pill active" data-speed="1">1×</button>
+          </div>
+        </div>
+        <div class="rep-group">
+          <span class="rep-lbl">ZOOM</span>
+          <div id="rep-zoom-group" class="rep-pill-group">
+            <button type="button" class="rep-pill active" data-zoom="1">1×</button>
+            <button type="button" class="rep-pill" data-zoom="1.5">1.5×</button>
+            <button type="button" class="rep-pill" data-zoom="2">2×</button>
+            <button type="button" class="rep-pill" data-zoom="3">3×</button>
+            <button type="button" class="rep-pill" data-zoom="4">4×</button>
+          </div>
+        </div>
+        <button id="btn-rep-cam" type="button" class="rep-btn rep-cam-btn">🎥 Cam: My POV</button>
+      </div>
     </div>
   </div>
 
@@ -585,6 +624,7 @@
       </div>
 
       <div class="menu-actions">
+        <button id="btn-watch-replay" type="button" class="btn replay-launch-btn hidden">🎬 Watch Replay</button>
         <button id="btn-ro-profile" class="btn secondary">📊 My Profile</button>
         <button id="btn-ro-leaderboard" class="btn secondary">🏆 Leaderboard</button>
         <button id="btn-next-round" class="btn primary">FIGHT NEXT ROUND (SPACE)</button>
@@ -704,7 +744,7 @@
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209ax"></script>
-  <script type="module" src="./src/main.js?v=20261209ax"></script>
+  <script src="./vendor/peerjs.min.js?v=20261209ay"></script>
+  <script type="module" src="./src/main.js?v=20261209ay"></script>
 </body>
 </html>
