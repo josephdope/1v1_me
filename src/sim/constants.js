@@ -5,8 +5,8 @@ export const FIXED_DT = 1 / 60;
 export const PHYSICS = {
   GRAVITY: 22.5,
   WALK_SPEED: 5.6,
-  STRAFE_SPEED_MULT: 1.09, // Smooth, slightly faster lateral A/D strafing (+9%)
-  STRAFE_ACCEL_MULT: 1.08, // Crisp without feeling twitchy
+  STRAFE_SPEED_MULT: 1.16, // Crisp, faster Apex-style lateral A/D strafing (+16%)
+  STRAFE_ACCEL_MULT: 1.15, // Snappy counter-strafe direction changes
   SPRINT_SPEED: 7.7,
   CROUCH_SPEED: 3.1,
   SLIDE_INITIAL_BOOST: 11.4,

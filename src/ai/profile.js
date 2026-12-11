@@ -516,14 +516,15 @@ export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random',
 
   // Shape profile traits distinctly by Practice Style (scales naturally with the 0..100 skill slider!)
   if (styleId === 'aggro_close') {
-    prof.preferredRange = sampleCurve(s, [[0, 8.2], [50, 6.4], [100, 5.2]]);
-    prof.aggressionOnCrack = clamp(0.65 + t * 0.35, 0.65, 1.0);
-    prof.coverUsage = clamp(prof.coverUsage * 0.32, 0.03, 0.22);
-    prof.retreatOnCracked = clamp(prof.retreatOnCracked * 0.40, 0.04, 0.36);
-    prof.healTendency = clamp(prof.healTendency * 0.45, 0.03, 0.36);
+    prof.preferredRange = sampleCurve(s, [[0, 7.8], [50, 6.2], [100, 5.0]]);
+    prof.reactionTime = clamp(prof.reactionTime * 0.78, 0.035, 0.45);
+    prof.aggressionOnCrack = clamp(0.72 + t * 0.28, 0.72, 1.0);
+    prof.coverUsage = clamp(prof.coverUsage * 0.28, 0.03, 0.18);
+    prof.retreatOnCracked = clamp(prof.retreatOnCracked * 0.35, 0.04, 0.30);
+    prof.healTendency = clamp(prof.healTendency * 0.40, 0.03, 0.32);
     prof.slideJumpRate = clamp(Math.max(prof.slideJumpRate, 0.28 + t * 0.52), 0.12, 0.88);
-    prof.adsCloseRate = clamp(prof.adsCloseRate * 0.55, 0.06, 0.52);
-    prof.strafeSwitchHz = clamp(prof.strafeSwitchHz * 1.12, 0.45, 3.6);
+    prof.adsCloseRate = clamp(prof.adsCloseRate * 0.45, 0.05, 0.45);
+    prof.strafeSwitchHz = clamp(Math.max(prof.strafeSwitchHz * 1.24, 1.15 + t * 2.45), 0.75, 3.8);
   } else if (styleId === 'long_beamer') {
     prof.preferredRange = sampleCurve(s, [[0, 18.5], [50, 20.0], [100, 21.5]]);
     prof.trackingErrorDeg = clamp(prof.trackingErrorDeg * 0.72, 0.06, 9.8);
@@ -553,15 +554,16 @@ export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random',
     prof.slideJumpRate = clamp(prof.slideJumpRate * 0.35, 0.0, 0.25);
     prof.wallBounceRate = 0.0;
   } else if (styleId === 'close_movement') {
-    prof.preferredRange = sampleCurve(s, [[0, 9.2], [50, 7.6], [100, 6.4]]);
-    prof.strafeSwitchHz = clamp(Math.max(prof.strafeSwitchHz * 1.32, 1.35 + t * 2.45), 0.85, 3.9);
-    prof.mirrorBias = clamp(Math.min(prof.mirrorBias, 0.26 - t * 0.16), 0.08, 0.30);
-    prof.crouchFireRate = clamp(Math.max(prof.crouchFireRate * 1.48, 0.26 + t * 0.54), 0.14, 0.84);
+    prof.preferredRange = sampleCurve(s, [[0, 8.6], [50, 7.2], [100, 6.0]]);
+    prof.reactionTime = clamp(prof.reactionTime * 0.80, 0.035, 0.46);
+    prof.strafeSwitchHz = clamp(Math.max(prof.strafeSwitchHz * 1.40, 1.55 + t * 2.55), 1.05, 4.1);
+    prof.mirrorBias = clamp(Math.min(prof.mirrorBias, 0.24 - t * 0.16), 0.08, 0.28);
+    prof.crouchFireRate = clamp(Math.max(prof.crouchFireRate * 1.52, 0.28 + t * 0.56), 0.16, 0.86);
     prof.slideJumpRate = clamp(Math.max(prof.slideJumpRate * 1.60, 0.36 + t * 0.58), 0.22, 0.95);
     prof.wallBounceRate = clamp(Math.max(prof.wallBounceRate * 1.80, 0.28 + t * 0.62), 0.18, 0.92);
     prof.combatJumpRate = clamp(Math.max(prof.combatJumpRate * 1.75, 0.16 + t * 0.28), 0.10, 0.48);
-    prof.aggressionOnCrack = clamp(0.58 + t * 0.38, 0.50, 0.96);
-    prof.coverUsage = clamp(prof.coverUsage * 0.55, 0.06, 0.32);
+    prof.aggressionOnCrack = clamp(0.62 + t * 0.36, 0.55, 0.98);
+    prof.coverUsage = clamp(prof.coverUsage * 0.45, 0.05, 0.26);
   }
 
   return prof;

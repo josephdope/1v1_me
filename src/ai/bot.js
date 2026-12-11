@@ -357,18 +357,19 @@ export class AdaptiveBotBrain {
     const rightZ = -Math.sin(bot.yaw);
 
     // Skill-scaled movement duty cycle:
-    // Level 0 (~0.0) hardly moves (~10% slow drift, 90% standing still);
-    // Level 25 (~0.25) moves ~45%; Level 50 (~0.5) ~78%; Level 68%+ strafes 100% nonstop!
-    if (moveSkill >= 0.68 || !los) {
+    // Level 0 (~0.0) hardly moves; Level 48%+ & close-range styles strafe 100% nonstop in fights!
+    const pStyleMove = p.practiceStyle || 'balanced';
+    const isCloseStyle = pStyleMove === 'aggro_close' || pStyleMove === 'close_movement';
+    if (moveSkill >= 0.48 || isCloseStyle || !los) {
       this.moveDutyActive = true;
     } else {
       this.moveDutyTimer -= dt;
       if (this.moveDutyTimer <= 0) {
-        const activeChance = 0.08 + (moveSkill / 0.68) * 0.92;
+        const activeChance = 0.12 + (moveSkill / 0.48) * 0.88;
         this.moveDutyActive = Math.random() < activeChance;
         this.moveDutyTimer = this.moveDutyActive
-          ? (0.28 + moveSkill * 0.95 + Math.random() * 0.35)
-          : (0.55 + (1 - moveSkill) * 1.45 + Math.random() * 0.45);
+          ? (0.42 + moveSkill * 1.05 + Math.random() * 0.35)
+          : (0.45 + (1 - moveSkill) * 1.15 + Math.random() * 0.35);
       }
     }
 
@@ -480,7 +481,8 @@ export class AdaptiveBotBrain {
         input.crouch = true;
         this._suppressFireForTech = false;
       } else {
-        this._suppressFireForTech = true;
+        // Keep firing nonstop at close range (< 9m) instead of pausing trigger for slide windup!
+        this._suppressFireForTech = horizDist > 9.0;
       }
       if (!this.currentIntentLabel.includes('YOUR OPENER')) {
         this.currentIntentLabel = 'SLIDE JUMPING';
@@ -514,20 +516,23 @@ export class AdaptiveBotBrain {
         }
       }
     } else if (this.state === 'SLIDE_PEEK') {
+      this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
       const flankSign = this.strafeDir || 1;
       const perpX = -toOppZ * flankSign;
       const perpZ = toOppX * flankSign;
-      desiredX = toOppX * 0.55 + perpX * 0.84;
-      desiredZ = toOppZ * 0.55 + perpZ * 0.84;
-      input.sprint = true;
+      desiredX = toOppX * 0.42 + perpX * 0.91;
+      desiredZ = toOppZ * 0.42 + perpZ * 0.91;
+      input.sprint = !los || horizDist > 10.5;
     } else if (this.state === 'PUSH') {
       if (this.moveDutyActive || !los) {
         this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
-        const approach = horizDist > Math.max(5.0, p.preferredRange * 0.72) ? 0.62 : 0.22;
-        const lateral = los ? (0.20 + moveSkill * 0.76) : 0.65;
+        const approach = horizDist > Math.max(5.0, p.preferredRange * 0.85) ? 0.58 : 0.16;
+        const lateral = los
+          ? (isCloseStyle ? 0.98 : (0.45 + moveSkill * 0.68))
+          : 0.65;
         desiredX = toOppX * approach + (-toOppZ * this.strafeDir) * lateral;
         desiredZ = toOppZ * approach + (toOppX * this.strafeDir) * lateral;
-        input.sprint = !los || horizDist > 12;
+        input.sprint = !los || horizDist > 13.5;
       }
     } else {
     // STRAFE_DUEL — Context-matched behavioral clip replay + faithful procedural habit cloning
@@ -660,9 +665,8 @@ export class AdaptiveBotBrain {
         desiredZ = steered.z;
       }
 
-      // Scale movement speed smoothly by moveSkill:
-      // Level 0 = 0.18x slow tiny steps (hardly moves); Level 50 = 0.74x; Level 75-100 = full 1.0x!
-      const baseSpeedScale = clamp(0.18 + Math.min(1, moveSkill / 0.75) * 0.82, 0.18, 1.0);
+      // Scale movement speed smoothly by moveSkill (reaches full 100% strafe speed by ~58% skill; close-range styles move fast!)
+      const baseSpeedScale = clamp(0.18 + Math.min(1, moveSkill / 0.58) * 0.82, 0.18, 1.0);
       const speedScale = (this.slideTechTimer > 0 || this.wallBounceSeekTimer > 0)
         ? 1.0
         : (!los ? Math.max(baseSpeedScale, Math.min(1.0, 0.32 + moveSkill * 0.9)) : baseSpeedScale);
@@ -694,16 +698,18 @@ export class AdaptiveBotBrain {
 
     this.strafeTimer -= dt;
     if (this.strafeTimer <= 0) {
-      // Scale strafe switch cadence smoothly with skill level (0% slow ~0.35 Hz -> 100% crisp ~3.3 Hz)
+      // Scale strafe switch cadence smoothly with skill level & boost close-range A-D weaving
       const moveSkill = this._getMoveSkill();
       const elite = p.aimLockBoost || 0;
-      const minHz = 0.35 + moveSkill * 0.90;
-      const effectiveHz = Math.max(minHz, (p.strafeSwitchHz || 1.2) * (0.95 + elite * 0.12));
+      const isCloseStyle = p.practiceStyle === 'aggro_close' || p.practiceStyle === 'close_movement';
+      const minHz = 0.42 + moveSkill * 1.15;
+      const closeBoost = isCloseStyle ? 1.18 : 1.06;
+      const effectiveHz = Math.max(minHz, (p.strafeSwitchHz || 1.35) * closeBoost * (0.95 + elite * 0.12));
       const basePeriod = 1 / effectiveHz;
       // Vary short-cuts and slightly longer swings so movement feels organic, not jittery
-      const swingShape = Math.random() < 0.30 ? (0.55 + Math.random() * 0.30) : (0.75 + Math.random() * 0.60);
-      const minCut = elite > 0.6 ? 0.19 : 0.25;
-      this.strafeTimer = Math.max(minCut, Math.min(1.65, basePeriod * swingShape));
+      const swingShape = Math.random() < 0.35 ? (0.50 + Math.random() * 0.28) : (0.72 + Math.random() * 0.52);
+      const minCut = (elite > 0.6 || isCloseStyle) ? 0.17 : 0.22;
+      this.strafeTimer = Math.max(minCut, Math.min(1.45, basePeriod * swingShape));
 
       // Compute opponent lateral velocity relative to line-of-sight + honor trainer's left/right strafe bias!
       const oppLat = opponent.vel.x * perpX + opponent.vel.z * perpZ;
@@ -824,26 +830,28 @@ export class AdaptiveBotBrain {
     input.yaw = this.aimYaw;
     input.pitch = this.aimPitch;
 
-    // Rookie bots hesitate between short bursts; trained & elite bots maintain relentless pressure
+    // Rookie bots hesitate between short bursts; trained, close-range & elite bots maintain relentless pressure
+    const pStyleAim = p.practiceStyle || 'balanced';
+    const isCloseAggro = pStyleAim === 'aggro_close' || pStyleAim === 'close_movement';
     if (this.rookieHesitateTimer > 0) {
       this.rookieHesitateTimer -= dt;
-    } else if (sync < 0.45 && Math.random() < dt * (1.2 - sync * 2.2)) {
-      this.rookieHesitateTimer = 0.25 + (1 - sync) * 0.35;
+    } else if (!isCloseAggro && sync < 0.35 && Math.random() < dt * (0.85 - sync * 2.2)) {
+      this.rookieHesitateTimer = 0.20 + (1 - sync) * 0.28;
     }
 
-    // Firing & ADS decision (respecting reaction time; elite bots ADS cleanly to eliminate hipfire bloom!)
+    // Firing & ADS decision (respecting reaction time; aggressive continuous fire in close quarters!)
     const postYawDiff = wrapAngle(desiredYaw - this.aimYaw);
     const postPitchDiff = desiredPitch - this.aimPitch;
     const totalAimErrDeg = (Math.hypot(postYawDiff, postPitchDiff) * 180) / Math.PI;
     const readyToShoot = los && this.losTime >= p.reactionTime && bot.healingTimer <= 0 && this.rookieHesitateTimer <= 0 && !this._suppressFireForTech;
-    const fireGateDeg = elite > 0.7 ? Math.max(3.2, p.trackingErrorDeg * 3.0) : Math.max(9.5, p.trackingErrorDeg * 2.2);
+    const baseGate = elite > 0.7 ? Math.max(3.6, p.trackingErrorDeg * 3.2) : Math.max(11.5, p.trackingErrorDeg * 2.5);
+    const closeGate = (horizDist < 12.5 || isCloseAggro) ? Math.max(baseGate, isCloseAggro ? 17.5 : 14.0) : baseGate;
 
     const weapon = WEAPONS[bot.weaponId];
-    const pStyleAim = p.practiceStyle || 'balanced';
     const isPrecisionSniper = pStyleAim === 'sniper' && weapon.semiAuto && weapon.pellets === 1;
     const effFireGate = isPrecisionSniper
       ? Math.max(2.0, p.trackingErrorDeg * 1.85)
-      : fireGateDeg;
+      : closeGate;
 
     if (readyToShoot && totalAimErrDeg < effFireGate) {
       input.fire = true;
@@ -860,26 +868,28 @@ export class AdaptiveBotBrain {
       input.ads = true;
     }
 
-    // Emulate trainer's weapon-swap-on-empty habit!
+    // Emulate trainer's weapon-swap-on-empty habit (and let close-range Practice Bots swap mid-fight to keep firing!)
     const curAmmo = bot.ammo[bot.weaponId] ?? 0;
     if (curAmmo > Math.ceil(weapon.magSize * 0.4)) {
       this.weaponSwappedThisMag = false;
     }
+    const swapChance = this._isPracticeBot()
+      ? (isCloseAggro ? 0.75 : 0)
+      : (p.swapOnEmptyRate || 0);
     if (
-      !this._isPracticeBot() &&
       los &&
       curAmmo <= 0 &&
       !this.weaponSwappedThisMag &&
       bot.loadout &&
       bot.loadout.length >= 2 &&
-      (p.swapOnEmptyRate || 0) >= 0.25
+      swapChance >= 0.25
     ) {
       const otherSlot = bot.activeSlot === 0 ? 1 : 0;
       const otherWepId = bot.loadout[otherSlot];
-      if (otherWepId && (bot.ammo[otherWepId] || 0) > 0 && Math.random() < p.swapOnEmptyRate) {
+      if (otherWepId && (bot.ammo[otherWepId] || 0) > 0 && Math.random() < swapChance) {
         input.weaponSlot = otherSlot + 1;
         this.weaponSwappedThisMag = true;
-        this.currentIntentLabel = 'SWAPPING GUN (YOUR HABIT)';
+        this.currentIntentLabel = this._isPracticeBot() ? 'SWAPPING GUN' : 'SWAPPING GUN (YOUR HABIT)';
         return;
       }
     }
