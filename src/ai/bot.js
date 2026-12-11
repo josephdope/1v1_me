@@ -131,10 +131,12 @@ export class AdaptiveBotBrain {
         this.wantSlideJump = true;
         this.currentIntentLabel = 'SLIDE ENTRY';
       } else if (pStyle === 'sniper' || pStyle === 'long_beamer') {
-        this.state = 'PLAY_COVER';
-        this.stateTimer = 1.9;
-        this.targetSpot = this.findBestCoverSpot(bot, opponent, arena, false);
-        this.currentIntentLabel = pStyle === 'sniper' ? 'HOLDING SNIPER ANGLE' : 'BEAMING FROM COVER';
+        // Swing wide laterally to acquire an immediate long-range firing lane!
+        this.state = 'STRAFE_DUEL';
+        this.strafeDir = Math.random() < 0.5 ? -1 : 1;
+        this.strafeTimer = 1.3;
+        this.stateTimer = 1.6;
+        this.currentIntentLabel = pStyle === 'sniper' ? 'PEEKING SNIPER LANE' : 'PEEKING BEAM ANGLE';
       }
     }
 
@@ -234,6 +236,8 @@ export class AdaptiveBotBrain {
     }
 
     // Practice Style tactical overrides so each sparring archetype feels unmistakably distinct!
+    // Long-range styles hold distance & peek angles actively when healthy (only hide in cover to reload/heal!)
+    const healthy = bot.shield > 45 && !needReload && bot.healingTimer <= 0;
     if (pStyle === 'aggro_close') {
       if (horizDist > p.preferredRange + 1.2) scorePush += 0.85;
       scoreCover *= 0.35;
@@ -241,13 +245,23 @@ export class AdaptiveBotBrain {
       scoreSlidePeek += 0.22;
     } else if (pStyle === 'long_beamer') {
       scorePush -= 0.65;
-      scoreCover += 0.36;
-      if (horizDist < 13.0) scoreCover += 0.35;
+      if (!los && healthy) {
+        // Actively step out / widen angle to get a clean beaming sightline instead of hiding forever!
+        scoreDuel += 0.95;
+        scoreCover *= 0.25;
+      } else {
+        scoreCover += healthy ? 0.12 : 0.52;
+      }
       scoreSlidePeek *= 0.35;
     } else if (pStyle === 'sniper') {
       scorePush -= 0.95;
-      scoreCover += 0.58;
-      if (horizDist < 15.0) scoreCover += 0.45;
+      if (!los && healthy) {
+        // Step out from cover to peek for a clean sniper headshot!
+        scoreDuel += 1.05;
+        scoreCover *= 0.20;
+      } else {
+        scoreCover += healthy ? 0.18 : 0.65;
+      }
       scoreSlidePeek *= 0.20;
     } else if (pStyle === 'close_movement') {
       if (horizDist > p.preferredRange + 2.0) scorePush += 0.55;
@@ -579,13 +593,22 @@ export class AdaptiveBotBrain {
         if (!this.activeClip) {
           this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
           const isKiter = pStyle === 'sniper' || pStyle === 'long_beamer';
-          const rangePull = horizDist > p.preferredRange + 2.5
-            ? (isKiter ? 0.18 : 0.42)
-            : horizDist < p.preferredRange - 2.5
-              ? (isKiter ? -0.68 : -0.32)
-              : 0.0;
-          desiredX = toOppX * rangePull + (-toOppZ * this.strafeDir) * 1.0;
-          desiredZ = toOppZ * rangePull + (toOppX * this.strafeDir) * 1.0;
+          if (isKiter && !los) {
+            // Swing wide laterally to clear blocking cover and open a long-range firing lane!
+            const rangePull = horizDist < p.preferredRange - 3.0 ? -0.35 : 0.12;
+            desiredX = toOppX * rangePull + (-toOppZ * this.strafeDir) * 1.0;
+            desiredZ = toOppZ * rangePull + (toOppX * this.strafeDir) * 1.0;
+            input.sprint = true;
+            this.currentIntentLabel = pStyle === 'sniper' ? 'SEEKING SNIPER ANGLE' : 'SEEKING BEAM ANGLE';
+          } else {
+            const rangePull = horizDist > p.preferredRange + 2.5
+              ? (isKiter ? 0.18 : 0.42)
+              : horizDist < p.preferredRange - 2.5
+                ? (isKiter ? -0.68 : -0.32)
+                : 0.0;
+            desiredX = toOppX * rangePull + (-toOppZ * this.strafeDir) * 1.0;
+            desiredZ = toOppZ * rangePull + (toOppX * this.strafeDir) * 1.0;
+          }
         }
       }
     }
