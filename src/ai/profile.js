@@ -414,25 +414,74 @@ function sampleCurve(s, points) {
   return points[points.length - 1][1];
 }
 
+export const PRACTICE_STYLES = {
+  balanced: {
+    id: 'balanced',
+    label: 'Balanced',
+    shortLabel: 'BALANCED',
+    weapons: WEAPON_LIST,
+    desc: 'All-around Apex duelist',
+  },
+  aggro_close: {
+    id: 'aggro_close',
+    label: 'Aggressive Close-Range',
+    shortLabel: 'AGGRO CLOSE',
+    weapons: ['viper9', 'stalker5', 'shatter11'],
+    desc: 'Relentless W-key rusher at 6m',
+  },
+  long_beamer: {
+    id: 'long_beamer',
+    label: 'Long-Range Beamer',
+    shortLabel: 'LONG BEAMER',
+    weapons: ['pulse30', 'anvil47'],
+    desc: 'Holds 18-22m cover & lasers ADS',
+  },
+  sniper: {
+    id: 'sniper',
+    label: 'Sniper',
+    shortLabel: 'SNIPER',
+    weapons: ['talon70', 'talon70', 'talon70', 'hawk45'],
+    desc: 'Long-range head-clicker & cover peeker',
+  },
+  close_movement: {
+    id: 'close_movement',
+    label: 'Close-Range Movement',
+    shortLabel: 'MOVEMENT',
+    weapons: ['viper9', 'stalker5', 'hawk45', 'shatter11'],
+    desc: 'Hyper strafe, crouch-spam, slide-jumps & wall-bounces',
+  },
+};
+
+export function normalizePracticeStyle(id) {
+  return PRACTICE_STYLES[id] ? id : 'balanced';
+}
+
 /**
- * Generate a standalone Practice Bot profile from a 0..100 skill slider.
+ * Generate a standalone Practice Bot profile from a 0..100 skill slider + combat style.
  * Scales aim precision, predictive lock, reaction time, flick speed, headshot bias,
- * strafe cadence, anti-mirror dodging, crouch-strafing, slide-jumping, wall-bouncing, and tactical IQ.
+ * strafe cadence, anti-mirror dodging, crouch-strafing, slide-jumping, wall-bouncing, and tactical IQ,
+ * then shapes all traits to authentically embody the selected sparring style!
  */
-export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random') {
+export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random', styleChoice = 'balanced') {
   const s = Math.max(0, Math.min(100, Number(skillPct) || 0));
   const t = s / 100;
   const tier = getPracticeTierLabel(s);
+  const styleId = normalizePracticeStyle(styleChoice);
+  const styleCfg = PRACTICE_STYLES[styleId];
+  const pool = styleCfg.weapons || WEAPON_LIST;
   const chosenWeapon = weaponChoice === 'random'
-    ? WEAPON_LIST[Math.floor(Math.random() * WEAPON_LIST.length)]
+    ? pool[Math.floor(Math.random() * pool.length)]
     : normalizeWeaponId(weaponChoice);
 
-  return {
+  const prof = {
     ...createBaselineProfile(`PRACTICE-${tier}`, 'Practice'),
     id: 'practice_bot',
     isPractice: true,
     skillPct: Math.round(s),
     tierLabel: tier,
+    practiceStyle: styleId,
+    styleLabel: styleCfg.label,
+    styleShort: styleCfg.shortLabel,
     generation: Math.max(1, Math.round(1 + t * 19)),
     roundsLearned: Math.round(t * 20),
     syncLevel: Math.min(1, sampleCurve(s, [[0, 0], [50, 0.52], [70, 0.80], [95, 0.98], [100, 1.0]])),
@@ -461,8 +510,61 @@ export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random')
     retreatOnCracked: sampleCurve(s, [[0, 0.10], [50, 0.42], [70, 0.68], [95, 0.84], [100, 0.90]]),
     healTendency: sampleCurve(s, [[0, 0.04], [50, 0.28], [70, 0.52], [95, 0.74], [100, 0.82]]),
     preferredWeapon: chosenWeapon,
+    secondaryWeapon: styleId === 'sniper' ? 'viper9' : (chosenWeapon === 'viper9' ? 'pulse30' : 'viper9'),
     strafeClips: [],
   };
+
+  // Shape profile traits distinctly by Practice Style (scales naturally with the 0..100 skill slider!)
+  if (styleId === 'aggro_close') {
+    prof.preferredRange = sampleCurve(s, [[0, 8.2], [50, 6.4], [100, 5.2]]);
+    prof.aggressionOnCrack = clamp(0.65 + t * 0.35, 0.65, 1.0);
+    prof.coverUsage = clamp(prof.coverUsage * 0.32, 0.03, 0.22);
+    prof.retreatOnCracked = clamp(prof.retreatOnCracked * 0.40, 0.04, 0.36);
+    prof.healTendency = clamp(prof.healTendency * 0.45, 0.03, 0.36);
+    prof.slideJumpRate = clamp(Math.max(prof.slideJumpRate, 0.28 + t * 0.52), 0.12, 0.88);
+    prof.adsCloseRate = clamp(prof.adsCloseRate * 0.55, 0.06, 0.52);
+    prof.strafeSwitchHz = clamp(prof.strafeSwitchHz * 1.12, 0.45, 3.6);
+  } else if (styleId === 'long_beamer') {
+    prof.preferredRange = sampleCurve(s, [[0, 18.5], [50, 20.0], [100, 21.5]]);
+    prof.trackingErrorDeg = clamp(prof.trackingErrorDeg * 0.72, 0.06, 9.8);
+    prof.aimLockBoost = clamp(prof.aimLockBoost + (s >= 30 ? 0.14 : 0.05), 0, 1.0);
+    prof.adsCloseRate = clamp(Math.max(prof.adsCloseRate, 0.58 + t * 0.36), 0.30, 0.96);
+    prof.adsMidRate = clamp(Math.max(prof.adsMidRate, 0.86 + t * 0.13), 0.65, 0.99);
+    prof.coverUsage = clamp(0.32 + t * 0.46, 0.28, 0.78);
+    prof.retreatOnCracked = clamp(0.35 + t * 0.55, 0.25, 0.92);
+    prof.healTendency = clamp(0.28 + t * 0.58, 0.20, 0.88);
+    prof.aggressionOnCrack = clamp(prof.aggressionOnCrack * 0.52, 0.12, 0.58);
+    prof.slideJumpRate = clamp(prof.slideJumpRate * 0.45, 0.0, 0.34);
+    prof.wallBounceRate = clamp(prof.wallBounceRate * 0.30, 0.0, 0.20);
+  } else if (styleId === 'sniper') {
+    prof.preferredRange = sampleCurve(s, [[0, 21.0], [50, 23.0], [100, 25.0]]);
+    prof.trackingErrorDeg = clamp(prof.trackingErrorDeg * 0.65, 0.05, 8.8);
+    prof.headshotBias = clamp(prof.headshotBias + 0.26 + t * 0.10, 0.18, 0.96);
+    prof.flickSpeedDeg = clamp(prof.flickSpeedDeg * 1.20, 120, 1850);
+    prof.aimLockBoost = clamp(prof.aimLockBoost + (s >= 25 ? 0.12 : 0.04), 0, 1.0);
+    prof.adsCloseRate = clamp(Math.max(prof.adsCloseRate, 0.70 + t * 0.26), 0.45, 0.98);
+    prof.adsMidRate = 0.99;
+    prof.coverUsage = clamp(0.45 + t * 0.42, 0.40, 0.88);
+    prof.retreatOnCracked = clamp(0.45 + t * 0.48, 0.35, 0.94);
+    prof.healTendency = clamp(0.35 + t * 0.55, 0.25, 0.90);
+    prof.aggressionOnCrack = clamp(prof.aggressionOnCrack * 0.38, 0.10, 0.45);
+    prof.strafeSwitchHz = clamp(prof.strafeSwitchHz * 0.72, 0.28, 2.2);
+    prof.crouchFireRate = clamp(prof.crouchFireRate * 0.45, 0.0, 0.28);
+    prof.slideJumpRate = clamp(prof.slideJumpRate * 0.35, 0.0, 0.25);
+    prof.wallBounceRate = 0.0;
+  } else if (styleId === 'close_movement') {
+    prof.preferredRange = sampleCurve(s, [[0, 9.2], [50, 7.6], [100, 6.4]]);
+    prof.strafeSwitchHz = clamp(Math.max(prof.strafeSwitchHz * 1.32, 1.35 + t * 2.45), 0.85, 3.9);
+    prof.mirrorBias = clamp(Math.min(prof.mirrorBias, 0.26 - t * 0.16), 0.08, 0.30);
+    prof.crouchFireRate = clamp(Math.max(prof.crouchFireRate * 1.48, 0.26 + t * 0.54), 0.14, 0.84);
+    prof.slideJumpRate = clamp(Math.max(prof.slideJumpRate * 1.60, 0.36 + t * 0.58), 0.22, 0.95);
+    prof.wallBounceRate = clamp(Math.max(prof.wallBounceRate * 1.80, 0.28 + t * 0.62), 0.18, 0.92);
+    prof.combatJumpRate = clamp(Math.max(prof.combatJumpRate * 1.75, 0.16 + t * 0.28), 0.10, 0.48);
+    prof.aggressionOnCrack = clamp(0.58 + t * 0.38, 0.50, 0.96);
+    prof.coverUsage = clamp(prof.coverUsage * 0.55, 0.06, 0.32);
+  }
+
+  return prof;
 }
 
 export function packProfileForSync(p) {

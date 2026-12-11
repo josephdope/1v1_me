@@ -114,6 +114,30 @@ export class AdaptiveBotBrain {
       input.weaponSlot = 1;
     }
 
+    // Apply Practice Bot Style opening behavior (so Aggro Close rushes immediately, Sniper holds angle, etc.)
+    const pStyle = p.practiceStyle || 'balanced';
+    if (!this.openerApplied && this._isPracticeBot() && pStyle !== 'balanced' && this.time < 0.25) {
+      this.openerApplied = true;
+      if (pStyle === 'aggro_close') {
+        this.state = 'PUSH';
+        this.stateTimer = 1.8;
+        this.slideTechTimer = p.slideJumpRate >= 0.2 ? 0.50 : 0;
+        this.wantSlideJump = true;
+        this.currentIntentLabel = 'RUSHING CLOSE';
+      } else if (pStyle === 'close_movement') {
+        this.state = 'SLIDE_PEEK';
+        this.stateTimer = 1.5;
+        this.slideTechTimer = 0.52;
+        this.wantSlideJump = true;
+        this.currentIntentLabel = 'SLIDE ENTRY';
+      } else if (pStyle === 'sniper' || pStyle === 'long_beamer') {
+        this.state = 'PLAY_COVER';
+        this.stateTimer = 1.9;
+        this.targetSpot = this.findBestCoverSpot(bot, opponent, arena, false);
+        this.currentIntentLabel = pStyle === 'sniper' ? 'HOLDING SNIPER ANGLE' : 'BEAMING FROM COVER';
+      }
+    }
+
     // Apply player's learned opening playstyle right at the start of the round!
     if (!this.openerApplied && !this._isPracticeBot() && this._getBehaviorSync() >= 0.25 && this.time < 0.25) {
       this.openerApplied = true;
@@ -185,20 +209,21 @@ export class AdaptiveBotBrain {
     const myCracked = bot.shield <= 0;
     const needReload = bot.reloadTimer > 0 || bot.ammo[bot.weaponId] <= 3;
 
-    // Score each candidate action using the learned Player DNA weights
+    // Score each candidate action using the learned Player DNA weights + Practice Style shaping
+    const pStyle = p.practiceStyle || 'balanced';
     let scorePush = 0.35 + (horizDist > p.preferredRange + 2.5 ? 0.35 : 0);
     if (oppCracked) scorePush += p.aggressionOnCrack * 0.95;
     if (myCracked) scorePush -= 0.35;
 
     let scoreDuel = 0.56 + (Math.abs(horizDist - p.preferredRange) < 5.5 ? 0.34 : 0) + (los ? 0.34 : -0.35);
 
-    let scoreCover = (moveSkill < 0.15 && los && !needReload)
+    let scoreCover = (moveSkill < 0.15 && los && !needReload && pStyle !== 'sniper' && pStyle !== 'long_beamer')
       ? 0
       : (0.12 + p.coverUsage * 0.78 + (needReload ? 0.65 : 0));
     if (myCracked && moveSkill >= 0.15) scoreCover += p.retreatOnCracked * 0.6;
 
-    // Low-skill bots (slideJumpRate < 0.08) don't slide-peek; trained Echo Bots adopt your slide-peek habit early!
-    const slideGate = this._isPracticeBot() ? 0.15 : 0.08;
+    // Low-skill bots (slideJumpRate < 0.08) don't slide-peek; trained Echo Bots & Movement bots slide-peek aggressively!
+    const slideGate = (this._isPracticeBot() && pStyle !== 'close_movement' && pStyle !== 'aggro_close') ? 0.15 : 0.08;
     let scoreSlidePeek = p.slideJumpRate >= slideGate
       ? (0.20 + p.slideJumpRate * 0.96 + (!los ? 0.35 : 0))
       : 0;
@@ -206,6 +231,28 @@ export class AdaptiveBotBrain {
     let scoreHeal = 0;
     if (bot.shield <= 55 && myHpFrac < 0.78) {
       scoreHeal = p.healTendency * 0.85 + (myCracked ? p.retreatOnCracked * 0.65 : 0) + (!los ? 0.3 : 0);
+    }
+
+    // Practice Style tactical overrides so each sparring archetype feels unmistakably distinct!
+    if (pStyle === 'aggro_close') {
+      if (horizDist > p.preferredRange + 1.2) scorePush += 0.85;
+      scoreCover *= 0.35;
+      scoreHeal *= 0.45;
+      scoreSlidePeek += 0.22;
+    } else if (pStyle === 'long_beamer') {
+      scorePush -= 0.65;
+      scoreCover += 0.36;
+      if (horizDist < 13.0) scoreCover += 0.35;
+      scoreSlidePeek *= 0.35;
+    } else if (pStyle === 'sniper') {
+      scorePush -= 0.95;
+      scoreCover += 0.58;
+      if (horizDist < 15.0) scoreCover += 0.45;
+      scoreSlidePeek *= 0.20;
+    } else if (pStyle === 'close_movement') {
+      if (horizDist > p.preferredRange + 2.0) scorePush += 0.55;
+      scoreSlidePeek += 0.42;
+      scoreCover *= 0.50;
     }
 
     // Add tiny stochasticity so rounds stay dynamic
@@ -272,7 +319,13 @@ export class AdaptiveBotBrain {
 
   _getMoveSkill() {
     const p = this.profile;
-    if (p.skillPct !== undefined) return clamp(p.skillPct / 100, 0, 1);
+    if (p.skillPct !== undefined) {
+      const base = clamp(p.skillPct / 100, 0, 1);
+      // Close-Range Movement practice bot unlocks responsive strafing & movement tech even at lower skill sliders!
+      if (p.practiceStyle === 'close_movement') return clamp(Math.max(base, 0.58 + base * 0.42), 0, 1);
+      if (p.practiceStyle === 'aggro_close') return clamp(Math.max(base, 0.38 + base * 0.62), 0, 1);
+      return base;
+    }
     return clamp(0.18 + (p.syncLevel !== undefined ? p.syncLevel : 0.7) * 0.82, 0, 1);
   }
 
@@ -323,8 +376,10 @@ export class AdaptiveBotBrain {
       this.slideHoldTime = 0;
     }
 
-    // Trigger mid-fight Slide-Jump bursts cleanly (Practice Bot gate 0.25; Echo Bot clones player habit from 0.07+)
-    const slideMidGate = this._isPracticeBot() ? 0.25 : 0.07;
+    // Trigger mid-fight Slide-Jump bursts cleanly (Movement/Aggro practice styles & Echo Bots unlock from 0.07+)
+    const pStyle = p.practiceStyle || 'balanced';
+    const isMovePractice = pStyle === 'close_movement' || pStyle === 'aggro_close';
+    const slideMidGate = (this._isPracticeBot() && !isMovePractice) ? 0.25 : 0.07;
     if (
       p.slideJumpRate >= slideMidGate &&
       bot.grounded &&
@@ -333,17 +388,18 @@ export class AdaptiveBotBrain {
       this.slideTechTimer <= 0 &&
       this.wallBounceSeekTimer <= 0 &&
       bot.healingTimer <= 0 &&
-      horizDist > 5.0
+      horizDist > 4.6
     ) {
-      const trigRate = this.state === 'SLIDE_PEEK' ? 2.2 : (p.slideJumpRate * 0.58);
+      const styleBoost = pStyle === 'close_movement' ? 1.55 : (pStyle === 'aggro_close' ? 1.25 : 1.0);
+      const trigRate = (this.state === 'SLIDE_PEEK' ? 2.2 : (p.slideJumpRate * 0.58)) * styleBoost;
       if (Math.random() < dt * trigRate) {
         this.slideTechTimer = 0.44;
         this.wantSlideJump = Math.random() < (0.45 + p.slideJumpRate * 0.52);
       }
     }
 
-    // Deliberate Wall-Bounce initiator when fighting near walls/pillars (Echo Bot clones player habit from 0.07+)
-    const wbGate = this._isPracticeBot() ? 0.25 : 0.07;
+    // Deliberate Wall-Bounce initiator when fighting near walls/pillars
+    const wbGate = (this._isPracticeBot() && pStyle !== 'close_movement') ? 0.25 : 0.07;
     if (
       p.wallBounceRate >= wbGate &&
       bot.grounded &&
@@ -354,7 +410,8 @@ export class AdaptiveBotBrain {
       this.wallBounceSeekTimer <= 0 &&
       bot.healingTimer <= 0
     ) {
-      if (Math.random() < dt * p.wallBounceRate * 1.45) {
+      const wbMult = pStyle === 'close_movement' ? 2.1 : 1.45;
+      if (Math.random() < dt * p.wallBounceRate * wbMult) {
         const origin = { x: bot.pos.x, y: bot.pos.y + 0.85, z: bot.pos.z };
         const probes = [
           { x: rightX, z: rightZ },
@@ -521,7 +578,12 @@ export class AdaptiveBotBrain {
 
         if (!this.activeClip) {
           this.updateProceduralStrafe(bot, opponent, dt, horizDist, arena);
-          const rangePull = horizDist > p.preferredRange + 2.5 ? 0.34 : horizDist < p.preferredRange - 2.5 ? -0.32 : 0.0;
+          const isKiter = pStyle === 'sniper' || pStyle === 'long_beamer';
+          const rangePull = horizDist > p.preferredRange + 2.5
+            ? (isKiter ? 0.18 : 0.42)
+            : horizDist < p.preferredRange - 2.5
+              ? (isKiter ? -0.68 : -0.32)
+              : 0.0;
           desiredX = toOppX * rangePull + (-toOppZ * this.strafeDir) * 1.0;
           desiredZ = toOppZ * rangePull + (toOppX * this.strafeDir) * 1.0;
         }
@@ -545,16 +607,16 @@ export class AdaptiveBotBrain {
       }
       if (this.crouchActive) input.crouch = true;
 
-      // Combat jump matching trainer's combatJumpRate (cloned from 0.06+ on Echo Bots!)
-      const jumpGate = this._isPracticeBot() ? 0.15 : 0.06;
-      if (bot.grounded && p.combatJumpRate >= jumpGate && Math.random() < dt * p.combatJumpRate * 0.85) {
+      // Combat jump matching trainer's combatJumpRate (unlocked early for Movement practice style!)
+      const jumpGate = (this._isPracticeBot() && pStyle !== 'close_movement') ? 0.15 : 0.06;
+      if (bot.grounded && p.combatJumpRate >= jumpGate && Math.random() < dt * p.combatJumpRate * (pStyle === 'close_movement' ? 1.35 : 0.85)) {
         input.jump = true;
         input.jumpPressed = true;
       }
     }
 
     // Wall-bounce execution whenever airborne next to a wall!
-    const wbAirGate = this._isPracticeBot() ? 0.15 : 0.06;
+    const wbAirGate = (this._isPracticeBot() && pStyle !== 'close_movement') ? 0.15 : 0.06;
     if (!bot.grounded && bot.wallNormal && p.wallBounceRate >= wbAirGate && bot.wallBounceCooldown <= 0) {
       if (this.wallBounceSeekTimer > 0 || Math.random() < 0.40 + p.wallBounceRate * 0.60) {
         input.jump = true;
@@ -754,16 +816,23 @@ export class AdaptiveBotBrain {
     const fireGateDeg = elite > 0.7 ? Math.max(3.2, p.trackingErrorDeg * 3.0) : Math.max(9.5, p.trackingErrorDeg * 2.2);
 
     const weapon = WEAPONS[bot.weaponId];
-    if (readyToShoot && totalAimErrDeg < fireGateDeg) {
+    const pStyleAim = p.practiceStyle || 'balanced';
+    const isPrecisionSniper = pStyleAim === 'sniper' && weapon.semiAuto && weapon.pellets === 1;
+    const effFireGate = isPrecisionSniper
+      ? Math.max(2.0, p.trackingErrorDeg * 1.85)
+      : fireGateDeg;
+
+    if (readyToShoot && totalAimErrDeg < effFireGate) {
       input.fire = true;
       const adsProb = horizDist < 11.5 ? p.adsCloseRate : p.adsMidRate;
+      const forceAds = (pStyleAim === 'sniper' || pStyleAim === 'long_beamer') && weapon.pellets === 1 && !bot.sliding;
       const eliteAds = elite >= 0.42 && weapon.pellets === 1 && horizDist > 4.0 && !bot.sliding;
-      if (this.clipAdsOverride !== null && !eliteAds) {
+      if (this.clipAdsOverride !== null && !eliteAds && !forceAds) {
         input.ads = this.clipAdsOverride;
       } else {
-        input.ads = eliteAds || (adsProb > 0.5) || (horizDist > 13.5 && adsProb > 0.3);
+        input.ads = forceAds || eliteAds || (adsProb > 0.5) || (horizDist > 13.5 && adsProb > 0.3);
       }
-    } else if (los && elite >= 0.5 && weapon.pellets === 1 && horizDist > 5.0 && bot.healingTimer <= 0 && !this._suppressFireForTech && !bot.sliding) {
+    } else if (los && (elite >= 0.5 || pStyleAim === 'sniper' || pStyleAim === 'long_beamer') && weapon.pellets === 1 && horizDist > 5.0 && bot.healingTimer <= 0 && !this._suppressFireForTech && !bot.sliding) {
       // Pre-ADS while acquiring target so the very first bullet has zero hipfire bloom!
       input.ads = true;
     }

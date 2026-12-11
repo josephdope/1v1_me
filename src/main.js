@@ -3,11 +3,13 @@ import { createArena, hasLineOfSight, pickNextMapId } from './sim/arena.js';
 import { createEmptyInput, createFighter, getEyePosition, resetFighter, stepFighter, wrapAngle } from './sim/fighter.js';
 import { RoundTelemetry, loadCareerProfile, recordCareerRound, resetCareerProfile } from './ai/telemetry.js';
 import {
+  PRACTICE_STYLES,
   createBaselineProfile,
   createPracticeBotProfile,
   getActiveBotId,
   getPracticeTierLabel,
   loadRegisteredBots,
+  normalizePracticeStyle,
   packProfileForSync,
   resetProfileStorage,
   saveRegisteredBots,
@@ -163,22 +165,26 @@ class Echo1v1Game {
       winsBot: 0,
     };
 
-    // Standalone Practice Bot state (skill-slider sparring bot — never trains or mutates your Echo Bot)
+    // Standalone Practice Bot state (skill-slider + style sparring bot — never trains or mutates your Echo Bot)
     let savedPracticeSkill = 50;
     let savedPracticeWeapon = 'random';
+    let savedPracticeStyle = 'balanced';
     try {
       const sk = parseInt(localStorage.getItem('echo_1v1_practice_skill') || '', 10);
       if (!Number.isNaN(sk)) savedPracticeSkill = Math.max(0, Math.min(100, sk));
       const pw = localStorage.getItem('echo_1v1_practice_weapon');
       if (pw === 'random' || (pw && WEAPONS[pw])) savedPracticeWeapon = pw;
+      const ps = localStorage.getItem('echo_1v1_practice_style');
+      if (ps && PRACTICE_STYLES[ps]) savedPracticeStyle = ps;
     } catch {}
     this.practice = {
       skillPct: savedPracticeSkill,
       weaponId: savedPracticeWeapon,
+      styleId: savedPracticeStyle,
       round: 1,
       winsYou: 0,
       winsBot: 0,
-      profile: createPracticeBotProfile(savedPracticeSkill, savedPracticeWeapon),
+      profile: createPracticeBotProfile(savedPracticeSkill, savedPracticeWeapon, savedPracticeStyle),
     };
 
     // 360° Firing Range mode: 8 non-overlapping bots spaced every 45° around the central Shooting Bay (14m to 62m)
@@ -326,7 +332,7 @@ class Echo1v1Game {
       rank: this.leaderboard.getRankOf(this.profile.id),
       challengerName: this.mode === 'challenger' ? this.challenger.name : null,
       practiceLabel: this.mode === 'practice'
-        ? `${this.practice.skillPct}% ${getPracticeTierLabel(this.practice.skillPct)}`
+        ? `${this.practice.skillPct}% ${getPracticeTierLabel(this.practice.skillPct)} · ${(PRACTICE_STYLES[this.practice.styleId]?.shortLabel || 'BALANCED')}`
         : null,
       inRange: this.mode === 'range' && this.hasActiveRound,
     });
@@ -336,20 +342,25 @@ class Echo1v1Game {
     if (!this.practice) return;
     const pct = Math.max(0, Math.min(100, Math.round(this.practice.skillPct)));
     const tier = getPracticeTierLabel(pct);
-    const sample = createPracticeBotProfile(pct, this.practice.weaponId === 'random' ? 'viper9' : this.practice.weaponId);
+    const styleId = normalizePracticeStyle(this.practice.styleId);
+    const styleCfg = PRACTICE_STYLES[styleId];
+    const sample = createPracticeBotProfile(pct, this.practice.weaponId === 'random' ? styleCfg.weapons[0] : this.practice.weaponId, styleId);
     const techPct = Math.round((sample.slideJumpRate * 0.7 + sample.wallBounceRate * 0.3) * 100);
     const preview =
-      `Track ${sample.trackingErrorDeg.toFixed(1)}° · React ${Math.round(sample.reactionTime * 1000)}ms · ` +
-      `Strafe ${sample.strafeSwitchHz.toFixed(1)} Hz · Crouch ${Math.round(sample.crouchFireRate * 100)}% · Tech ${techPct}%`;
+      `${styleCfg.desc} · Range ${Math.round(sample.preferredRange)}m · Track ${sample.trackingErrorDeg.toFixed(1)}° · ` +
+      `HS ${Math.round(sample.headshotBias * 100)}% · Strafe ${sample.strafeSwitchHz.toFixed(1)} Hz · Tech ${techPct}%`;
 
+    const badge = styleId === 'balanced' ? `${pct}% · ${tier}` : `${pct}% · ${tier} · ${styleCfg.shortLabel}`;
     if (this.hud.el.practiceSkillSlider) this.hud.el.practiceSkillSlider.value = String(pct);
     if (this.hud.el.practiceSkillVal) this.hud.el.practiceSkillVal.textContent = `${pct}%`;
-    if (this.hud.el.practiceTierPill) this.hud.el.practiceTierPill.textContent = `${pct}% · ${tier}`;
+    if (this.hud.el.practiceTierPill) this.hud.el.practiceTierPill.textContent = badge;
     if (this.hud.el.practiceSkillPreview) this.hud.el.practiceSkillPreview.textContent = preview;
+    if (this.hud.el.practiceStyleSelect) this.hud.el.practiceStyleSelect.value = styleId;
     if (this.hud.el.practiceWeaponSelect) this.hud.el.practiceWeaponSelect.value = this.practice.weaponId;
     if (this.hud.el.roPracticeSkillSlider) this.hud.el.roPracticeSkillSlider.value = String(pct);
-    if (this.hud.el.roPracticeSkillVal) this.hud.el.roPracticeSkillVal.textContent = `${pct}% · ${tier}`;
+    if (this.hud.el.roPracticeSkillVal) this.hud.el.roPracticeSkillVal.textContent = badge;
     if (this.hud.el.roPracticeSkillPreview) this.hud.el.roPracticeSkillPreview.textContent = preview;
+    if (this.hud.el.roPracticeStyleSelect) this.hud.el.roPracticeStyleSelect.value = styleId;
   }
 
   _syncLocalBotToLeaderboard(pushToCloud = false) {
@@ -1307,11 +1318,13 @@ class Echo1v1Game {
   _beginPracticeRound() {
     this.mode = 'practice';
     this.hasActiveRound = true;
-    this.practice.profile = createPracticeBotProfile(this.practice.skillPct, this.practice.weaponId);
+    this.practice.profile = createPracticeBotProfile(this.practice.skillPct, this.practice.weaponId, this.practice.styleId);
     this._switchMap(pickNextMapId(this.currentMapId));
 
     resetFighter(this.player, this.arena.spawns.player, this.loadout);
-    resetFighter(this.bot, this.arena.spawns.bot, normalizeWeaponId(this.practice.profile.preferredWeapon));
+    const pW1 = normalizeWeaponId(this.practice.profile.preferredWeapon);
+    const pW2 = normalizeWeaponId(this.practice.profile.secondaryWeapon || (pW1 === 'viper9' ? 'pulse30' : 'viper9'));
+    resetFighter(this.bot, this.arena.spawns.bot, [pW1, pW2]);
     this.bot.isRemote = false;
     this.botBrain.setProfile(this.practice.profile);
     this.botBrain.reset();
@@ -1685,7 +1698,7 @@ class Echo1v1Game {
       else this.startNewRound();
     });
 
-    // Practice Bot skill slider, weapon selector & launch button
+    // Practice Bot skill slider, style selector, weapon selector & launch button
     const onPracticeSkillInput = (e) => {
       this.practice.skillPct = Math.max(0, Math.min(100, parseInt(e.target.value, 10) || 0));
       this._syncPracticeUI();
@@ -1693,6 +1706,13 @@ class Echo1v1Game {
     };
     this.hud.el.practiceSkillSlider?.addEventListener('input', onPracticeSkillInput);
     this.hud.el.roPracticeSkillSlider?.addEventListener('input', onPracticeSkillInput);
+    const onPracticeStyleChange = (e) => {
+      this.practice.styleId = normalizePracticeStyle(e.target.value);
+      this._syncPracticeUI();
+      try { localStorage.setItem('echo_1v1_practice_style', this.practice.styleId); } catch {}
+    };
+    this.hud.el.practiceStyleSelect?.addEventListener('change', onPracticeStyleChange);
+    this.hud.el.roPracticeStyleSelect?.addEventListener('change', onPracticeStyleChange);
     this.hud.el.practiceWeaponSelect?.addEventListener('change', (e) => {
       const val = e.target.value;
       this.practice.weaponId = (val === 'random' || WEAPONS[val]) ? val : 'random';
@@ -2722,7 +2742,10 @@ class Echo1v1Game {
               ? {
                   active: true,
                   onlineMode: 'practice',
-                  friendName: `PRACTICE-${this.practice.profile?.tierLabel || getPracticeTierLabel(this.practice.skillPct)}`,
+                  friendName: this.practice.profile?.styleShort && this.practice.profile.styleShort !== 'BALANCED'
+                    ? `${this.practice.profile.styleShort} BOT`
+                    : `PRACTICE-${this.practice.profile?.tierLabel || getPracticeTierLabel(this.practice.skillPct)}`,
+                  styleShort: this.practice.profile?.styleShort || 'BALANCED',
                   skillPct: this.practice.profile?.skillPct ?? this.practice.skillPct,
                   tierLabel: this.practice.profile?.tierLabel || getPracticeTierLabel(this.practice.skillPct),
                   myWins: this.practice.winsYou,
@@ -2785,7 +2808,7 @@ class Echo1v1Game {
         : [this.mode === 'pvp'
             ? (this.pvp.friendName || 'FRIEND').toUpperCase()
             : (this.mode === 'practice'
-                ? `PRACTICE · ${this.practice.profile?.tierLabel || getPracticeTierLabel(this.practice.skillPct)} (${this.practice.profile?.skillPct ?? this.practice.skillPct}%)`
+                ? `${this.practice.profile?.styleShort && this.practice.profile.styleShort !== 'BALANCED' ? this.practice.profile.styleShort : 'PRACTICE'} · ${this.practice.profile?.tierLabel || getPracticeTierLabel(this.practice.skillPct)} (${this.practice.profile?.skillPct ?? this.practice.skillPct}%)`
                 : (this.mode === 'challenger'
                     ? this.challenger.name
                     : (this.profile.botName || 'ECHO BOT').toUpperCase()))];

@@ -135,12 +135,14 @@ export class HUDController {
       practiceSkillVal: document.getElementById('practice-skill-val'),
       practiceTierPill: document.getElementById('practice-tier-pill'),
       practiceSkillPreview: document.getElementById('practice-skill-preview'),
+      practiceStyleSelect: document.getElementById('practice-style-select'),
       practiceWeaponSelect: document.getElementById('practice-weapon-select'),
       btnPlayPractice: document.getElementById('btn-play-practice'),
       roPracticeTuner: document.getElementById('ro-practice-tuner'),
       roPracticeSkillSlider: document.getElementById('ro-practice-skill-slider'),
       roPracticeSkillVal: document.getElementById('ro-practice-skill-val'),
       roPracticeSkillPreview: document.getElementById('ro-practice-skill-preview'),
+      roPracticeStyleSelect: document.getElementById('ro-practice-style-select'),
 
       // PvP Controls
       pvpStatus: document.getElementById('pvp-status'),
@@ -539,7 +541,8 @@ export class HUDController {
       this._setText('oppStripLbl', this.el.oppStripLabel, `${oppName} · ${pvpInfo.skillPct}%`);
       this._setToggle('bot2Hidden', this.el.bot2Strip, 'hidden', true);
       this._setText('roundTitle', this.el.roundTitle, `PRACTICE R${pvpInfo.round} · ${arenaName}`);
-      this._setText('botGen', this.el.botGenPill, `PRACTICE · ${pvpInfo.tierLabel} (${pvpInfo.skillPct}%)`);
+      const styleTag = pvpInfo.styleShort && pvpInfo.styleShort !== 'BALANCED' ? ` · ${pvpInfo.styleShort}` : '';
+      this._setText('botGen', this.el.botGenPill, `PRACTICE${styleTag} · ${pvpInfo.tierLabel} (${pvpInfo.skillPct}%)`);
       this._setText('botIntent', this.el.botIntentPill, `STATE: ${botIntent}`);
     } else if (pvpInfo && pvpInfo.active && pvpInfo.onlineMode === 'challenger') {
       const oppName = (pvpInfo.friendName || 'CHALLENGER').toUpperCase();
@@ -1093,13 +1096,15 @@ export class HUDController {
 
     const tier = botProfile.tierLabel || 'GOLD';
     const pct = botProfile.skillPct ?? prState.skillPct;
+    const styleLabel = botProfile.styleLabel || 'Balanced';
+    const styleShort = botProfile.styleShort || 'BALANCED';
     const wName = WEAPONS[botProfile.preferredWeapon]?.shortName || 'VIPER-9';
-    this.el.roSubtitle.textContent = `PRACTICE BOT 1v1 · ROUND ${prState.round - 1} · ${metrics.duration.toFixed(1)}s`;
+    this.el.roSubtitle.textContent = `PRACTICE BOT 1v1 (${styleShort}) · ROUND ${prState.round - 1} · ${metrics.duration.toFixed(1)}s`;
     this.el.roWinner.textContent = playerWon
-      ? `YOU BEAT PRACTICE BOT (${tier})!`
-      : `PRACTICE BOT (${tier}) BEAT YOU`;
+      ? `YOU BEAT ${styleShort} BOT (${tier})!`
+      : `${styleShort} BOT (${tier}) BEAT YOU`;
     this.el.roWinner.style.color = playerWon ? '#38bdf8' : '#ff5a36';
-    this.el.roGenBadge.textContent = `SKILL ${pct}% ${tier} · YOU ${prState.winsYou} – ${prState.winsBot} BOT`;
+    this.el.roGenBadge.textContent = `${styleShort} · ${pct}% ${tier} · YOU ${prState.winsYou} – ${prState.winsBot} BOT`;
 
     const accPct = metrics.accuracy !== null ? `${Math.round(metrics.accuracy * 100)}%` : '—';
     const hsPct = metrics.headshotRate !== null ? `${Math.round(metrics.headshotRate * 100)}%` : '—';
@@ -1115,9 +1120,9 @@ export class HUDController {
       .join('');
 
     this.el.roInsights.innerHTML = [
-      `Sparred against <strong>Practice Bot (${pct}% · ${tier})</strong> equipped with <strong>${wName}</strong>.`,
-      `Reaction: ${Math.round(botProfile.reactionTime * 1000)}ms · Tracking spread: ${botProfile.trackingErrorDeg.toFixed(1)}° · Strafe: ${botProfile.strafeSwitchHz.toFixed(1)} Hz.`,
-      `Your registered Echo Bot's training DNA was NOT modified — drag the Skill slider below to adjust difficulty for the next round!`,
+      `Sparred against <strong>${styleLabel} Practice Bot (${pct}% · ${tier})</strong> equipped with <strong>${wName}</strong>.`,
+      `Range: ${Math.round(botProfile.preferredRange)}m · Track: ${botProfile.trackingErrorDeg.toFixed(1)}° · HS Bias: ${Math.round(botProfile.headshotBias * 100)}% · Strafe: ${botProfile.strafeSwitchHz.toFixed(1)} Hz.`,
+      `Your registered Echo Bot's training DNA was NOT modified — adjust Skill or Style below for the next round!`,
     ].map((line) => `<li>${line}</li>`).join('');
 
     const precisionPct = Math.round(Math.max(2, Math.min(100, (1 - (botProfile.trackingErrorDeg - 1) / 12.5) * 100)));

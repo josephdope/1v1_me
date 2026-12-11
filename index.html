@@ -4,25 +4,25 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>ECHO 1v1 — Adaptive Apex Movement &amp; Gunplay Simulator</title>
-  <link rel="stylesheet" href="./styles.css?v=20261209am" />
+  <link rel="stylesheet" href="./styles.css?v=20261209an" />
   <script type="importmap">
   {
     "imports": {
-      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209am",
-      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209am",
-      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209am",
-      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209am",
-      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209am",
-      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209am",
-      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209am",
-      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209am",
-      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209am",
-      "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209am",
-      "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209am",
-      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209am",
-      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209am",
-      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209am",
-      "./src/main.js": "./src/main.js?v=20261209am"
+      "./src/sim/constants.js": "./src/sim/constants.js?v=20261209an",
+      "./src/sim/arena.js": "./src/sim/arena.js?v=20261209an",
+      "./src/sim/fighter.js": "./src/sim/fighter.js?v=20261209an",
+      "./src/ai/telemetry.js": "./src/ai/telemetry.js?v=20261209an",
+      "./src/ai/profile.js": "./src/ai/profile.js?v=20261209an",
+      "./src/ai/bot.js": "./src/ai/bot.js?v=20261209an",
+      "./src/ai/leaderboard.js": "./src/ai/leaderboard.js?v=20261209an",
+      "./src/input/gamepad.js": "./src/input/gamepad.js?v=20261209an",
+      "./src/net/p2p.js": "./src/net/p2p.js?v=20261209an",
+      "./src/net/cloudConfig.js": "./src/net/cloudConfig.js?v=20261209an",
+      "./src/net/cloudLeaderboard.js": "./src/net/cloudLeaderboard.js?v=20261209an",
+      "./src/audio/sfx.js": "./src/audio/sfx.js?v=20261209an",
+      "./src/render/renderer.js": "./src/render/renderer.js?v=20261209an",
+      "./src/ui/hud.js": "./src/ui/hud.js?v=20261209an",
+      "./src/main.js": "./src/main.js?v=20261209an"
     }
   }
   </script>
@@ -389,9 +389,19 @@
             <div id="practice-skill-preview" class="practice-preview">Track 5.8° · React 395ms · Strafe 1.9 Hz · Crouch 19% · Tech 31%</div>
           </div>
           <label class="select-row practice-gun-select">
+            <span>Bot Style</span>
+            <select id="practice-style-select">
+              <option value="balanced" selected>Balanced</option>
+              <option value="aggro_close">Aggressive Close-Range</option>
+              <option value="long_beamer">Long-Range Beamer</option>
+              <option value="sniper">Sniper</option>
+              <option value="close_movement">Close-Range Movement</option>
+            </select>
+          </label>
+          <label class="select-row practice-gun-select">
             <span>Bot Weapon</span>
             <select id="practice-weapon-select">
-              <option value="random" selected>Random Gun</option>
+              <option value="random" selected>Auto (Style Fit)</option>
               <option value="viper9">Viper-9 SMG</option>
               <option value="pulse30">Pulse-30 Carbine</option>
               <option value="anvil47">Anvil-47 Heavy</option>
@@ -529,6 +539,16 @@
             </label>
             <div id="ro-practice-skill-preview" class="practice-preview"></div>
           </div>
+          <label class="select-row practice-ro-select">
+            <span>Style</span>
+            <select id="ro-practice-style-select">
+              <option value="balanced" selected>Balanced</option>
+              <option value="aggro_close">Aggressive Close-Range</option>
+              <option value="long_beamer">Long-Range Beamer</option>
+              <option value="sniper">Sniper</option>
+              <option value="close_movement">Close-Range Movement</option>
+            </select>
+          </label>
         </div>
       </div>
 
@@ -657,7 +677,7 @@
     </div>
   </div>
 
-  <script src="./vendor/peerjs.min.js?v=20261209am"></script>
-  <script type="module" src="./src/main.js?v=20261209am"></script>
+  <script src="./vendor/peerjs.min.js?v=20261209an"></script>
+  <script type="module" src="./src/main.js?v=20261209an"></script>
 </body>
 </html>
