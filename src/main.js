@@ -1,6 +1,6 @@
 import { FIXED_DT, HEALTH, SCOPES, WEAPONS, normalizeScopeId, normalizeWeaponId } from './sim/constants.js';
 import { createArena, hasLineOfSight, pickNextMapId } from './sim/arena.js';
-import { createEmptyInput, createFighter, getEyePosition, resetFighter, stepFighter, wrapAngle } from './sim/fighter.js';
+import { createEmptyInput, createFighter, getEyePosition, resetFighter, stepFighter, wrapAngle, cancelReload } from './sim/fighter.js';
 import { RoundTelemetry, loadCareerProfile, recordCareerRound, resetCareerProfile } from './ai/telemetry.js';
 import {
   createBaselineProfile,
@@ -110,6 +110,8 @@ class Echo1v1Game {
     try { savedQuality = localStorage.getItem('echo_1v1_quality') || 'balanced'; } catch {}
     this.renderer = new ArenaRenderer(this.canvas, this.arena, savedQuality);
     this.sfx = new SoundEngine();
+    this.player.reloadConfigs = this.renderer.viewmodel.reloadConfigs;
+    this.renderer.viewmodel.setReloadAudioCallback((ev, wid) => this.sfx.playReloadEvent(ev, wid));
     this.hud = new HUDController();
     if (this.hud.el.qualitySelect) {
       this.hud.el.qualitySelect.value = this.renderer.quality;
@@ -965,7 +967,7 @@ class Echo1v1Game {
   _applyLoadoutChange() {
     this.player.loadout = [this.loadout[0], this.loadout[1]];
     this.player.weaponId = this.player.loadout[this.player.activeSlot] || this.loadout[0];
-    this.player.reloadTimer = 0;
+    cancelReload(this.player);
     this.player.burstRemaining = 0;
     this.player.shotsInBurst = 0;
     this._syncRecoilSlidersUI();
@@ -2249,7 +2251,7 @@ class Echo1v1Game {
         }
       },
       onReloadStart: (fighter) => {
-        if (fighter.id === 'player') this.sfx.playReload();
+        // Reload audio events are triggered by the viewmodel timeline in sync with visual events.
       },
       onHealStart: (fighter) => {
         if (fighter.id === 'player') this.telemetry.recordEvent('healStart');

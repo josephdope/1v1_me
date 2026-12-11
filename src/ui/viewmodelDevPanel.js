@@ -1,4 +1,5 @@
 import { VIEWMODEL_DEFAULTS } from '../render/viewmodelConfig.js';
+import { RELOAD_EDITOR_FIELDS, computeTimeline, createReloadConfig } from '../render/reloadConfig.js';
 
 // [key, label, min, max, step]
 const FIELDS = [
@@ -89,6 +90,8 @@ export class ViewmodelDevPanel {
     this.readout = document.createElement('pre');
     vmSection.body.appendChild(this.readout);
 
+    this._buildReloadEditor();
+
     // Panel keys must not reach the game controls.
     this.el.addEventListener('keydown', (e) => e.stopPropagation());
 
@@ -98,6 +101,150 @@ export class ViewmodelDevPanel {
         this.toggle();
       }
     });
+  }
+
+  _buildReloadEditor() {
+    const ed = this.vm.reloadEditor;
+    const section = this.addSection(
+      'Reload Animation',
+      this.vm.reloadCfg,
+      RELOAD_EDITOR_FIELDS,
+      createReloadConfig(this.vm.lastWeaponId || 'pulse30'),
+      false,
+    );
+    this.reloadSection = section;
+
+    // Transport controls at top of Reload Animation section
+    const transport = document.createElement('div');
+    transport.style.margin = '4px 0 8px';
+    transport.style.padding = '6px';
+    transport.style.background = '#0b1220';
+    transport.style.border = '1px solid #26334a';
+    transport.style.borderRadius = '6px';
+
+    const btnRow = document.createElement('div');
+    btnRow.className = 'row';
+    btnRow.style.flexWrap = 'wrap';
+    btnRow.append(
+      this._button('Play Empty', () => {
+        this.vm.startReloadPreview('empty');
+        this._syncReloadTransport();
+      }),
+      this._button('Play Tactical', () => {
+        this.vm.startReloadPreview('tactical');
+        this._syncReloadTransport();
+      }),
+      this._button('Pause/Resume', () => {
+        if (ed.mode !== 'preview') {
+          this.vm.startReloadPreview(ed.variant);
+        } else {
+          ed.paused = !ed.paused;
+          ed.playing = !ed.paused;
+        }
+        this._syncReloadTransport();
+      }),
+      this._button('Stop (Live)', () => {
+        this.vm.stopReloadPreview();
+        this._syncReloadTransport();
+      }),
+      this._button('Export JSON', () => {
+        const json = JSON.stringify({
+          weaponId: this.vm.lastWeaponId || 'pulse30',
+          variant: ed.variant,
+          config: this.vm.reloadCfg,
+        }, null, 2);
+        this.reloadExportBox.value = json;
+        this.reloadExportBox.style.display = 'block';
+        navigator.clipboard?.writeText(json).catch(() => {});
+      }),
+    );
+    transport.appendChild(btnRow);
+
+    // Timeline scrubber
+    const scrubWrap = document.createElement('label');
+    const scrubLbl = document.createElement('span');
+    scrubLbl.textContent = 'Timeline scrub (t)';
+    this.reloadScrubVal = document.createElement('span');
+    this.reloadScrubVal.style.textAlign = 'right';
+    this.reloadScrubInput = document.createElement('input');
+    this.reloadScrubInput.type = 'range';
+    this.reloadScrubInput.min = '0';
+    this.reloadScrubInput.max = '1';
+    this.reloadScrubInput.step = '0.002';
+    this.reloadScrubInput.value = '0';
+    this.reloadScrubInput.addEventListener('input', () => {
+      ed.mode = 'preview';
+      ed.playing = false;
+      ed.paused = true;
+      ed.progress = parseFloat(this.reloadScrubInput.value);
+      this._syncReloadTransport();
+    });
+    scrubWrap.append(scrubLbl, this.reloadScrubVal, this.reloadScrubInput);
+    transport.appendChild(scrubWrap);
+
+    // Playback speed slider
+    const speedWrap = document.createElement('label');
+    const speedLbl = document.createElement('span');
+    speedLbl.textContent = 'Playback speed';
+    this.reloadSpeedVal = document.createElement('span');
+    this.reloadSpeedVal.style.textAlign = 'right';
+    this.reloadSpeedInput = document.createElement('input');
+    this.reloadSpeedInput.type = 'range';
+    this.reloadSpeedInput.min = '0.1';
+    this.reloadSpeedInput.max = '2.0';
+    this.reloadSpeedInput.step = '0.05';
+    this.reloadSpeedInput.value = String(ed.speed);
+    this.reloadSpeedInput.addEventListener('input', () => {
+      ed.speed = parseFloat(this.reloadSpeedInput.value);
+      this.reloadSpeedVal.textContent = `${ed.speed.toFixed(2)}x`;
+    });
+    speedWrap.append(speedLbl, this.reloadSpeedVal, this.reloadSpeedInput);
+    transport.appendChild(speedWrap);
+
+    this.reloadReadout = document.createElement('pre');
+    transport.appendChild(this.reloadReadout);
+
+    this.reloadExportBox = document.createElement('textarea');
+    this.reloadExportBox.rows = 8;
+    this.reloadExportBox.readOnly = true;
+    this.reloadExportBox.style.cssText = 'width:100%;margin-top:6px;background:#060a12;color:#a5f3fc;border:1px solid #3b4a63;border-radius:4px;font:10px/1.3 ui-monospace,Menlo,monospace;display:none';
+    transport.appendChild(this.reloadExportBox);
+
+    section.body.prepend(transport);
+    this._syncReloadTransport();
+  }
+
+  _syncReloadTransport() {
+    if (!this.reloadScrubInput) return;
+    const ed = this.vm.reloadEditor;
+    const rc = this.vm.reloadCfg;
+    const tl = computeTimeline(rc, ed.variant);
+    const u = ed.progress || 0;
+    const sec = u * tl.duration;
+
+    this.reloadScrubInput.value = String(u);
+    this.reloadScrubVal.textContent = `${(u * 100).toFixed(0)}% (${sec.toFixed(2)}s)`;
+    this.reloadSpeedInput.value = String(ed.speed);
+    this.reloadSpeedVal.textContent = `${ed.speed.toFixed(2)}x`;
+
+    let phase = 'Idle';
+    if (ed.mode === 'preview') {
+      if (u < tl.t1) phase = 'P1: Initiation';
+      else if (u < tl.t2) phase = 'P2: Mag Eject';
+      else if (u < tl.t3) phase = 'P3: Mag Retrieve';
+      else if (u < tl.t4) phase = 'P4: Mag Insert';
+      else if (u < tl.t5) phase = 'P5a: Seat & Mech';
+      else phase = 'P5b: Return';
+    }
+    const evList = Object.entries(tl.events)
+      .filter(([, t]) => u >= t)
+      .map(([k]) => k)
+      .join(', ') || 'none';
+    this.reloadReadout.textContent = [
+      `weapon: ${this.vm.lastWeaponId || 'pulse30'} | mode: ${ed.mode} (${ed.variant})`,
+      `phase:  ${phase} | dur: ${tl.duration.toFixed(2)}s`,
+      `events: ${evList}`,
+    ].join('\n');
   }
 
   _button(text, onClick) {
@@ -132,7 +279,6 @@ export class ViewmodelDevPanel {
   }
 
   _addField(section, key, label, type) {
-    const cfg = section.cfg;
     if (type === 'bool' || type === 'color' || (Array.isArray(type) && type[0] === 'select')) {
       const wrap = document.createElement('div');
       wrap.className = 'field';
@@ -142,11 +288,11 @@ export class ViewmodelDevPanel {
       if (type === 'bool') {
         input = document.createElement('input');
         input.type = 'checkbox';
-        input.addEventListener('input', () => { cfg[key] = input.checked; });
+        input.addEventListener('input', () => { section.cfg[key] = input.checked; });
       } else if (type === 'color') {
         input = document.createElement('input');
         input.type = 'color';
-        input.addEventListener('input', () => { cfg[key] = input.value; });
+        input.addEventListener('input', () => { section.cfg[key] = input.value; });
       } else {
         input = document.createElement('select');
         for (const opt of type.slice(1)) {
@@ -155,7 +301,7 @@ export class ViewmodelDevPanel {
           o.textContent = opt;
           input.appendChild(o);
         }
-        input.addEventListener('input', () => { cfg[key] = input.value; });
+        input.addEventListener('input', () => { section.cfg[key] = input.value; });
       }
       wrap.append(name, input);
       section.body.appendChild(wrap);
@@ -175,8 +321,8 @@ export class ViewmodelDevPanel {
     input.max = String(max);
     input.step = String(step);
     input.addEventListener('input', () => {
-      cfg[key] = parseFloat(input.value);
-      value.textContent = this._fmt(cfg[key]);
+      section.cfg[key] = parseFloat(input.value);
+      value.textContent = this._fmt(section.cfg[key]);
     });
     wrap.append(name, value, input);
     section.body.appendChild(wrap);
@@ -188,6 +334,10 @@ export class ViewmodelDevPanel {
   }
 
   _sync() {
+    if (this.reloadSection) {
+      this.reloadSection.cfg = this.vm.reloadCfg;
+      this.reloadSection.defaults = createReloadConfig(this.vm.lastWeaponId || 'pulse30');
+    }
     for (const { cfg, inputs } of this.sections) {
       for (const [key, { input, value, kind }] of inputs) {
         if (kind === 'bool') input.checked = Boolean(cfg[key]);
@@ -196,6 +346,7 @@ export class ViewmodelDevPanel {
       }
     }
     this.preview.value = this.vm.cfg.preview;
+    this._syncReloadTransport();
   }
 
   _reset(section) {
@@ -214,16 +365,18 @@ export class ViewmodelDevPanel {
     this.el.classList.toggle('open', this.open);
     if (this.open) {
       this._sync();
-      this._timer = setInterval(() => this._refreshReadout(), 250);
+      this._timer = setInterval(() => this._refreshReadout(), 100);
       this.hooks.onOpen?.();
     } else {
       clearInterval(this._timer);
       this.vm.cfg.preview = 'live';
+      this.vm.stopReloadPreview();
       this.hooks.onClose?.();
     }
   }
 
   _refreshReadout() {
+    this._syncReloadTransport();
     const m = this.vm.getMetrics();
     const pct = (p) => `${(p.x * 100).toFixed(1)}%, ${(p.y * 100).toFixed(1)}%`;
     if (m.optic) {

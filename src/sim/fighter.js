@@ -1,5 +1,6 @@
 import { HEALTH, PHYSICS, STAR_PELLET_PATTERN, WEAPONS, WEAPON_LIST, normalizeWeaponId } from './constants.js';
 import { raycastArena, raycastFighter, resolveArenaCollisions } from './arena.js';
+import { computeTimeline, createReloadConfig } from '../render/reloadConfig.js';
 
 /**
  * Shared InputFrame struct — both Human Player and Adaptive Bot MUST drive
@@ -77,6 +78,22 @@ export function createFighter(id, spawn, loadout = ['viper9', 'pulse30']) {
     semiFireBuffer: 0, // Short input buffer for crisp semi-auto pacing
     chokeCharge: 0,    // 0..1 precision choke while ADSing shotgun
     reloadTimer: 0,
+    reloadDuration: 0,
+    reloadState: {
+      active: false,
+      variant: 'empty',
+      elapsed: 0,
+      duration: 0,
+      weaponId: safeLoadout[0],
+      ammoCommitted: false,
+      eventsFired: {
+        magDetached: false,
+        magRetrieved: false,
+        magInserted: false,
+        ammoCommitted: false,
+        weaponReady: false,
+      },
+    },
     shotsInBurst: 0,
     recoilResetTimer: 0,
     adsBlend: 0,
@@ -110,12 +127,67 @@ export function resetFighter(fighter, spawn, weaponIdOrLoadout = fighter.loadout
   }
   const prevRecoilMults = fighter.weaponRecoilMults || null;
   const prevScopes = fighter.weaponScopes || null;
+  const prevReloadConfigs = fighter.reloadConfigs || null;
   const fresh = createFighter(fighter.id, spawn, loadout);
   fresh.activeSlot = activeSlot;
   fresh.weaponId = fresh.loadout[activeSlot];
   if (prevRecoilMults) fresh.weaponRecoilMults = prevRecoilMults;
   if (prevScopes) fresh.weaponScopes = prevScopes;
+  if (prevReloadConfigs) fresh.reloadConfigs = prevReloadConfigs;
   Object.assign(fighter, fresh);
+}
+
+/**
+ * Cleanly cancels any active reload without duplicating or prematurely committing ammo.
+ */
+export function cancelReload(fighter, events = null, reason = 'interrupt') {
+  if (!fighter) return;
+  const rs = fighter.reloadState;
+  const wasActive = Boolean((rs && rs.active) || fighter.reloadTimer > 0);
+  fighter.reloadTimer = 0;
+  fighter.reloadDuration = 0;
+  if (rs) {
+    rs.active = false;
+    rs.elapsed = 0;
+  }
+  if (wasActive) {
+    events?.onReloadInterrupt?.(fighter, reason);
+  }
+}
+
+function getFighterReloadConfig(fighter, weaponId) {
+  if (fighter.reloadConfigs && fighter.reloadConfigs[weaponId]) {
+    return fighter.reloadConfigs[weaponId];
+  }
+  return createReloadConfig(weaponId);
+}
+
+function beginReload(fighter, weapon, events) {
+  if (fighter.reloadState?.active || fighter.reloadTimer > 0) return false;
+  const variant = (fighter.ammo[fighter.weaponId] || 0) <= 0 ? 'empty' : 'tactical';
+  const cfg = getFighterReloadConfig(fighter, weapon.id);
+  const tl = computeTimeline(cfg, variant);
+
+  fighter.healingTimer = 0;
+  fighter.burstRemaining = 0;
+  fighter.reloadDuration = tl.duration * tl.events.weaponReady;
+  fighter.reloadTimer = fighter.reloadDuration;
+
+  const rs = fighter.reloadState;
+  rs.active = true;
+  rs.variant = variant;
+  rs.elapsed = 0;
+  rs.duration = tl.duration;
+  rs.weaponId = fighter.weaponId;
+  rs.ammoCommitted = false;
+  rs.eventsFired.magDetached = false;
+  rs.eventsFired.magRetrieved = false;
+  rs.eventsFired.magInserted = false;
+  rs.eventsFired.ammoCommitted = false;
+  rs.eventsFired.weaponReady = false;
+
+  events?.onReloadStart?.(fighter, rs);
+  return true;
 }
 
 export function getEyePosition(fighter) {
@@ -204,15 +276,19 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
     const nextSlot = input.weaponSlot - 1;
     const nextId = fighter.loadout[nextSlot] || fighter.weaponId;
     if (fighter.activeSlot !== nextSlot || fighter.weaponId !== nextId) {
+      cancelReload(fighter, events, 'swap');
       fighter.activeSlot = nextSlot;
       fighter.weaponId = nextId;
-      fighter.reloadTimer = 0;
       fighter.shotsInBurst = 0;
       fighter.burstRemaining = 0;
       fighter.chokeCharge = 0;
       fighter.semiFireBuffer = 0;
       fighter.healingTimer = 0;
     }
+  }
+
+  if (input.melee) {
+    cancelReload(fighter, events, 'melee');
   }
 
   const weapon = WEAPONS[fighter.weaponId];
@@ -242,22 +318,63 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
     }
   }
 
-  // Reloading
-  if (input.reload && fighter.reloadTimer <= 0 && fighter.ammo[fighter.weaponId] < weapon.magSize) {
-    fighter.reloadTimer = weapon.reloadTime;
-    fighter.healingTimer = 0;
-    events.onReloadStart?.(fighter);
+  // Reloading (event-synchronized tactical vs empty magazine reload)
+  const rs = fighter.reloadState;
+  if (input.reload && !rs.active && fighter.reloadTimer <= 0 && fighter.ammo[fighter.weaponId] < weapon.magSize) {
+    beginReload(fighter, weapon, events);
   }
-  if (fighter.reloadTimer > 0) {
-    fighter.reloadTimer -= dt;
-    if (fighter.reloadTimer <= 0) {
+  if (rs.active) {
+    rs.elapsed += dt;
+    const cfg = getFighterReloadConfig(fighter, rs.weaponId);
+    const tl = computeTimeline(cfg, rs.variant);
+    const u = Math.min(1, rs.elapsed / Math.max(0.05, rs.duration));
+
+    if (!rs.eventsFired.magDetached && u >= tl.events.magDetached) {
+      rs.eventsFired.magDetached = true;
+      events.onReloadEvent?.(fighter, 'magDetached', rs);
+    }
+    if (!rs.eventsFired.magRetrieved && u >= tl.events.magRetrieved) {
+      rs.eventsFired.magRetrieved = true;
+      events.onReloadEvent?.(fighter, 'magRetrieved', rs);
+    }
+    if (!rs.eventsFired.magInserted && u >= tl.events.magInserted) {
+      rs.eventsFired.magInserted = true;
+      events.onReloadEvent?.(fighter, 'magInserted', rs);
+    }
+    if (!rs.eventsFired.ammoCommitted && u >= tl.events.ammoCommitted) {
+      rs.eventsFired.ammoCommitted = true;
+      if (!rs.ammoCommitted && fighter.weaponId === rs.weaponId) {
+        rs.ammoCommitted = true;
+        fighter.ammo[rs.weaponId] = weapon.magSize;
+      }
+      events.onReloadEvent?.(fighter, 'ammoCommitted', rs);
+    }
+    if (!rs.eventsFired.weaponReady && u >= tl.events.weaponReady) {
+      rs.eventsFired.weaponReady = true;
       fighter.reloadTimer = 0;
-      fighter.ammo[fighter.weaponId] = weapon.magSize;
+      events.onReloadEvent?.(fighter, 'weaponReady', rs);
+    }
+
+    if (!rs.eventsFired.weaponReady) {
+      fighter.reloadTimer = Math.max(0.001, rs.duration * tl.events.weaponReady - rs.elapsed);
+    }
+    if (rs.elapsed >= rs.duration) {
+      if (!rs.ammoCommitted && fighter.weaponId === rs.weaponId) {
+        rs.ammoCommitted = true;
+        fighter.ammo[rs.weaponId] = weapon.magSize;
+      }
+      rs.active = false;
+      fighter.reloadTimer = 0;
+      fighter.reloadDuration = 0;
+      events.onReloadComplete?.(fighter, rs);
     }
   }
 
   // ADS blend & shotgun precision choke charge
   const wantAds = input.ads && fighter.reloadTimer <= 0 && fighter.healingTimer <= 0 && !fighter.climbing;
+  if (wantAds && rs.active && rs.eventsFired.weaponReady) {
+    rs.active = false;
+  }
   fighter.adsBlend += ((wantAds ? 1 : 0) - fighter.adsBlend) * Math.min(1, dt * 16);
   fighter.adsActive = wantAds; // Read by the viewmodel for its own time-based ADS blend.
   if (weapon.chokeDuration > 0 && wantAds && fighter.fireCooldown <= 0.12) {
@@ -342,6 +459,7 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
       events.onWallBounce?.(fighter);
     } else if (input.jump && input.moveForward > 0.4 && facingWall > 0.35 && fighter.wallClimbTime < PHYSICS.WALL_CLIMB_MAX_TIME) {
       fighter.climbing = true;
+      cancelReload(fighter, events, 'climb');
       fighter.wallClimbTime += dt;
       fighter.vel.y = PHYSICS.WALL_CLIMB_SPEED;
       setMoveTag(fighter, 'CLIMB', 0.4);
@@ -452,9 +570,11 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
     fighter.semiFireBuffer = 0;
     if (fighter.ammo[fighter.weaponId] <= 0) {
       fighter.burstRemaining = 0;
-      fighter.reloadTimer = weapon.reloadTime;
-      events.onReloadStart?.(fighter);
+      beginReload(fighter, weapon, events);
     } else {
+      if (fighter.reloadState?.active && fighter.reloadState.eventsFired.weaponReady) {
+        fighter.reloadState.active = false;
+      }
       if (weapon.burstSize > 0 && fighter.burstRemaining <= 0) {
         fighter.burstRemaining = weapon.burstSize;
       }
@@ -504,6 +624,7 @@ function applyDamageToTarget(hitTarget, damageAmount) {
     }
     if (hitTarget.hp <= 0) {
       hitTarget.alive = false;
+      cancelReload(hitTarget, null, 'death');
     }
   }
   hitTarget.lastHitTime = performance.now() * 0.001;

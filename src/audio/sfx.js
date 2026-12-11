@@ -165,18 +165,82 @@ export class SoundEngine {
   }
 
   playReload() {
-    if (this.muted || !this.ctx) return;
+    this.playReloadEvent('magRelease', 'pulse30');
+  }
+
+  /**
+   * Synchronized mechanical reload sound events (magRelease, magEject, magRetrieve, magInsert, magSeat, mechAction).
+   */
+  playReloadEvent(eventName, weaponId = 'pulse30') {
+    if (this.muted || !this.ctx || !this.noiseBuffer) return;
     const now = this.ctx.currentTime;
-    const osc = this.ctx.createOscillator();
-    const g = this.ctx.createGain();
-    osc.type = 'square';
-    osc.frequency.setValueAtTime(420, now);
-    osc.frequency.setValueAtTime(640, now + 0.06);
-    g.gain.setValueAtTime(0.08, now);
-    g.gain.exponentialRampToValueAtTime(0.001, now + 0.12);
-    osc.connect(g).connect(this.ctx.destination);
-    osc.start(now);
-    osc.stop(now + 0.13);
+    const heavy = weaponId === 'anvil47' || weaponId === 'shatter11' || weaponId === 'hawk45';
+    const pitchScale = heavy ? 0.78 : (weaponId === 'viper9' || weaponId === 'stalker5' ? 1.15 : 1.0);
+
+    const playTone = (type, f0, f1, dur, gain, delay = 0) => {
+      const t = now + delay;
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = type;
+      osc.frequency.setValueAtTime(f0 * pitchScale, t);
+      osc.frequency.exponentialRampToValueAtTime(Math.max(30, f1 * pitchScale), t + dur);
+      g.gain.setValueAtTime(gain, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(g).connect(this.ctx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.01);
+    };
+
+    const playNoise = (filterType, f0, f1, q, dur, gain, delay = 0) => {
+      const t = now + delay;
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.noiseBuffer;
+      const filt = this.ctx.createBiquadFilter();
+      filt.type = filterType;
+      filt.frequency.setValueAtTime(f0, t);
+      if (f1 !== f0) filt.frequency.exponentialRampToValueAtTime(Math.max(80, f1), t + dur);
+      filt.Q.value = q;
+      const g = this.ctx.createGain();
+      g.gain.setValueAtTime(gain, t);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      src.connect(filt).connect(g).connect(this.ctx.destination);
+      src.start(t);
+      src.stop(t + dur + 0.01);
+    };
+
+    switch (eventName) {
+      case 'magRelease':
+        playTone('triangle', 1420, 620, 0.032, 0.11);
+        playNoise('bandpass', 2600, 1800, 2.5, 0.025, 0.08);
+        break;
+      case 'magEject':
+        playNoise('bandpass', 850, 320, 1.4, 0.085, 0.11);
+        playTone('sine', 340, 140, 0.055, 0.08, 0.015);
+        break;
+      case 'magRetrieve':
+        playNoise('bandpass', 1100, 720, 1.1, 0.09, 0.065);
+        playTone('triangle', 520, 380, 0.03, 0.04, 0.04);
+        break;
+      case 'magInsert':
+        playNoise('bandpass', 480, 1180, 1.6, 0.095, 0.11);
+        playTone('triangle', 320, 540, 0.075, 0.06);
+        break;
+      case 'magSeat':
+        playTone('sine', 190, 68, 0.075, 0.19);
+        playTone('triangle', 1650, 780, 0.04, 0.14, 0.008);
+        playNoise('bandpass', 2200, 1200, 1.8, 0.045, 0.14);
+        break;
+      case 'mechAction':
+        // Two-stage charging handle pull back + sharp bolt slam forward
+        playNoise('bandpass', 1600, 2400, 2.2, 0.06, 0.11, 0);
+        playTone('triangle', 760, 1080, 0.05, 0.08, 0.005);
+        playNoise('bandpass', 2800, 1300, 2.0, 0.055, 0.16, 0.085);
+        playTone('sine', 240, 82, 0.065, 0.16, 0.085);
+        playTone('square', 1380, 620, 0.032, 0.07, 0.088);
+        break;
+      default:
+        break;
+    }
   }
 
   playHealComplete() {

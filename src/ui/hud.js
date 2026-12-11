@@ -690,7 +690,8 @@ export class HUDController {
     } else if (player.reloadTimer > 0) {
       this._setToggle('actHidden', this.el.actionProgress, 'hidden', false);
       this._setText('actLabel', this.el.actionLabel, 'RELOADING');
-      const frac = 1 - player.reloadTimer / w.reloadTime;
+      const total = player.reloadDuration || w.reloadTime;
+      const frac = 1 - player.reloadTimer / total;
       this._setWidth('actFill', this.el.actionFill, `${Math.min(100, Math.round(frac * 100))}%`);
     } else {
       this._setToggle('actHidden', this.el.actionProgress, 'hidden', true);
