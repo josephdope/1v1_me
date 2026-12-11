@@ -491,10 +491,10 @@ export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random',
     // Human-feeling Aiming & Reaction scaling:
     // 0-50% = forgiving rookie -> fair Gold; 70% = sharp Diamond; 85% = cracked Master; 95-100% = near-unbeatable Apex God
     reactionTime: sampleCurve(s, [[0, 0.85], [25, 0.62], [50, 0.42], [70, 0.275], [85, 0.185], [95, 0.115], [100, 0.075]]),
-    trackingErrorDeg: sampleCurve(s, [[0, 15.0], [25, 10.5], [50, 6.2], [70, 3.1], [80, 1.95], [90, 0.95], [95, 0.42], [100, 0.14]]),
-    flickSpeedDeg: sampleCurve(s, [[0, 85], [25, 165], [50, 260], [70, 440], [85, 740], [95, 1150], [100, 1550]]),
+    trackingErrorDeg: sampleCurve(s, [[0, 16.0], [25, 7.2], [50, 2.65], [70, 2.00], [85, 1.45], [95, 0.50], [100, 0.16]]),
+    flickSpeedDeg: sampleCurve(s, [[0, 85], [25, 175], [50, 330], [70, 500], [85, 780], [95, 1150], [100, 1550]]),
     headshotBias: sampleCurve(s, [[0, 0.02], [25, 0.06], [50, 0.12], [70, 0.22], [85, 0.40], [95, 0.65], [100, 0.82]]),
-    aimLockBoost: sampleCurve(s, [[0, 0.0], [65, 0.0], [70, 0.18], [80, 0.45], [90, 0.74], [95, 0.90], [100, 0.98]]),
+    aimLockBoost: sampleCurve(s, [[0, 0.0], [25, 0.04], [50, 0.34], [70, 0.48], [85, 0.66], [95, 0.90], [100, 0.98]]),
     adsCloseRate: sampleCurve(s, [[0, 0.10], [50, 0.28], [70, 0.50], [95, 0.84], [100, 0.92]]),
     adsMidRate: sampleCurve(s, [[0, 0.22], [50, 0.64], [70, 0.86], [100, 0.98]]),
 

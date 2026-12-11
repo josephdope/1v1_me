@@ -835,9 +835,9 @@ export class AdaptiveBotBrain {
     const yawDiff = wrapAngle(desiredYaw - this.aimYaw);
     const pitchDiff = desiredPitch - this.aimPitch;
 
-    const stiffness = los ? (24 + sync * 64 + elite * 220) : (16 + sync * 24 + elite * 50);
+    const stiffness = los ? (26 + sync * 84 + elite * 200) : (16 + sync * 24 + elite * 50);
     const damping = los ? Math.max(9 + sync * 7, Math.sqrt(stiffness) * 1.95) : (7 + sync * 4);
-    const ffYaw = los ? targetYawRate * elite * 0.92 : 0;
+    const ffYaw = los ? targetYawRate * clamp(0.18 + sync * 0.78, 0.18, 0.96) : 0;
 
     this.aimVelYaw += (yawDiff * stiffness - (this.aimVelYaw - ffYaw) * damping) * dt;
     this.aimVelPitch += (pitchDiff * stiffness - this.aimVelPitch * damping) * dt;
@@ -849,10 +849,10 @@ export class AdaptiveBotBrain {
     this.aimYaw = wrapAngle(this.aimYaw + this.aimVelYaw * dt);
     this.aimPitch = clamp(this.aimPitch + this.aimVelPitch * dt, -1.35, 1.35);
 
-    // At 80-100% elite skill, apply progressive tracking lock so 85%+ beams and 95-100% is near-unbeatable
-    if (los && elite > 0.55) {
-      const snap = clamp((elite - 0.55) / 0.45, 0, 1);
-      const pull = snap * snap * 0.80;
+    // Smooth progressive lag-cancellation pull from 50% -> 100% so accuracy scales cleanly with trackingErrorDeg
+    if (los && elite > 0.10) {
+      const snap = clamp((elite - 0.10) / 0.90, 0, 1);
+      const pull = Math.pow(snap, 1.35) * 0.68;
       this.aimYaw = wrapAngle(this.aimYaw + wrapAngle(desiredYaw - this.aimYaw) * pull);
       this.aimPitch = clamp(this.aimPitch + (desiredPitch - this.aimPitch) * pull, -1.35, 1.35);
     }
