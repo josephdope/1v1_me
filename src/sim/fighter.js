@@ -346,7 +346,7 @@ export function stepFighter(fighter, input, dt, arena, opponent, events) {
       if (wasSliding) {
         const sp = Math.hypot(fighter.vel.x, fighter.vel.z);
         if (sp > 0.5) {
-          const boosted = Math.min(13.2, sp + PHYSICS.SLIDE_JUMP_BONUS);
+          const boosted = Math.min(15.0, sp + PHYSICS.SLIDE_JUMP_BONUS);
           fighter.vel.x = (fighter.vel.x / sp) * boosted;
           fighter.vel.z = (fighter.vel.z / sp) * boosted;
         }

@@ -477,7 +477,7 @@ export class AdaptiveBotBrain {
       desiredZ = toOppZ * 0.68 + perpZ * 0.73;
       input.sprint = true;
       const speed = Math.hypot(bot.vel.x, bot.vel.z);
-      if (speed >= 5.45 && bot.slideBoostCooldown <= 0) {
+      if (speed >= 5.90 && bot.slideBoostCooldown <= 0) {
         input.crouch = true;
         this._suppressFireForTech = false;
       } else {
