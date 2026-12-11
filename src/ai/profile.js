@@ -488,14 +488,15 @@ export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random',
     roundsLearned: Math.round(t * 20),
     syncLevel: Math.min(1, sampleCurve(s, [[0, 0], [50, 0.52], [70, 0.80], [95, 0.98], [100, 1.0]])),
 
-    // Aiming skill scaling (70%+ is sharp Diamond/Master; 95-100% is near-unbeatable laser beam)
-    reactionTime: sampleCurve(s, [[0, 0.65], [40, 0.38], [60, 0.24], [70, 0.14], [85, 0.09], [95, 0.055], [100, 0.038]]),
-    trackingErrorDeg: sampleCurve(s, [[0, 13.0], [40, 6.8], [60, 3.6], [70, 1.35], [80, 0.78], [90, 0.42], [95, 0.22], [100, 0.08]]),
-    flickSpeedDeg: sampleCurve(s, [[0, 95], [50, 310], [70, 640], [85, 920], [95, 1300], [100, 1700]]),
-    headshotBias: sampleCurve(s, [[0, 0.02], [45, 0.14], [65, 0.26], [70, 0.40], [85, 0.60], [95, 0.80], [100, 0.92]]),
-    aimLockBoost: sampleCurve(s, [[0, 0], [55, 0.12], [70, 0.62], [80, 0.78], [90, 0.90], [95, 0.96], [100, 1.0]]),
-    adsCloseRate: sampleCurve(s, [[0, 0.12], [60, 0.35], [70, 0.62], [95, 0.88], [100, 0.94]]),
-    adsMidRate: sampleCurve(s, [[0, 0.25], [50, 0.70], [70, 0.92], [100, 0.98]]),
+    // Human-feeling Aiming & Reaction scaling:
+    // 0-50% = forgiving rookie -> fair Gold; 70% = sharp Diamond; 85% = cracked Master; 95-100% = near-unbeatable Apex God
+    reactionTime: sampleCurve(s, [[0, 0.85], [25, 0.62], [50, 0.42], [70, 0.275], [85, 0.185], [95, 0.115], [100, 0.075]]),
+    trackingErrorDeg: sampleCurve(s, [[0, 15.0], [25, 10.5], [50, 6.2], [70, 3.1], [80, 1.95], [90, 0.95], [95, 0.42], [100, 0.14]]),
+    flickSpeedDeg: sampleCurve(s, [[0, 85], [25, 165], [50, 260], [70, 440], [85, 740], [95, 1150], [100, 1550]]),
+    headshotBias: sampleCurve(s, [[0, 0.02], [25, 0.06], [50, 0.12], [70, 0.22], [85, 0.40], [95, 0.65], [100, 0.82]]),
+    aimLockBoost: sampleCurve(s, [[0, 0.0], [65, 0.0], [70, 0.18], [80, 0.45], [90, 0.74], [95, 0.90], [100, 0.98]]),
+    adsCloseRate: sampleCurve(s, [[0, 0.10], [50, 0.28], [70, 0.50], [95, 0.84], [100, 0.92]]),
+    adsMidRate: sampleCurve(s, [[0, 0.22], [50, 0.64], [70, 0.86], [100, 0.98]]),
 
     // Movement skill scaling (0% barely moves; 100% smooth, disciplined Apex movement)
     strafeSwitchHz: sampleCurve(s, [[0, 0.30], [25, 0.75], [50, 1.45], [70, 2.15], [85, 2.65], [95, 3.05], [100, 3.35]]),
@@ -520,7 +521,7 @@ export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random',
   // (Multipliers scale the base skill curve so 0-25% bots stay genuinely slow & simple while 75-100% bots shine!)
   if (styleId === 'aggro_close') {
     prof.preferredRange = sampleCurve(s, [[0, 8.0], [50, 6.4], [100, 5.2]]);
-    prof.reactionTime = clamp(prof.reactionTime * (0.95 - t * 0.18), 0.035, 0.62);
+    prof.reactionTime = clamp(prof.reactionTime * (1.0 - t * 0.06), 0.07, 0.85);
     prof.aggressionOnCrack = clamp(0.42 + t * 0.58, 0.42, 1.0);
     prof.coverUsage = clamp(prof.coverUsage * 0.24, 0.02, 0.16);
     prof.retreatOnCracked = clamp(prof.retreatOnCracked * 0.30, 0.03, 0.26);
@@ -532,10 +533,10 @@ export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random',
     prof.strafeSwitchHz = clamp(prof.strafeSwitchHz * 1.28, 0.30, 3.85);
   } else if (styleId === 'long_beamer') {
     prof.preferredRange = sampleCurve(s, [[0, 18.5], [50, 20.0], [100, 21.5]]);
-    prof.trackingErrorDeg = clamp(prof.trackingErrorDeg * 0.72, 0.06, 9.8);
-    prof.aimLockBoost = clamp(prof.aimLockBoost + (s >= 30 ? 0.14 : 0.05), 0, 1.0);
-    prof.adsCloseRate = clamp(Math.max(prof.adsCloseRate, 0.58 + t * 0.36), 0.30, 0.96);
-    prof.adsMidRate = clamp(Math.max(prof.adsMidRate, 0.86 + t * 0.13), 0.65, 0.99);
+    prof.trackingErrorDeg = clamp(prof.trackingErrorDeg * 0.84, 0.10, 13.0);
+    prof.aimLockBoost = clamp(prof.aimLockBoost + (s >= 60 ? 0.07 : 0.0), 0, 1.0);
+    prof.adsCloseRate = clamp(Math.max(prof.adsCloseRate, 0.52 + t * 0.40), 0.28, 0.96);
+    prof.adsMidRate = clamp(Math.max(prof.adsMidRate, 0.82 + t * 0.16), 0.60, 0.99);
     prof.coverUsage = clamp(0.18 + t * 0.60, 0.16, 0.78);
     prof.retreatOnCracked = clamp(0.20 + t * 0.70, 0.16, 0.92);
     prof.healTendency = clamp(0.15 + t * 0.72, 0.12, 0.88);
@@ -544,12 +545,12 @@ export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random',
     prof.wallBounceRate = clamp(prof.wallBounceRate * 0.30, 0.0, 0.20);
   } else if (styleId === 'sniper') {
     prof.preferredRange = sampleCurve(s, [[0, 21.0], [50, 23.0], [100, 25.0]]);
-    prof.trackingErrorDeg = clamp(prof.trackingErrorDeg * 0.65, 0.05, 8.8);
-    prof.headshotBias = clamp(prof.headshotBias + 0.18 + t * 0.18, 0.14, 0.96);
-    prof.flickSpeedDeg = clamp(prof.flickSpeedDeg * 1.18, 110, 1850);
-    prof.aimLockBoost = clamp(prof.aimLockBoost + (s >= 25 ? 0.12 : 0.04), 0, 1.0);
-    prof.adsCloseRate = clamp(Math.max(prof.adsCloseRate, 0.70 + t * 0.26), 0.45, 0.98);
-    prof.adsMidRate = 0.99;
+    prof.trackingErrorDeg = clamp(prof.trackingErrorDeg * 0.78, 0.08, 12.0);
+    prof.headshotBias = clamp(prof.headshotBias + 0.10 + t * 0.18, 0.10, 0.92);
+    prof.flickSpeedDeg = clamp(prof.flickSpeedDeg * 1.12, 95, 1750);
+    prof.aimLockBoost = clamp(prof.aimLockBoost + (s >= 60 ? 0.06 : 0.0), 0, 1.0);
+    prof.adsCloseRate = clamp(Math.max(prof.adsCloseRate, 0.65 + t * 0.30), 0.40, 0.98);
+    prof.adsMidRate = 0.98;
     prof.coverUsage = clamp(0.24 + t * 0.62, 0.22, 0.88);
     prof.retreatOnCracked = clamp(0.25 + t * 0.68, 0.20, 0.94);
     prof.healTendency = clamp(0.18 + t * 0.70, 0.14, 0.90);
@@ -560,7 +561,7 @@ export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random',
     prof.wallBounceRate = 0.0;
   } else if (styleId === 'close_movement') {
     prof.preferredRange = sampleCurve(s, [[0, 9.2], [50, 7.6], [100, 6.2]]);
-    prof.reactionTime = clamp(prof.reactionTime * (0.96 - t * 0.16), 0.035, 0.62);
+    prof.reactionTime = clamp(prof.reactionTime * (1.0 - t * 0.05), 0.07, 0.85);
     prof.strafeSwitchHz = clamp(prof.strafeSwitchHz * 1.32, 0.30, 4.0);
     prof.mirrorBias = sampleCurve(s, [[0, 0.50], [35, 0.36], [70, 0.16], [100, 0.08]]);
     prof.crouchFireRate = clamp(prof.crouchFireRate * 1.20, 0.0, 0.54);

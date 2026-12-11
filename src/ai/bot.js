@@ -786,10 +786,10 @@ export class AdaptiveBotBrain {
 
   computeAimAndFire(bot, opponent, input, dt, horizDist, los, botEye, oppChest, oppHead) {
     const p = this.profile;
-    const elite = Math.max(
-      p.aimLockBoost || 0,
-      clamp(1 - ((p.trackingErrorDeg ?? 6) - 0.35) / 2.2, 0, 1) * 0.65
-    );
+    // Honor Practice Bot's explicit aimLockBoost curve strictly (so 0-65% stays purely organic without snap-lock!)
+    const elite = p.aimLockBoost !== undefined
+      ? clamp(p.aimLockBoost, 0, 1)
+      : clamp(1 - ((p.trackingErrorDeg ?? 6) - 0.35) / 2.2, 0, 1) * 0.65;
 
     // Periodically decide chest vs head target point according to headshotBias
     this.aimHeadSwitchTimer -= dt;
@@ -849,10 +849,10 @@ export class AdaptiveBotBrain {
     this.aimYaw = wrapAngle(this.aimYaw + this.aimVelYaw * dt);
     this.aimPitch = clamp(this.aimPitch + this.aimVelPitch * dt, -1.35, 1.35);
 
-    // At 70-100% elite skill, apply progressive tracking lock so 70%+ beams and 95%+ is nearly unbeatable
-    if (los && elite > 0.40) {
-      const snap = clamp((elite - 0.40) / 0.60, 0, 1);
-      const pull = snap * snap * 0.82;
+    // At 80-100% elite skill, apply progressive tracking lock so 85%+ beams and 95-100% is near-unbeatable
+    if (los && elite > 0.55) {
+      const snap = clamp((elite - 0.55) / 0.45, 0, 1);
+      const pull = snap * snap * 0.80;
       this.aimYaw = wrapAngle(this.aimYaw + wrapAngle(desiredYaw - this.aimYaw) * pull);
       this.aimPitch = clamp(this.aimPitch + (desiredPitch - this.aimPitch) * pull, -1.35, 1.35);
     }
