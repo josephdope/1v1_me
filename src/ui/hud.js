@@ -148,6 +148,7 @@ export class HUDController {
       practiceSkillPreview: document.getElementById('practice-skill-preview'),
       practiceStyleSelect: document.getElementById('practice-style-select'),
       practiceWeaponSelect: document.getElementById('practice-weapon-select'),
+      practiceWeapon2Select: document.getElementById('practice-weapon2-select'),
       btnPlayPractice: document.getElementById('btn-play-practice'),
       roPracticeTuner: document.getElementById('ro-practice-tuner'),
       roPracticeSkillSlider: document.getElementById('ro-practice-skill-slider'),
@@ -155,6 +156,7 @@ export class HUDController {
       roPracticeSkillPreview: document.getElementById('ro-practice-skill-preview'),
       roPracticeStyleSelect: document.getElementById('ro-practice-style-select'),
       roPracticeWeaponSelect: document.getElementById('ro-practice-weapon-select'),
+      roPracticeWeapon2Select: document.getElementById('ro-practice-weapon2-select'),
 
       // PvP Controls
       pvpStatus: document.getElementById('pvp-status'),
@@ -1169,9 +1171,12 @@ export class HUDController {
     const pct = botProfile.skillPct ?? prState.skillPct;
     const styleLabel = botProfile.styleLabel || 'Balanced';
     const styleShort = botProfile.styleShort || 'BALANCED';
+    const w1Name = WEAPONS[botProfile.preferredWeapon]?.shortName || 'VIPER-9';
+    const w2Name = WEAPONS[botProfile.secondaryWeapon]?.shortName || '';
+    const hasDistinctSec = botProfile.hasSecondary !== false && w2Name && botProfile.secondaryWeapon !== botProfile.preferredWeapon;
     const wName = botProfile.unarmed
       ? 'No Weapon (Aim Drill)'
-      : (WEAPONS[botProfile.preferredWeapon]?.shortName || 'VIPER-9');
+      : (hasDistinctSec ? `${w1Name} + ${w2Name}` : w1Name);
     this.el.roSubtitle.textContent = `PRACTICE BOT 1v1 (${styleShort}) · ROUND ${prState.round - 1} · ${metrics.duration.toFixed(1)}s`;
     this.el.roWinner.textContent = playerWon
       ? `YOU BEAT ${styleShort} BOT (${tier})!`

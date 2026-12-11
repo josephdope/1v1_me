@@ -462,7 +462,24 @@ export function normalizePracticeStyle(id) {
  * strafe cadence, anti-mirror dodging, crouch-strafing, slide-jumping, wall-bouncing, and tactical IQ,
  * then shapes all traits to authentically embody the selected sparring style!
  */
-export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random', styleChoice = 'balanced') {
+function pickComplementarySecondary(primaryWeapon, styleId) {
+  const cqcPool = ['viper9', 'razorc', 'shatter11', 'stalker5', 'twin22'];
+  const midPool = ['pulse30', 'anvil47', 'trident3', 'hawk45'];
+  const isLongPrimary = primaryWeapon === 'talon70' || primaryWeapon === 'trident3' || primaryWeapon === 'anvil47' || primaryWeapon === 'pulse30';
+  let candidates;
+  if (styleId === 'sniper' || isLongPrimary) {
+    candidates = cqcPool;
+  } else if (styleId === 'aggro_close' || styleId === 'close_movement') {
+    candidates = [...cqcPool, 'hawk45', 'pulse30'];
+  } else {
+    candidates = [...midPool, ...cqcPool];
+  }
+  const filtered = candidates.filter((w) => w !== primaryWeapon);
+  const pool = filtered.length > 0 ? filtered : WEAPON_LIST.filter((w) => w !== primaryWeapon);
+  return pool[Math.floor(Math.random() * pool.length)] || (primaryWeapon === 'viper9' ? 'pulse30' : 'viper9');
+}
+
+export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random', styleChoice = 'balanced', secondaryChoice = 'auto') {
   const s = Math.max(0, Math.min(100, Number(skillPct) || 0));
   const t = s / 100;
   const tier = getPracticeTierLabel(s);
@@ -474,11 +491,20 @@ export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random',
     ? pool[Math.floor(Math.random() * pool.length)]
     : normalizeWeaponId(weaponChoice);
 
+  const noSecondary = isUnarmed || secondaryChoice === 'none';
+  const hasSecondary = !noSecondary;
+  const chosenSecondary = noSecondary
+    ? chosenWeapon
+    : (secondaryChoice === 'auto' || secondaryChoice === 'random' || !WEAPONS[secondaryChoice])
+      ? pickComplementarySecondary(chosenWeapon, styleId)
+      : normalizeWeaponId(secondaryChoice);
+
   const prof = {
     ...createBaselineProfile(`PRACTICE-${tier}`, 'Practice'),
     id: 'practice_bot',
     isPractice: true,
     unarmed: isUnarmed,
+    hasSecondary,
     skillPct: Math.round(s),
     tierLabel: tier,
     practiceStyle: styleId,
@@ -512,8 +538,9 @@ export function createPracticeBotProfile(skillPct = 50, weaponChoice = 'random',
     aggressionOnCrack: sampleCurve(s, [[0, 0.16], [50, 0.55], [70, 0.80], [95, 0.94], [100, 0.98]]),
     retreatOnCracked: sampleCurve(s, [[0, 0.10], [50, 0.42], [70, 0.68], [95, 0.84], [100, 0.90]]),
     healTendency: sampleCurve(s, [[0, 0.04], [50, 0.28], [70, 0.52], [95, 0.74], [100, 0.82]]),
+    swapOnEmptyRate: hasSecondary ? sampleCurve(s, [[0, 0.20], [35, 0.42], [60, 0.70], [85, 0.88], [100, 0.96]]) : 0,
     preferredWeapon: chosenWeapon,
-    secondaryWeapon: styleId === 'sniper' ? 'viper9' : (chosenWeapon === 'viper9' ? 'pulse30' : 'viper9'),
+    secondaryWeapon: chosenSecondary,
     strafeClips: [],
   };
 

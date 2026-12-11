@@ -1559,8 +1559,19 @@ kbd {
   color: var(--cyan);
 }
 .practice-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.practice-top-row {
   display: grid;
-  grid-template-columns: 1.55fr 1fr 0.95fr auto;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  align-items: center;
+}
+.practice-bottom-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
   gap: 10px;
   align-items: center;
 }
@@ -1740,7 +1751,7 @@ kbd {
 }
 
 @media (max-width: 820px) {
-  .menu-grid, .round-columns, .perf-grid, .profile-coach-grid, .practice-controls { grid-template-columns: 1fr; }
+  .menu-grid, .round-columns, .perf-grid, .profile-coach-grid, .practice-top-row, .practice-bottom-row { grid-template-columns: 1fr; }
   .round-stats-row { grid-template-columns: repeat(3, 1fr); }
   .profile-stats-grid { grid-template-columns: repeat(2, 1fr); }
   .rep-hints { display: none; }

@@ -61,6 +61,7 @@ export class AdaptiveBotBrain {
     this.rookieHesitateTimer = 0;
     this.openerApplied = false;
     this.weaponSwappedThisMag = false;
+    this.rangeSwapCooldown = 0;
     this.stationaryFiringActive = false;
     this.stationarySwitchTimer = 0;
 
@@ -907,28 +908,62 @@ export class AdaptiveBotBrain {
       input.ads = true;
     }
 
-    // Emulate trainer's weapon-swap-on-empty habit (and let close-range Practice Bots swap mid-fight to keep firing!)
+    // Weapon-swap logic:
+    // 1. Range-smart swap for Practice Bots with a secondary (e.g., sniper -> SMG/shotgun when pushed close, shotgun -> rifle at long range)
+    // 2. Swap-on-empty habit during gunfights (works for both Practice Bots with secondary & trained Echo Bots!)
+    this.rangeSwapCooldown = Math.max(0, (this.rangeSwapCooldown || 0) - dt);
     const curAmmo = bot.ammo[bot.weaponId] ?? 0;
     if (curAmmo > Math.ceil(weapon.magSize * 0.4)) {
       this.weaponSwappedThisMag = false;
     }
+    const canUseSecondary =
+      p.hasSecondary !== false &&
+      bot.loadout &&
+      bot.loadout.length >= 2 &&
+      bot.loadout[0] !== bot.loadout[1];
+    const otherSlot = bot.activeSlot === 0 ? 1 : 0;
+    const otherWepId = canUseSecondary ? bot.loadout[otherSlot] : null;
+    const otherAmmo = otherWepId ? (bot.ammo[otherWepId] || 0) : 0;
+
+    if (
+      this._isPracticeBot() &&
+      canUseSecondary &&
+      otherWepId &&
+      otherAmmo > 0 &&
+      this.rangeSwapCooldown <= 0 &&
+      bot.healingTimer <= 0 &&
+      bot.reloadTimer <= 0 &&
+      (p.skillPct ?? 50) >= 25
+    ) {
+      const isLongGun = (id) => id === 'talon70' || id === 'trident3' || id === 'anvil47' || id === 'pulse30';
+      const isCqcGun = (id) => id === 'shatter11' || id === 'viper9' || id === 'razorc' || id === 'twin22' || id === 'stalker5';
+      const wantCqcSwap = horizDist < 9.5 && isLongGun(bot.weaponId) && isCqcGun(otherWepId);
+      const wantRangeSwap = horizDist > 16.5 && bot.weaponId === 'shatter11' && !isCqcGun(otherWepId);
+      if (wantCqcSwap || wantRangeSwap) {
+        input.weaponSlot = otherSlot + 1;
+        input.fire = false;
+        this.rangeSwapCooldown = 2.8;
+        this.weaponSwappedThisMag = false;
+        this.currentIntentLabel = wantCqcSwap ? 'SWAPPING TO SECONDARY' : 'SWAPPING FOR RANGE';
+        return;
+      }
+    }
+
     const swapChance = this._isPracticeBot()
-      ? (isCloseAggro ? 0.75 : 0)
+      ? (canUseSecondary ? Math.max(p.swapOnEmptyRate || 0, isCloseAggro ? 0.75 : 0) : 0)
       : (p.swapOnEmptyRate || 0);
     if (
       los &&
       curAmmo <= 0 &&
       !this.weaponSwappedThisMag &&
-      bot.loadout &&
-      bot.loadout.length >= 2 &&
-      swapChance >= 0.25
+      canUseSecondary &&
+      swapChance >= 0.20
     ) {
-      const otherSlot = bot.activeSlot === 0 ? 1 : 0;
-      const otherWepId = bot.loadout[otherSlot];
-      if (otherWepId && (bot.ammo[otherWepId] || 0) > 0 && Math.random() < swapChance) {
+      if (otherWepId && otherAmmo > 0 && Math.random() < swapChance) {
         input.weaponSlot = otherSlot + 1;
         this.weaponSwappedThisMag = true;
-        this.currentIntentLabel = this._isPracticeBot() ? 'SWAPPING GUN' : 'SWAPPING GUN (YOUR HABIT)';
+        this.rangeSwapCooldown = 2.2;
+        this.currentIntentLabel = this._isPracticeBot() ? 'SWAPPING TO SECONDARY' : 'SWAPPING GUN (YOUR HABIT)';
         return;
       }
     }
